@@ -75,6 +75,22 @@ struct DiveTests {
         #expect(dive.words == "Stopped.")
     }
 
+    /// Another model was picked in the middle of a job. The job ends, and the next request goes to a
+    /// new session, which begins without the old talk.
+    @Test func anotherModelCountsFromTheNextRequest() async {
+        func sessions() -> Int { mac.sent.filter { ($0["request"] as? [String: Any])?["subtype"] as? String == "initialize" }.count }
+        await work()
+        #expect(sessions() == 1)
+        dive.reconnect()
+        #expect(await soon { sessions() == 2 } && dive.words == "Stopped.")
+        mac.go()
+        hear("Fastdive, what is on my screen")
+        #expect(await soon { mac.requests.count == 2 })
+        #expect(!mac.requests[1].contains("write a list"))
+        mac.ends("Your notes.")
+        #expect(await soon { dive.words == "Your notes." })
+    }
+
     @Test func theNameGetsThroughAndTheWorkIsKept() async {
         await work()
         hear("Fastdive, add bread to it")

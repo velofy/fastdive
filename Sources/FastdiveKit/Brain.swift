@@ -59,14 +59,16 @@ public enum Brain: String, CaseIterable, Sendable {
         return begins("sk-proj-", "sk-svcacct-", "sk-admin-") || begins("sk-") && key.contains("T3BlbkFJ") ? .openai : nil
     }
 
-    private var provider: Provider? {
+    var provider: Provider? { provider(pick) }
+
+    private func provider(_ model: String) -> Provider? {
         switch self {
         case .code, .codex: nil
-        case .claude: Anthropic()
-        case .gemini: Google()
-        case .openai: OpenAI()
+        case .claude: Anthropic(model: model)
+        case .gemini: Google(model: model)
+        case .openai: OpenAI(model: model)
         case .other: Elsewhere.provider
-        default: company.map { Chat($0, model: pick) }
+        default: company.map { Chat($0, model: model) }
         }
     }
 
@@ -116,13 +118,11 @@ public enum Brain: String, CaseIterable, Sendable {
     @MainActor
     public func test(_ key: String) async -> String? {
         guard let provider else { return nil }
-        // Every key is plain letters. Anything else was copied by mistake, and stays here.
-        guard !key.isEmpty, key.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7F }) else { return Trouble.key.words(provider.name) }
-        let channel = Channel()
-        defer { channel.close() }
-        let answer = await withCheckedContinuation { done in
-            channel.send(provider.request(provider.about, key: key)) { done.resume(returning: $0) }
-        }
-        return provider.trouble(answer)?.words(provider.name)
+        guard !key.isEmpty, Self.plain(key) else { return Trouble.key.words(provider.name) }
+        let usual = models.first.flatMap { $0.id == pick ? nil : self.provider($0.id) }
+        return await provider.trouble(with: key, or: usual)?.words(provider.name)
     }
+
+    /// Every key is plain letters. Anything else was copied by mistake, and stays here.
+    static func plain(_ key: String) -> Bool { key.utf8.allSatisfy { $0 > 0x20 && $0 < 0x7F } }
 }

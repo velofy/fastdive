@@ -3,24 +3,25 @@ import Foundation
 /// The Responses API of OpenAI, without anything stored there for later.
 /// https://developers.openai.com/api/reference/resources/responses/methods/create
 struct OpenAI: Provider {
-    /// The fast one for pictures of a screen and for computer use.
+    /// The usual one: fast, for pictures of a screen and for computer use.
     /// https://developers.openai.com/api/docs/models/gpt-6.1-terra
     static let model = "gpt-6.1-terra"
 
+    var model = Self.model
     let name = "OpenAI"
     var host = URL(string: "https://api.openai.com")!
     let path = "v1/responses"
-    let about = "v1/models/\(Self.model)"
+    var about: String { "v1/models/\(model)" }
 
     func sign(_ request: inout URLRequest, with key: String) {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
     }
 
     func body(system: String, tools: [Tool], turns: [Turn]) -> JSON {
-        var input = [Self.marked(["role": "developer", "content": [["type": "input_text", "text": .text(system)]]])]
+        var input = [marked(["role": "developer", "content": [["type": "input_text", "text": .text(system)]]])]
         for (i, turn) in turns.enumerated() {
             // What is over does not change any more. OpenAI itself marks the end of the turn that runs.
-            if i == turns.count - 1, let last = input.lastIndex(where: Self.takesMark) { input[last] = Self.marked(input[last]) }
+            if i == turns.count - 1, let last = input.lastIndex(where: Self.takesMark) { input[last] = marked(input[last]) }
             input.append(["role": "user", "content": .list(turn.asked.map(content))])
             for round in turn.rounds {
                 input += round.said
@@ -31,7 +32,7 @@ struct OpenAI: Provider {
             }
         }
         return [
-            "model": .text(Self.model),
+            "model": .text(model),
             "store": false,
             "stream": true,
             // Without any thinking it is quicker still, but OpenAI advises this much for work with tools.
@@ -51,9 +52,16 @@ struct OpenAI: Provider {
         ["developer", "user"].contains(item["role"].string) || item["type"].string == "function_call_output"
     }
 
-    /// Everything up to the end of this item can be read from the cache next time.
+    /// The number in the name of a model, such as 6.1 in gpt-6.1-terra.
+    private static func number(_ model: String) -> Double? {
+        model.hasPrefix("gpt-") ? model.split(separator: "-").dropFirst().first.flatMap { Double($0) } : nil
+    }
+
+    /// Everything up to the end of this item can be read from the cache next time. Models before 5.6
+    /// take no marks, and find what they know by themselves.
     /// https://developers.openai.com/api/docs/guides/prompt-caching
-    private static func marked(_ item: JSON) -> JSON {
+    private func marked(_ item: JSON) -> JSON {
+        guard let number = Self.number(model), number >= 5.6 else { return item }
         let name = item["role"].string.isEmpty ? "output" : "content"
         guard let last = item[name].items.last else { return item }
         return item.with(name, .list(item[name].items.dropLast() + [last.with("prompt_cache_breakpoint", ["mode": "explicit"])]))
@@ -67,6 +75,20 @@ struct OpenAI: Provider {
             // The picture is far below the size where it would be made smaller, so its places stay true.
             return ["type": "input_image", "detail": "auto", "image_url": .atom(Data("\"data:\(type);base64,".utf8) + raw.dropFirst())]
         }
+    }
+
+    var list: URL { host.appending(path: "v1/models") }
+
+    /// The list has only IDs, also of all that can't do this. What stays takes low effort, tools and a
+    /// picture of a screen in its full size: GPT from 5.2 on, but not those that think for minutes, or
+    /// that are made for one thing. Copies with a day in their name are left out too.
+    /// https://developers.openai.com/api/docs/models/all
+    func models(_ answer: JSON) -> [Model] {
+        answer["data"].items.filter { one in
+            let words = one["id"].string.split(separator: "-")
+            guard let number = Self.number(one["id"].string), number >= 5.2, words.count <= 3 else { return false }
+            return words.count == 2 || Self.talks(one["id"].string) && words[2].allSatisfy(\.isLetter) && !["pro", "codex", "cyber"].contains(words[2])
+        }.map { Model($0["id"].string, Model.name(of: $0["id"].string)) }
     }
 
     func reader() -> Reader { OpenAIReader() }
