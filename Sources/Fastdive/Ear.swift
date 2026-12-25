@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreAudio
-import Speech
 
 /// The microphones that Fastdive may use.
 enum Microphone {
@@ -27,7 +26,7 @@ enum Microphone {
 /// moment that somebody speaks until it is told to end. Fastdive's own voice does not count.
 final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     /// Somebody speaks, or `begin` was called: this is the sound.
-    var onSound: (@MainActor (AsyncStream<AnalyzerInput>) -> Void)?
+    var onSound: (@MainActor (AsyncStream<AVAudioPCMBuffer>) -> Void)?
     /// How loud it is, from 0 to 1, and whether that is a voice. It comes only while sound is given away.
     var onLevel: (@MainActor (Double, Bool) -> Void)?
     /// The microphone gives nothing at all, not even the noise of a room.
@@ -38,14 +37,16 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private let queue = DispatchQueue(label: "co.velofy.fastdive.ear", qos: .userInteractive)
     // All of the rest belongs to the queue.
     private var session: AVCaptureSession?
-    private var feed: AsyncStream<AnalyzerInput>.Continuation?
+    private var feed: AsyncStream<AVAudioPCMBuffer>.Continuation?
     private var past: [AVAudioPCMBuffer] = []
     /// All that was given away since the last beginning.
-    private var given: [AnalyzerInput] = []
+    private var given: [AVAudioPCMBuffer] = []
     /// The noise of the room, in decibels.
     private var room: Float = -45
     /// Seconds of voice, which fade fast, so that a key click is not a word.
     private var voice = 0.0
+    /// Time of the last end of an utterance. Room noise must not start a new one at once.
+    private var cooled = 0.0
     private var zeros = 0.0
     private var alive = false
     /// When the last sound came.
@@ -116,7 +117,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     func end() { queue.async { [self] in stopFeeding() } }
 
     /// All of the sound since the beginning, once more.
-    func again(_ then: @escaping @MainActor ([AnalyzerInput]) -> Void) {
+    func again(_ then: @escaping @MainActor ([AVAudioPCMBuffer]) -> Void) {
         queue.async { [self] in
             let all = given
             DispatchQueue.main.async { MainActor.assumeIsolated { then(all) } }
@@ -129,7 +130,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     }
 
     private func startFeeding() {
-        let (sound, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        let (sound, feed) = AsyncStream<AVAudioPCMBuffer>.makeStream()
         self.feed = feed
         for buffer in past { give(buffer) }
         past = []
@@ -142,12 +143,12 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         feed = nil
         given = []
         voice = 0
+        cooled = CACurrentMediaTime()
     }
 
     private func give(_ buffer: AVAudioPCMBuffer) {
-        let sound = AnalyzerInput(buffer: buffer)
-        given.append(sound)
-        feed?.yield(sound)
+        given.append(buffer)
+        feed?.yield(buffer)
     }
 
     private func tell(_ what: @escaping @MainActor (Ear) -> Void) {
@@ -200,7 +201,10 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
             // While it speaks itself, most of what was heard is its own voice.
             let kept = format.sampleRate * (own ? 0.4 : 1)
             while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > kept { past.removeFirst() }
-            if voice > 0.1 { startFeeding() }
+            // On macOS 15 the on-device recognizer emits partial results more eagerly than
+            // SpeechAnalyzer, so a short burst of room noise must not reopen an utterance
+            // immediately after the last one ended.
+            if voice > 0.18, CACurrentMediaTime() - cooled > 1.0 { startFeeding() }
         }
     }
 }

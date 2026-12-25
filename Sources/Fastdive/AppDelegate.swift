@@ -12,8 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var setupWindow: NSWindow?
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
+    private lazy var typed = Typed()
+    private var typedWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // A rebuilt app is a new binary to macOS. Clear what older builds were given, so the
+        // person only has to grant the permissions again instead of removing stale ones first.
+        Grants.sweepOldBuilds()
         stage = Stage(dive)
         dive.onSetup = { [unowned self] in showSetup() }
 
@@ -107,6 +112,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Somewhere to type when speaking is not handy, on the same road as a text from a phone line.
+    @objc private func openTyped() {
+        if typedWindow == nil {
+            if NSApp.mainMenu == nil { NSApp.mainMenu = editing() }
+            let view = NSHostingController(rootView: TypedView(dive: dive, typed: typed))
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.title = "Type to Fastdive"
+            w.isReleasedWhenClosed = false
+            w.contentViewController = view
+            w.setContentSize(w.contentViewController!.view.fittingSize)
+            w.center()
+            typedWindow = w
+        }
+        typedWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc private func phoneOn() { phone.wanted.toggle() }
 
     /// This app has no menu bar, but Command-V in a text field works only with such a menu.
@@ -138,6 +160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let ask = add(menu, "Talk to Fastdive", #selector(ask))
         ask.keyEquivalent = "d"
         ask.keyEquivalentModifierMask = [.control, .option]
+        let write = add(menu, "Type to Fastdive…", #selector(openTyped))
+        write.keyEquivalent = "t"
+        write.keyEquivalentModifierMask = [.control, .option]
         add(menu, "Start Over", #selector(forget))
         menu.addItem(.separator())
         add(menu, "Always Listen", #selector(always), on: dive.always)
@@ -150,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
+        add(menu, "Answer Without Thinking", #selector(noThinking), on: dive.quick)
         add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         add(menu, "Setup…", #selector(openSetup))
         menu.addItem(.separator())
@@ -185,6 +211,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         for brain in Brain.allCases {
             add(menu, brain.name, #selector(think), on: dive.brain == brain).representedObject = brain
         }
+        // The models that the person's own Claude Code offers, so another one is a click away
+        // when the one in its settings cannot be reached.
+        if dive.brain == .code {
+            menu.addItem(.separator())
+            let saved = ClaudeCode.savedModel()
+            let follow = add(menu, saved.map { "Model: Claude Code setting — \($0)" } ?? "Model: Claude Code default", #selector(chooseModel), on: dive.claudeModelChoice.isEmpty)
+            follow.representedObject = ""
+            for option in ClaudeCode.models() {
+                let item = add(menu, "\(option.label)  ·  \(option.id)", #selector(chooseModel), on: dive.claudeModelChoice == option.id)
+                item.representedObject = option.id
+            }
+        }
         return menu
     }
 
@@ -192,6 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let brain = item.representedObject as? Brain else { return }
         setup.think(with: brain)
         if brain.lacksKey { dive.setUp() }
+    }
+
+    @objc private func chooseModel(_ item: NSMenuItem) {
+        dive.claudeModelChoice = item.representedObject as? String ?? ""
     }
 
     @objc private func always() { dive.always.toggle() }
@@ -205,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func forget() { dive.forget() }
     @objc private func showMe() { dive.show.toggle() }
     @objc private func careful() { dive.careful.toggle() }
+    @objc private func noThinking() { dive.quick.toggle() }
     @objc private func openSetup() { dive.setUp() }
 
     @objc private func login() {

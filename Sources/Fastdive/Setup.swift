@@ -16,10 +16,18 @@ final class Setup {
     private(set) var trying = false
     /// What was wrong with the key.
     private(set) var problem: String?
+    /// The models that Claude Code's own settings list to choose from.
+    private(set) var claudeModels: [ClaudeCode.Model] = []
+    /// The model chosen for Claude Code. Empty: the one in its own settings.
+    private(set) var claudeModel = ""
     @ObservationIgnored private let dive: Dive
     @ObservationIgnored private var timer: Timer?
 
-    init(_ dive: Dive) { self.dive = dive }
+    init(_ dive: Dive) {
+        self.dive = dive
+        claudeModel = dive.claudeModelChoice
+        claudeModels = ClaudeCode.models()
+    }
 
     func open() {
         look()
@@ -38,7 +46,16 @@ final class Setup {
         hands = Rights.hands
         eyes = Rights.eyes
         ears = Voice.allowed
+        claudeModel = dive.claudeModelChoice
+        claudeModels = ClaudeCode.models()
         if dive.link == .missing || dive.link == .signedOut { dive.recheck() }
+    }
+
+    /// Another model for Claude Code. The session starts over with it.
+    func chooseModel(_ id: String) {
+        claudeModel = id
+        guard id != dive.claudeModelChoice else { return }
+        dive.claudeModelChoice = id
     }
 
     func think(with brain: Brain) {
@@ -115,7 +132,7 @@ struct SetupView: View {
                 Divider()
                 SpeaksView()
                 Divider()
-                row("Microphone", "To hear its name and what you say. The sound stays on this Mac.", setup.ears) {
+                row("Microphone", "Microphone and on-device speech recognition. The sound stays on this Mac.", setup.ears) {
                     Button("Allow") { Voice.askToListen() }
                 }
                 Divider()
@@ -154,12 +171,33 @@ struct SetupView: View {
                 ForEach(Brain.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
-            .buttonSizing(.flexible)
             .labelsHidden()
             detail(dive.brain.goes)
+            if dive.brain == .code { modelPicker }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
+    }
+
+    /// The model Claude Code is told to use: the one from its own settings, or any of the
+    /// models that those settings list to choose from.
+    private var modelPicker: some View {
+        let saved = ClaudeCode.savedModel()
+        return HStack(spacing: 8) {
+            Text("Model")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+            Picker("Model", selection: Binding { setup.claudeModel } set: { setup.chooseModel($0) }) {
+                Text(saved.map { "From Claude Code settings — \($0)" } ?? "Claude Code default").tag("")
+                ForEach(setup.claudeModels) { option in
+                    Text(option.label + (option.note.isEmpty ? "" : " · \(option.note)")).tag(option.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            Spacer(minLength: 0)
+        }
     }
 
     /// The state of a key, or a field for one.
@@ -191,7 +229,7 @@ struct SetupView: View {
     @ViewBuilder private var claude: some View {
         switch dive.link {
         case .ready:
-            row("Claude Code", "Connected, with Sonnet 5.6.", true) {}
+            row("Claude Code", "Connected, with \(dive.claudeModelInUse ?? "its own model").", true) {}
         case .checking, .starting:
             row("Claude Code", "Connecting…", false) { ProgressView().controlSize(.small) }
         case .missing:

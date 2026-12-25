@@ -14,6 +14,13 @@ public final class Hands: @unchecked Sendable {
 
     public init() {
         source?.localEventsSuppressionInterval = 0
+        // Read the keyboard layout here: `hands` was made on the main thread, and the layout
+        // API traps anywhere else.
+        Layout.reload()
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"),
+            object: nil, queue: .main
+        ) { _ in Layout.reload() }
     }
 
     /// Ends the step under way, at once.
@@ -299,13 +306,25 @@ public final class Hands: @unchecked Sendable {
 }
 
 /// Which key makes a character on the person's own keyboard.
+///
+/// The keyboard layout API (`TISCopyCurrentASCIICapableKeyboardLayoutInputSource` and
+/// `TISGetInputSourceProperty`) traps when it is called off the main thread, and the steps
+/// run on the hands queue. So the table is read once on the main thread, when `Hands` is
+/// made, and looked up from there without touching the API again.
 enum Layout {
-    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var table: [String: (key: CGKeyCode, shift: Bool)]?
+
+    /// Reads the current layout on the main thread. Called when `Hands` starts and whenever
+    /// the person chooses another input source.
+    static func reload() {
+        guard Thread.isMainThread else { return }
         guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return }
         let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
-        return data.withUnsafeBytes { bytes in
-            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+        var map: [String: (key: CGKeyCode, shift: Bool)] = [:]
+        data.withUnsafeBytes { bytes in
+            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return }
             for shift in [false, true] {
                 for code in 0..<UInt16(128) {
                     var dead: UInt32 = 0
@@ -314,11 +333,22 @@ enum Layout {
                     let held = shift ? UInt32(shiftKey >> 8) : 0
                     UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), held, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
                                    &dead, 4, &length, &out)
-                    if length > 0, String(utf16CodeUnits: out, count: length).lowercased() == name { return (CGKeyCode(code), shift) }
+                    guard length > 0 else { continue }
+                    let name = String(utf16CodeUnits: out, count: length).lowercased()
+                    if map.index(forKey: name) == nil { map[name] = (CGKeyCode(code), shift) }
                 }
             }
-            return nil
         }
+        lock.withLock { table = map }
+    }
+
+    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+        let ready = lock.withLock { table != nil }
+        if !ready {
+            // Only reached if a step runs before `Hands` has read the layout on the main thread.
+            if Thread.isMainThread { reload() } else { DispatchQueue.main.sync { reload() } }
+        }
+        return lock.withLock { table?[name] }
     }
 }
 
@@ -351,10 +381,26 @@ public final class Apps: @unchecked Sendable {
         return (exact ?? all.filter { " \($0.key.lowercased()) ".contains(" \(wanted) ") }.min { $0.key.count < $1.key.count })?.value
     }
 
+    /// Terminals whose window may be busy with another program, such as a sign-in prompt or a
+    /// long command. A command typed into such a window would go to that program instead.
+    private static let terminals: Set<String> = [
+        "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
+        "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper",
+    ]
+
     func open(_ name: String) async -> String? {
         if place(name) == nil { scan() }
         guard let url = place(name) else { return "there is no app called \(name) on this Mac" }
-        return await start { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+        let options = NSWorkspace.OpenConfiguration()
+        // Opening a terminal that is already running would show its old window, where a prompt
+        // of some other program may be waiting for words. A new instance comes up with its own
+        // window and a shell that is ready for a command.
+        let bundle = Bundle(url: url)?.bundleIdentifier ?? ""
+        let named = ["terminal", "iterm", "ghostty", "warp", "kitty", "alacritty", "wezterm", "hyper"]
+        if Self.terminals.contains(bundle) || named.contains(where: { url.lastPathComponent.lowercased().hasPrefix($0) }) {
+            options.createsNewApplicationInstance = true
+        }
+        return await start { try await NSWorkspace.shared.openApplication(at: url, configuration: options) }
     }
 
     /// Opens an address in the browser that is in front, or else in the person's own.

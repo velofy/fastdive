@@ -23,7 +23,7 @@ final class Dive {
     struct Question: Equatable { let n: Int, title: String, detail: String, grave: Bool }
 
     private(set) var link = Link.checking
-    private(set) var phase = Phase.idle { didSet { if phase != oldValue { onPhase?(phase) } } }
+    private(set) var phase = Phase.idle { didSet { if phase != oldValue { fdDebug("phase \(oldValue) -> \(phase) resting=\(resting) open=\(voice.open)"); onPhase?(phase) } } }
     private(set) var mood = Face.Mood.calm
     /// What the mascot says, or what it hears.
     private(set) var words = ""
@@ -60,6 +60,14 @@ final class Dive {
     var formal = UserDefaults.standard.bool(forKey: "formal") { didSet { UserDefaults.standard.set(formal, forKey: "formal") } }
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
+    /// Answers without thinking first. Saves a moment on each reply, at the cost of care on
+    /// long jobs. Off: Claude Code thinks briefly (--effort low) before it answers.
+    var quick = UserDefaults.standard.bool(forKey: "quick") {
+        didSet {
+            UserDefaults.standard.set(quick, forKey: "quick")
+            if quick != oldValue { reconnect() }
+        }
+    }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
         didSet {
@@ -276,6 +284,22 @@ final class Dive {
     /// The command that signs in, for Terminal.
     var signIn: String { "'\(means ?? "claude")' auth login" }
 
+    /// The model chosen for Claude Code. Empty: follow the model in Claude Code's own settings.
+    var claudeModelChoice: String {
+        get { UserDefaults.standard.string(forKey: "claudeModel") ?? "" }
+        set {
+            let pick = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(pick, forKey: "claudeModel")
+            reconnect()
+        }
+    }
+
+    /// The model that a Claude Code session is started with.
+    var claudeModelInUse: String? {
+        let pick = claudeModelChoice
+        return pick.isEmpty ? ClaudeCode.savedModel() : pick
+    }
+
     /// Starts over with an empty conversation.
     func forget() {
         engine.event("fresh")
@@ -317,6 +341,7 @@ final class Dive {
 
     /// Opens the ear, or closes it, as the settings and the moment want.
     func tend() {
+        fdDebug("tend always=\(always) ready=\(ready) away=\(away) phase=\(phase) open=\(voice.open) talking=\(talking.timeIntervalSinceNow)")
         if always, ready, !away {
             voice.start(names: ["Fastdive"] + names)
         } else if away || (phase == .idle && Date() >= talking) {
@@ -329,6 +354,7 @@ final class Dive {
 
     /// Turns to the person. From here on, everything that they say is meant for it.
     private func attend() {
+        fdDebug("attend caller=\(caller != nil) busy=\(busy)")
         fading?.cancel()
         dozing?.cancel()
         cut = mouth.busy ? mouth.said(since: mouth.quiet - 3) : nil
@@ -396,6 +422,7 @@ final class Dive {
 
     private func heard(_ all: String) {
         let text = theirs(all)
+        fdDebug("heard all=\"\(all)\" text=\"\(text)\" phase=\(phase) mouthBusy=\(mouth.busy) startedAt=\(waiting.since.timeIntervalSinceNow)")
         if text.isEmpty || (phase != .listening && Talk.nod(text) == .hum) { return }
         // It works for somebody else, so what is said at the Mac is for it only with its name.
         if caller != nil, Name.request(in: text) == nil { return }
@@ -440,6 +467,7 @@ final class Dive {
     }
 
     private func ended(_ all: String) {
+        fdDebug("ended all=\"\(all)\" phase=\(phase) mouthBusy=\(mouth.busy)")
         voice.pause = Voice.short
         if mouth.busy, !interrupted(by: all) { return }
         let text = theirs(all)
@@ -512,6 +540,7 @@ final class Dive {
 
     /// Goes back to its corner, or away.
     private func leave() {
+        fdDebug("dive.leave phase=\(phase) guessed=\(guessed)")
         fading?.cancel()
         quieten()
         // Somebody may just begin to answer.
@@ -596,6 +625,7 @@ final class Dive {
     }
 
     private func send(_ text: String) {
+        fdDebug("send \"\(text)\"")
         (busy, begun, acting) = (true, false, false)
         asked = (text, Date())
         prefix = ""
@@ -661,7 +691,16 @@ final class Dive {
             new.onLine = { [unowned self] in engine.line($0) }
             new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
             session = new
-            new.start(arguments: c.args ?? [], environment: c.env ?? [:])
+            var args = c.args ?? []
+            // The model chosen in Setup or the menu, or the one Claude Code is set to in its own
+            // settings. Without either, the engine's built-in model stays.
+            if let model = claudeModelInUse, let at = args.firstIndex(of: "--model"), at + 1 < args.count {
+                args[at + 1] = model
+            }
+            var env = c.env ?? [:]
+            // Claude Code turns thinking off when its budget is zero.
+            if quick { env["MAX_THINKING_TOKENS"] = "0" }
+            new.start(arguments: args, environment: env)
         case "kill":
             session?.stop()
         case "ready":
