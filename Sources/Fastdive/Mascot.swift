@@ -12,7 +12,7 @@ struct Mascot: View {
 
     var body: some View {
         let resting = rest?.pose
-        TimelineView(.animation(minimumInterval: dive.phase == .idle ? 1 / 10 : nil, paused: resting != nil)) { time in
+        TimelineView(.animation(minimumInterval: dive.still ? 1 / 10 : nil, paused: resting != nil)) { time in
             Canvas { context, size in
                 let pose = resting ?? dive.pose(at: time.date.timeIntervalSinceReferenceDate, look: look())
                 context.withCGContext { Arrow.draw(pose, in: $0, center: CGPoint(x: size.width / 2, y: size.height / 2), size: size.height * 0.36) }
@@ -75,7 +75,7 @@ struct CompanionView: View {
     /// Its height while it works and draws.
     static let small: CGFloat = 38
 
-    private var height: CGFloat { dive.phase == .idle ? 30 : dive.acting || dive.drawn ? Self.small : dive.phase == .listening ? 88 : 62 }
+    private var height: CGFloat { dive.still ? 30 : dive.acting || dive.drawn ? Self.small : dive.phase == .listening ? 88 : 62 }
 
     var body: some View {
         ZStack {

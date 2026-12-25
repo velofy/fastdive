@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var phoneWindow: NSWindow?
     /// They stand in the menu in this order.
     private lazy var features: [Feature] = [
-        Tour(dive), Dictation(dive), Prompts(dive), Keep(dive), Routines(dive), Jobs(dive), Helpers(dive), Away(dive, phone), History(dive),
+        Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), Routines(dive), Jobs(dive), Helpers(dive), Away(dive, phone), History(dive),
     ]
 
     func applicationDidFinishLaunching(_ note: Notification) {

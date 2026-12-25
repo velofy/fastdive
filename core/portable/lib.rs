@@ -35,6 +35,8 @@ mod screen;
 mod step;
 #[path = "../src/talk.rt"]
 mod talk;
+#[path = "../src/tour.rt"]
+mod tour;
 #[path = "../src/wire.rt"]
 mod wire;
 #[path = "../src/words.rt"]
@@ -153,6 +155,38 @@ pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
         Some(false) => 2,
         None => 0,
     }
+}
+
+/// What the words mean for the tour: 1 starts it, 2 asks what is new, 3 goes on, 4 ends it.
+#[no_mangle]
+pub unsafe extern "C" fn fd_tour(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).map(tour::said) {
+        Ok(tour::Said::Show) => 1,
+        Ok(tour::Said::News) => 2,
+        Ok(tour::Said::Next) => 3,
+        Ok(tour::Said::Stop) => 4,
+        _ => 0,
+    }
+}
+
+/// Draws one item of the app's own on a screen of this size, as it does for Claude. Writes the
+/// command as JSON to `out`, which has room for `room` bytes, and returns how many there are.
+#[no_mangle]
+pub unsafe extern "C" fn fd_draw(item: *const u8, len: usize, w: f64, h: f64, out: *mut u8, room: usize) -> usize {
+    let item = match std::str::from_utf8(slice(item, len)).ok().and_then(json::parse) {
+        Some(v) => v,
+        None => return 0,
+    };
+    let screen = screen::Screen::read(&json::object().with("w", json::Value::Num(w)).with("h", json::Value::Num(h)).end());
+    let drawn = match ink::draw(&item, &screen) {
+        Ok(d) => json::write(&d.text("do", "draw").end()),
+        Err(_) => return 0,
+    };
+    if drawn.len() > room {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(drawn.as_ptr(), out, drawn.len());
+    drawn.len()
 }
 
 /// Whether the person wants it to be quiet.

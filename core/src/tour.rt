@@ -1,0 +1,63 @@
+//! The words that start the tour, and those that move it on. Each of them has to be all that was
+//! said, because people say most of them to each other too.
+use crate::{name, quick};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Said {
+    Other,
+    /// "Show me what you can do."
+    Show,
+    /// "What’s new?"
+    News,
+    /// "Next." It counts only while the tour is on.
+    Next,
+    /// "Stop." So does this.
+    Stop,
+}
+
+const SHOW: &[&str] = &[
+    "show me what you can do", "show what you can do", "show me what you do", "what can you do", "what all can you do", "what can you do for me", "tell me what you can do", "show me around", "show around",
+    "demo", "a demo", "do a demo", "give me a demo", "give a demo", "show me a demo", "show me the demo", "start the demo", "start a demo", "play the demo", "run the demo",
+    "tour", "give me a tour", "give me the tour", "show me the tour", "take the tour", "start the tour", "play the tour", "start a tour", "take a tour",
+    "kya kya kar sakte ho", "kya kar sakte ho", "kya kya kar sakta hai", "kya kar sakta hai", "kya kya kar sakte hain", "kya kar sakte hain", "kya kya karte ho", "demo do", "demo dikhao", "demo dikha do", "demo de do",
+    "क्या क्या कर सकते हो", "क्या कर सकते हो", "क्या क्या कर सकते हैं", "क्या कर सकते हैं", "डेमो दिखाओ", "डेमो दो",
+];
+/// Words that may stand before those in Hindi.
+const BEFORE: &[&str] = &["tum", "tu", "aap", "mujhe", "ek", "dikhao", "batao", "तुम", "आप", "तू", "मुझे", "एक", "दिखाओ", "बताओ"];
+const NEWS: &[&str] = &[
+    "what s new", "whats new", "what is new", "show me what s new", "show me whats new", "show me what is new", "what s new in fastdive", "what s new with you", "naya kya hai", "kya naya hai", "kya kya naya hai", "नया क्या है", "क्या नया है",
+];
+const NEXT: &[&str] = &[
+    "next", "next one", "next part", "next step", "skip", "skip it", "skip this", "skip this part", "skip that", "skip ahead", "move on", "go on", "carry on", "continue", "keep going",
+    "aage", "aage badho", "aage chalo", "agla", "next karo", "skip karo", "आगे", "आगे बढ़ो", "अगला",
+];
+const STOP: &[&str] = &[
+    "stop the tour", "stop this tour", "end the tour", "end tour", "skip the tour", "leave the tour", "exit the tour", "quit the tour", "close the tour", "stop the demo", "end the demo", "skip the demo", "skip all", "skip all of it",
+    "enough", "that s enough", "exit", "quiet", "be quiet", "shush", "chup", "tour band karo", "demo band karo", "बस", "रुको",
+];
+
+/// What the words mean for the tour.
+pub fn said(text: &str) -> Said {
+    let mut words = name::words(text);
+    words.retain(|w| !matches!(w.as_str(), "please" | "now" | "ok" | "okay" | "hey" | "just" | "yaar" | "bhai" | "zara"));
+    let all = words.join(" ");
+    let is = |list: &[&str], text: &str| list.contains(&text);
+    let mut rest = words.as_slice();
+    while let Some((first, more)) = rest.split_first() {
+        if !BEFORE.contains(&first.as_str()) {
+            break;
+        }
+        rest = more;
+    }
+    if is(SHOW, &all) || is(SHOW, &rest.join(" ")) {
+        Said::Show
+    } else if is(NEWS, &all) {
+        Said::News
+    } else if is(NEXT, &all) {
+        Said::Next
+    } else if is(STOP, &all) || quick::is_stop(text) {
+        Said::Stop
+    } else {
+        Said::Other
+    }
+}
