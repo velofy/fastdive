@@ -85,4 +85,22 @@ struct OwnTests {
         mine.setIntegerValueField(.eventSourceUserData, value: Hands.tag)
         #expect(Own.isOwnHand(try #require(NSEvent(cgEvent: mine))))
     }
+
+    /// Under the icon hangs the menu with the same switches.
+    @Test func theIconIsOneOfItsPlaces() {
+        // Far outside of every display, and see-through.
+        let icon = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 40, height: 24), styleMask: .borderless, backing: .buffered, defer: false)
+        icon.isReleasedWhenClosed = false
+        icon.alphaValue = 0
+        let top = NSScreen.screens.first?.frame.height ?? 0
+        Own.icon = { icon }
+        defer {
+            Own.icon = { nil }
+            icon.orderOut(nil)
+        }
+        #expect(!Own.isHit(at: CGPoint(x: -8980, y: top + 8990)))
+        icon.orderBack(nil)
+        #expect(Own.isHit(at: CGPoint(x: -8980, y: top + 8990)))
+        #expect(!Own.isHit(at: CGPoint(x: -8900, y: top + 8990)))
+    }
 }

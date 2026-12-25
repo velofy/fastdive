@@ -71,10 +71,10 @@ final class Helpers: Feature {
             return [Offer("Coding Agents", .holds([Offer("None on this Mac").with { $0.more = "With Claude Code or Codex here, it can ask you what they want to know." }])).with { $0.place = .panel }]
         }
         let answers = mine.map { h in
-            Offer("Answer for \(h.agent.name)", .turns(h.isOn) { [weak self] in self?.turn(h) }).with { $0.more = "When it needs your okay, Fastdive asks you. This adds a few lines to its settings." }
+            Offer("Answer for \(h.agent.name)", .turns(h.isOn) { [weak self] in self?.turn(h) })
         }
         let done = Offer("Say When They’re Done", .turns(saysDone) { [weak self] in self?.saysDone.toggle() }).with { $0.isOff = !isOn }
-        return [Offer("Coding Agents", .holds(answers + [.gap, done]))]
+        return [Offer("Coding Agents", .holds(answers + [.gap, done])).with { $0.more = "When one needs your okay, Fastdive asks you. For that it adds a few lines to the settings of the agent." }]
     }
 
     func reset() { saysDone = false }
