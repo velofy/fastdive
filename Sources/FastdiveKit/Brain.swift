@@ -94,9 +94,9 @@ public enum Brain: String, CaseIterable, Sendable {
         case .codex: return Codex.check()
         default: break
         }
-        let key = Keychain.own.read(rawValue)
         // An address of the person's own may want no key.
-        if self == .other { return (Elsewhere.host == nil ? .missing : .ready, key ?? "") }
+        if self == .other { return Elsewhere.means().map { (.ready, $0) } ?? (.missing, nil) }
+        let key = Keychain.own.read(rawValue)
         return (key == nil ? .missing : .ready, key)
     }
 
@@ -106,7 +106,7 @@ public enum Brain: String, CaseIterable, Sendable {
         switch self {
         case .code: ClaudeSession(path: means, model: pick)
         case .codex: CodexSession(path: means, model: pick)
-        default: provider.map { DirectSession($0, key: means, refused: refused) } ?? ClaudeSession(path: means)
+        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
         }
     }
 
