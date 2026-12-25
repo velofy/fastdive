@@ -42,6 +42,8 @@ struct Box {
         if program(behind: path) == nil { return "Codex is installed in a way that Fastdive can’t shut in for a job. “\(Codex.install)” helps." }
         // The box has no way to the keychain, and Codex can keep its sign-in there.
         if !FileManager.default.fileExists(atPath: home.appending(path: "auth.json").path) { return "Codex keeps its sign-in where a job can’t use it." }
+        // macOS holds the rest, but it can't tell one address on the web from another.
+        if !settings(for: path).contains(search) { return "This Codex is newer than Fastdive knows, so it can’t do jobs yet." }
         return nil
     }
 
@@ -109,13 +111,11 @@ struct Box {
     /// Nothing of the person's is loaded: no settings, rules, servers, hooks, plugins, skills or
     /// notes, and no program that wants to be told. Nothing is saved. The switches are from
     /// https://learn.chatgpt.com/docs/config-file/config-reference
-    private var arguments: [String] {
+    private static let own: [String] = {
         let off = ["apps", "plugins", "remote_plugin", "hooks", "shell_tool", "unified_exec", "view_image", "goals", "image_generation", "memories", "browser_use", "computer_use", "skill_mcp_dependency_install", "sleep_tool"]
-        let settings = off.map { "features.\($0)=false" } + [
+        return off.map { "features.\($0)=false" } + [
             "agents.enabled=false",
-            // It opens an address only if the search of OpenAI knows it. So a page can't have words
-            // of the person carried off in an address that it makes up.
-            "web_search=\"indexed\"",
+            search,
             "approval_policy=\"never\"",
             "default_permissions=\"job\"", "permissions.job.filesystem={\":minimal\"=\"read\"}",
             "notify=[]",
@@ -126,8 +126,21 @@ struct Box {
             "model_instructions_file=\"prompt\"", "sqlite_home=\".\"", "log_dir=\".\"",
             "model_reasoning_effort=\"medium\"",
         ]
-        return ["exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"]
-            + settings.flatMap { ["-c", $0] } + ["-"]
+    }()
+
+    /// It opens an address only if the search of OpenAI knows it. So a page can't have words of the
+    /// person carried off in an address that it makes up.
+    private static let search = "web_search=\"indexed\""
+
+    /// Those that this Codex knows, because a new one does not start with a name that it does not
+    /// know. The first time takes a moment, so `obstacle` asks before a job begins.
+    private static func settings(for path: String) -> [String] {
+        program(behind: path).map { Codex.known(own, to: path, $0.path) } ?? own
+    }
+
+    private var arguments: [String] {
+        ["exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"]
+            + Self.settings(for: program.path).flatMap { ["-c", $0] } + ["-"]
     }
 
     // MARK: The box of macOS
