@@ -10,6 +10,9 @@ protocol Provider {
     var path: String { get }
     /// A free question about the model. It opens the connection, and shows whether a key is good.
     var about: String { get }
+    /// Where the company lists its models, for free, and how the answer reads. See `Models`.
+    var list: URL { get }
+    func models(_ answer: JSON) -> [Model]
     /// Puts the key into the headers.
     func sign(_ request: inout URLRequest, with key: String)
     func body(system: String, tools: [Tool], turns: [Turn]) -> JSON
@@ -29,8 +32,10 @@ extension Provider {
         return trouble(status: answer.status, body: JSON(answer.body) ?? .null) ?? .odd("\(answer.status)")
     }
 
-    func request(_ path: String, key: String) -> URLRequest {
-        var request = URLRequest(url: host.appending(path: path))
+    func request(_ path: String, key: String) -> URLRequest { request(host.appending(path: path), key: key) }
+
+    func request(_ url: URL, key: String) -> URLRequest {
+        var request = URLRequest(url: url)
         // A compressed stream would arrive in lumps.
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         sign(&request, with: key)

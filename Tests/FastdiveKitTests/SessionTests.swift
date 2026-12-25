@@ -34,13 +34,19 @@ struct SessionTests {
             #expect(request.body["model"].string == "gpt-6.1-terra" && request.body["store"].bool == false && request.body["reasoning"]["effort"].string == "low")
             // Without this word OpenAI makes every field of a tool a must.
             #expect(request.body["tools"].items.allSatisfy { $0["strict"].bool == false && $0["parameters"]["type"].string == "object" })
+        case .chat:
+            #expect(request.line == "POST /chat/completions HTTP/1.1" && request.headers["authorization"] == "Bearer \(secret)")
+            #expect(request.body["messages"].items[0]["role"].string == "system" && request.body["messages"].items[0]["content"].string.hasPrefix(prompt))
+            #expect(request.body["model"].string == "deepseek-flash" && request.body["stream"].bool == true && request.body["thinking"]["type"].string == "disabled")
+            #expect(request.body["tools"].items.allSatisfy { $0["type"].string == "function" && $0["function"]["parameters"]["type"].string == "object" })
         }
+        let tools = request.body["tools"].items.map { side == .chat ? $0["function"] : $0 }
         // The tools are the engine's own, with their keys in its order.
         let listed = play.down.compactMap { line in line["response"]["response"]["mcp_response"]["result"]["tools"].items }.first { !$0.isEmpty }!
-        #expect(request.body["tools"].items.map { $0["name"].string } == listed.map { $0["name"].string })
+        #expect(tools.map { $0["name"].string } == listed.map { $0["name"].string })
         let schema = side == .claude ? "input_schema" : "parameters"
-        for (sent, own) in zip(request.body["tools"].items, listed) where side == .claude { #expect(sent[schema].data == own["inputSchema"].data) }
-        let act = String(decoding: request.body["tools"].items[0][schema].data, as: UTF8.self)
+        for (sent, own) in zip(tools, listed) where side == .claude { #expect(sent[schema].data == own["inputSchema"].data) }
+        let act = String(decoding: tools[0][schema].data, as: UTF8.self)
         #expect(act.range(of: "\"steps\"")!.lowerBound < act.range(of: "\"say\"")!.lowerBound)
         // The screen went along.
         #expect(side.said(request).joined().contains(Data("picture 1".utf8).base64EncodedString()))
@@ -94,8 +100,9 @@ struct SessionTests {
         #expect(last.contains("EqQB") == (side != .claude))
         // What was over once is never written differently again, or no cache would find it.
         func old(_ said: [String]) -> [String] { 
-            let results = ["tool_result", "function_result", "function_call_output"]
-            return Array(said[..<said.lastIndex { one in one.contains(side == .openai ? #""type":"input_image""# : #""type":"image""#) && !results.contains(where: one.contains) }!])
+            let results = ["tool_result", "function_result", "function_call_output", #""role":"tool""#]
+            let picture = side == .openai ? "input_image" : side == .chat ? "image_url" : "image"
+            return Array(said[..<said.lastIndex { one in one.contains(#""type":"\#(picture)""#) && !results.contains(where: one.contains) }!])
         }
         #expect(Array(old(sent[3]).prefix(old(sent[2]).count)) == old(sent[2]) && Array(old(sent[5]).prefix(old(sent[3]).count)) == old(sent[3]))
         if side == .openai {
@@ -176,7 +183,7 @@ struct SessionTests {
         play.why = "it went away"
         #expect(await play.finish("say hello")?.text == "The button is gone.")
         let result = side.said(mock.requests[1]).last!
-        #expect(result.contains("Step 1 did not work: it went away") && result.contains("cGlj") && result.contains(#""is_error":false"#) == (side != .openai))
+        #expect(result.contains("Step 1 did not work: it went away") && result.contains("cGlj") && result.contains(#""is_error":false"#) == (side == .claude || side == .gemini))
     }
 
     @Test(arguments: Side.allCases)
@@ -266,6 +273,44 @@ struct SessionTests {
                 Case(name: "short", steps: partly, words: Trouble.broken.words("OpenAI")),
                 Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("OpenAI"), tries: 3),
                 Case(name: "redirect", steps: [.head(307, ["Location": "http://127.0.0.1:9/elsewhere"])], words: "OpenAI had a problem (307). Please ask again."),
+            ]
+        case .chat:
+            // Each company has its own form for an error. These are as the companies send or document them.
+            func error(_ status: Int, _ code: String, _ message: String = "") -> [Mock.Step] {
+                answer(status, #"{"error":{"message":"\#(message) \#(secret)","type":"\#(code)","param":null,"code":"\#(code)"}}"#)
+            }
+            func ends(_ event: String) -> [Mock.Step] { partly + [.send(side.sse(event))] }
+            return [
+                Case(name: "401 of DeepSeek", steps: error(401, "authentication_error", "Authentication Fails, Your api key is invalid"), words: "DeepSeek does not accept this key."),
+                Case(name: "401 of Together", steps: answer(401, #"{"error":{"message":"Unauthorized"}}"#), words: "DeepSeek does not accept this key."),
+                Case(name: "401 of Mistral", steps: answer(401, #"{"detail":"Invalid API Key"}"#), words: "DeepSeek does not accept this key."),
+                Case(name: "401 of Cerebras", steps: answer(401, #"{"message":"Wrong API Key","type":"invalid_request_error","param":"api_key","code":"wrong_api_key"}"#), words: "DeepSeek does not accept this key."),
+                Case(name: "wrong key of xAI", steps: answer(400, #"{"code":"invalid-argument","error":"Incorrect API key provided: te***90."}"#), words: "DeepSeek does not accept this key."),
+                Case(name: "402", steps: error(402, "invalid_request_error", "Insufficient Balance"), words: Trouble.money.words("DeepSeek")),
+                Case(name: "403", steps: answer(403, #"{"code":"permission-denied","error":"no \#(secret)"}"#), words: Trouble.shut.words("DeepSeek")),
+                Case(name: "404", steps: error(404, "not_found"), words: Trouble.model.words("DeepSeek")),
+                Case(name: "model of DeepSeek", steps: error(400, "invalid_request_error", "Model Not Exist"), words: Trouble.model.words("DeepSeek")),
+                Case(name: "model of Mistral", steps: answer(400, #"{"object":"error","message":"Invalid model: x","type":"invalid_model","param":null,"code":"1500"}"#), words: Trouble.model.words("DeepSeek")),
+                Case(name: "400", steps: error(400, "invalid_request_error"), words: "DeepSeek had a problem (400). Please ask again."),
+                Case(name: "422 of Mistral", steps: answer(422, #"{"detail":[{"loc":["body","x"],"msg":"Extra inputs are not permitted","input":"\#(secret)"}]}"#), words: "DeepSeek had a problem (422). Please ask again."),
+                Case(name: "413", steps: error(413, "request_too_large"), words: Trouble.limit.words("DeepSeek")),
+                Case(name: "429", steps: error(429, "rate_limit_exceeded", "Rate limit reached on tokens per minute (TPM)"), words: Trouble.limit.words("DeepSeek")),
+                Case(name: "day", steps: error(429, "rate_limit_exceeded", "Rate limit reached on tokens per day (TPD)"), words: Trouble.day.words("DeepSeek")),
+                Case(name: "full", steps: answer(429, #"{"object":"error","message":"Not enough capacity available for this request","type":"x","code":"3505"}"#), words: Trouble.busy.words("DeepSeek"), tries: 3),
+                Case(name: "503", steps: error(503, "service_unavailable"), words: Trouble.busy.words("DeepSeek"), tries: 3),
+                Case(name: "a page instead", steps: [.head(502, ["Content-Type": "text/html"]), .send("<html>")], words: Trouble.busy.words("DeepSeek"), tries: 3),
+                Case(name: "risk", steps: error(400, "invalid_request_error", "Content Exists Risk"), words: Trouble.blocked.words("DeepSeek")),
+                Case(name: "flagged", steps: answer(403, #"{"error":{"code":403,"message":"x","metadata":{"reasons":["y"],"flagged_input":"secret detail","provider_name":"z"}}}"#), words: Trouble.blocked.words("DeepSeek")),
+                Case(name: "error in the stream", steps: partly + [side.breaks("server_error")], words: Trouble.busy.words("DeepSeek")),
+                Case(name: "error of OpenRouter in the stream", steps: ends(#"{"id":"c1","error":{"code":502,"message":"secret detail"},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}"#), words: Trouble.busy.words("DeepSeek")),
+                Case(name: "error in a word", steps: ends(#"{"error":"secret detail"}"#), words: "DeepSeek had a problem (error). Please ask again."),
+                Case(name: "filter", steps: partly + [side.ends("content_filter")], words: Trouble.blocked.words("DeepSeek")),
+                Case(name: "refusal", steps: ends(side.piece(#"{"refusal":"I can’t"}"#)) + [side.ends], words: Trouble.blocked.words("DeepSeek")),
+                Case(name: "out of room", steps: partly + [side.ends("insufficient_system_resource")], words: Trouble.busy.words("DeepSeek")),
+                Case(name: "drop", steps: partly + [.drop], words: Trouble.broken.words("DeepSeek")),
+                Case(name: "short", steps: partly, words: Trouble.broken.words("DeepSeek")),
+                Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("DeepSeek"), tries: 3),
+                Case(name: "redirect", steps: [.head(307, ["Location": "http://127.0.0.1:9/elsewhere"])], words: "DeepSeek had a problem (307). Please ask again."),
             ]
         }
     }
@@ -394,8 +439,9 @@ struct SessionTests {
             ("sk-ant-api03-abc", .claude), ("sk-ant-admin01-abc", .claude),
             ("AIzaSyAbc", .gemini), ("AQ.Ab8abc", .gemini),
             ("sk-proj-abc", .openai), ("sk-svcacct-abc", .openai), ("sk-admin-abc", .openai), ("sk-abc" + "T3Blbk" + "FJabc", .openai),
-            // Others begin like this too, or it is no key at all.
-            ("sk-abc", nil), ("sk-or-v1-abc", nil), ("gsk_abc", nil), ("sk", nil), ("aizaabc", nil), ("", nil),
+            ("sk-or-v1-abc", .openrouter), ("gsk_abc", .groq), ("xai-abc", .xai), ("csk-abc", .cerebras), ("fw_abc", .fireworks), ("tgp_v1_abc", .together),
+            // DeepSeek and others begin like OpenAI once did, and Mistral has no sign at all.
+            ("sk-abc", nil), ("sk-0123456789abcdef0123456789abcdef", nil), ("0123456789abcdefABCDEF0123456789", nil), ("sk", nil), ("aizaabc", nil), ("", nil),
         ]
         for (key, brain) in all { #expect(Brain.whose(key) == brain, "\(key)") }
     }

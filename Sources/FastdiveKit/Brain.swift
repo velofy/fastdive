@@ -35,7 +35,7 @@ public enum Brain: String, CaseIterable, Sendable {
         case .gemini: "New, and not tried much yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
         case .openai: "New, and not tried much yet. Your words and a picture of the screen go to OpenAI, with your own key. You pay OpenAI for what you use."
         case .other: Elsewhere.goes
-        default: company?.goes ?? ""
+        default: company.map { "New, and not tried much yet. Your words\(sees ? " and a picture of the screen" : "") go to \($0.name), with your own key. You pay \($0.name) for what you use. \($0.goes)" } ?? ""
         }
     }
 
@@ -50,23 +50,31 @@ public enum Brain: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whose key this is, when its first letters tell. Others than OpenAI also begin theirs with
-    /// sk-, so an old one of OpenAI is known by the letters that all of its keys have inside.
+    /// Whose key this is, when its first letters tell. The companies name these in their documentation.
+    /// Others than OpenAI also begin theirs with sk-, such as DeepSeek, so an old one of OpenAI is
+    /// known by the letters that all of its keys have inside.
     public static func whose(_ key: String) -> Brain? {
         func begins(_ all: String...) -> Bool { all.contains(where: key.hasPrefix) }
         if begins("sk-ant-") { return .claude }
         if begins("AIza", "AQ.") { return .gemini }
+        if begins("sk-or-") { return .openrouter }
+        if begins("gsk_") { return .groq }
+        if begins("xai-") { return .xai }
+        if begins("csk-") { return .cerebras }
+        if begins("fw_") { return .fireworks }
+        if begins("tgp_v1_") { return .together }
         return begins("sk-proj-", "sk-svcacct-", "sk-admin-") || begins("sk-") && key.contains("T3BlbkFJ") ? .openai : nil
     }
 
-    private var provider: Provider? {
+    var provider: Provider? { provider(pick) }
+
+    private func provider(_ model: String) -> Provider? {
         switch self {
         case .code, .codex: nil
-        case .claude: Anthropic()
-        case .gemini: Google()
-        case .openai: OpenAI()
-        case .other: Elsewhere.provider
-        default: company.map { Chat($0, model: pick) }
+        case .claude: Anthropic(model: model)
+        case .gemini: Google(model: model)
+        case .openai: OpenAI(model: model)
+        default: company.map { Chat($0, model: model, sees: sees) }
         }
     }
 
@@ -86,9 +94,9 @@ public enum Brain: String, CaseIterable, Sendable {
         case .codex: return Codex.check()
         default: break
         }
-        let key = Keychain.own.read(rawValue)
         // An address of the person's own may want no key.
-        if self == .other { return (Elsewhere.host == nil ? .missing : .ready, key ?? "") }
+        if self == .other { return Elsewhere.means().map { (.ready, $0) } ?? (.missing, nil) }
+        let key = Keychain.own.read(rawValue)
         return (key == nil ? .missing : .ready, key)
     }
 
@@ -98,7 +106,7 @@ public enum Brain: String, CaseIterable, Sendable {
         switch self {
         case .code: ClaudeSession(path: means, model: pick)
         case .codex: CodexSession(path: means, model: pick)
-        default: provider.map { DirectSession($0, key: means, refused: refused) } ?? ClaudeSession(path: means)
+        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
         }
     }
 
@@ -112,17 +120,19 @@ public enum Brain: String, CaseIterable, Sendable {
         self == .codex ? "'\(path ?? "codex")' login" : "'\(path ?? "claude")' auth login"
     }
 
+    /// Every key is plain letters. Anything else was copied by mistake, and stays here.
+    static func isPlain(_ key: String) -> Bool { key.utf8.allSatisfy { $0 > 0x20 && $0 < 0x7F } }
+
     /// Asks the provider whether the key is good, for free. The answer is nil, or what is wrong.
     @MainActor
     public func test(_ key: String) async -> String? {
+        // An address of the person's own is asked in its own way, and may want no key.
+        if self == .other, let host = Elsewhere.host { return await Elsewhere.ask(host, key: key).wrong }
         guard let provider else { return nil }
-        // Every key is plain letters. Anything else was copied by mistake, and stays here.
-        guard !key.isEmpty, key.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7F }) else { return Trouble.key.words(provider.name) }
-        let channel = Channel()
-        defer { channel.close() }
-        let answer = await withCheckedContinuation { done in
-            channel.send(provider.request(provider.about, key: key)) { done.resume(returning: $0) }
-        }
-        return provider.trouble(answer)?.words(provider.name)
+        guard !key.isEmpty, Self.isPlain(key) else { return Trouble.key.words(provider.name) }
+        // A key goes only to its own company.
+        if let owner = Self.whose(key), owner != self { return "This is a key for \(owner.name), so it only goes there." }
+        let usual = models.first.flatMap { $0.id == pick ? nil : self.provider($0.id) }
+        return await provider.trouble(with: key, or: usual)?.words(provider.name)
     }
 }
