@@ -57,7 +57,7 @@ private struct VoiceRow: View {
                 PanelRow(name) {
                     HStack(spacing: 12) {
                         PanelNote(more)
-                        Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tint).opacity(chosen ? 1 : 0)
+                        Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.fastdive).opacity(chosen ? 1 : 0)
                     }
                 }
                 .contentShape(Rectangle())

@@ -18,7 +18,7 @@ public enum Brain: String, CaseIterable, Sendable {
         case .claude: "Claude API"
         case .openai: "OpenAI"
         case .gemini: "Google Gemini"
-        case .other: "Another address"
+        case .other: Elsewhere.host.map(Elsewhere.name) ?? "Another address"
         default: company?.name ?? rawValue
         }
     }

@@ -153,7 +153,7 @@ struct BrainNeeds: View {
 
     var body: some View {
         switch setup.state(of: brain) {
-        case .missing: act("Not on this Mac yet. This installs it, in Terminal.", "Install") { setup.install(brain) }
+        case .missing: act(brain.missing, "Install") { setup.install(brain) }
         case .signedOut: act("Sign in with your own account, in Terminal.", "Sign In") { setup.signIn(brain) }
         case .broken(let why): act(why.isEmpty ? "It does not start." : why, "Try Again") { setup.retry() }
         case .lacksAddress: AddressForm(setup: setup)
@@ -358,6 +358,9 @@ struct ModelChoice: View {
 }
 
 extension Brain {
+    /// An old Codex counts as missing too, see `Codex.check`, and the same command brings a new one.
+    var missing: String { "Not on this Mac yet\(self == .codex ? ", or too old" : ""). This installs it, in Terminal." }
+
     static let cant = "can’t"
 
     /// How sure it is that a model doesn't see pictures, as the word before “see”. Nil for one that does.
