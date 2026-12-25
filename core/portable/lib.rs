@@ -15,6 +15,8 @@ mod engine;
 mod face;
 #[path = "../src/guard.rt"]
 mod guard;
+#[path = "../src/helper.rt"]
+mod helper;
 #[path = "../src/ink.rt"]
 mod ink;
 #[path = "../src/json.rt"]
@@ -31,6 +33,8 @@ mod prompt;
 mod quick;
 #[path = "../src/screen.rt"]
 mod screen;
+#[path = "../src/shell.rt"]
+mod shell;
 #[path = "../src/step.rt"]
 mod step;
 #[path = "../src/talk.rt"]
@@ -195,6 +199,21 @@ pub unsafe extern "C" fn fd_after_own(text: *const u8, len: usize, own: *const u
 #[no_mangle]
 pub unsafe extern "C" fn fd_wipes(text: *const u8, len: usize) -> bool {
     std::str::from_utf8(slice(text, len)).is_ok_and(quick::is_wipe)
+}
+
+/// What a coding agent tells about itself, as JSON, see `helper.rt`. `from` is how it was started.
+/// Writes it to `out`, which has room for `room` bytes, and returns how many there are.
+#[no_mangle]
+pub unsafe extern "C" fn fd_helper(agent: *const u8, agent_len: usize, from: *const u8, from_len: usize, json: *const u8, len: usize, out: *mut u8, room: usize) -> usize {
+    let told = match (std::str::from_utf8(slice(agent, agent_len)), std::str::from_utf8(slice(from, from_len)), std::str::from_utf8(slice(json, len))) {
+        (Ok(agent), Ok(from), Ok(json)) => helper::read(agent, from, json),
+        _ => return 0,
+    };
+    if told.len() > room {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(told.as_ptr(), out, told.len());
+    told.len()
 }
 
 /// Milliseconds that the pointer takes from one point to another.
