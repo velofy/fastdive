@@ -16,8 +16,6 @@ pub struct Part {
     pub words: Vec<Word>,
     /// The files that it writes.
     pub writes: Vec<String>,
-    /// The files that it gets as its input.
-    pub reads: Vec<String>,
     /// It gets text that stands in the line itself.
     pub fed: bool,
     /// It gets what the one before it puts out.
@@ -39,15 +37,6 @@ pub struct Line {
 enum Goes {
     Words,
     Writes,
-    Reads,
-    Fed,
-}
-
-/// Text that follows on the next lines, up to a line with this word.
-struct Doc {
-    end: String,
-    quoted: bool,
-    tabs: bool,
 }
 
 struct Reader {
@@ -57,11 +46,12 @@ struct Reader {
     part: Part,
     word: Option<Word>,
     goes: Goes,
-    docs: Vec<Doc>,
+    /// Texts that follow on the next lines, each up to a line with only this word.
+    docs: Vec<String>,
 }
 
 fn part(piped: bool) -> Part {
-    Part { words: Vec::new(), writes: Vec::new(), reads: Vec::new(), fed: false, piped, leads: false }
+    Part { words: Vec::new(), writes: Vec::new(), fed: false, piped, leads: false }
 }
 
 /// Whether nobody can see this character, or it changes how others look.
@@ -132,8 +122,6 @@ impl Reader {
         match self.goes {
             Goes::Words => self.part.words.push(word),
             Goes::Writes => self.part.writes.push(word.text),
-            Goes::Reads => self.part.reads.push(word.text),
-            Goes::Fed => {}
         }
         self.goes = Goes::Words;
     }
@@ -143,7 +131,7 @@ impl Reader {
         if self.goes != Goes::Words {
             self.line.open = true;
         }
-        let empty = self.part.words.is_empty() && self.part.writes.is_empty() && self.part.reads.is_empty() && !self.part.fed;
+        let empty = self.part.words.is_empty() && self.part.writes.is_empty() && !self.part.fed;
         // After a sign such as |, the command may stand on the next line.
         if empty {
             self.part.piped = self.part.piped || piped;
@@ -205,6 +193,8 @@ impl Reader {
                     self.at += 1;
                 }
             }
+            // The home folder of somebody else, or a folder that only the shell remembers.
+            '~' if self.word.is_none() && !(matches!(self.peek(0), '/' | '\0') || self.peek(0).is_whitespace()) => self.line.open = true,
             // "stash@{0}" is a name. All other braces make more words, or a group.
             '{' if !self.after_at() && !(self.word.is_none() && self.peek(0) == '}') => self.line.open = true,
             c => self.push(c, false),
@@ -286,38 +276,43 @@ impl Reader {
     }
 
     fn plain_doc(&mut self) -> Option<String> {
-        let start: Vec<char> = "(cat <<'".chars().collect();
-        for (i, c) in start.iter().enumerate() {
-            if self.peek(i) != *c {
+        let back = self.at;
+        let end = self.doc_in("(cat ").filter(|_| self.peek(0) == '\n');
+        self.at += 1;
+        let text = end.and_then(|end| self.body(&end));
+        while text.is_some() && matches!(self.peek(0), '\n' | ' ') {
+            self.at += 1;
+        }
+        if text.is_none() || self.peek(0) != ')' {
+            self.at = back;
+            return None;
+        }
+        self.at += 1;
+        text
+    }
+
+    /// The word of `<<'EOF'` after `start`.
+    fn doc_in(&mut self, start: &str) -> Option<String> {
+        for c in start.chars().chain("<<".chars()) {
+            if self.peek(0) != c {
                 return None;
             }
+            self.at += 1;
         }
-        let back = self.at;
-        self.at += start.len();
+        let quote = self.peek(0);
+        self.at += 1;
         let mut end = String::new();
         while self.peek(0).is_ascii_alphanumeric() || self.peek(0) == '_' {
             end.push(self.peek(0));
             self.at += 1;
         }
-        let opens = !end.is_empty() && self.peek(0) == '\'' && self.peek(1) == '\n';
-        self.at += 2;
-        if opens {
-            if let Some(text) = self.body(&end, false) {
-                while matches!(self.peek(0), '\n' | ' ') {
-                    self.at += 1;
-                }
-                if self.peek(0) == ')' {
-                    self.at += 1;
-                    return Some(text);
-                }
-            }
-        }
-        self.at = back;
-        None
+        let shut = self.peek(0) == quote;
+        self.at += 1;
+        if matches!(quote, '\'' | '"') && shut && !end.is_empty() { Some(end) } else { None }
     }
 
     /// The lines up to the one that is only `end`.
-    fn body(&mut self, end: &str, tabs: bool) -> Option<String> {
+    fn body(&mut self, end: &str) -> Option<String> {
         let mut all = String::new();
         while self.at < self.c.len() {
             let mut line = String::new();
@@ -325,8 +320,7 @@ impl Reader {
                 line.push(self.peek(0));
                 self.at += 1;
             }
-            let bare = if tabs { line.trim_start_matches('\t') } else { line.as_str() };
-            if bare == end {
+            if line == end {
                 return Some(all);
             }
             self.at += 1;
@@ -338,10 +332,9 @@ impl Reader {
 
     fn skip_docs(&mut self) {
         let docs = std::mem::take(&mut self.docs);
-        for doc in docs.iter() {
-            match self.body(&doc.end, doc.tabs) {
-                Some(text) if doc.quoted || !text.contains(|c: char| matches!(c, '$' | '`')) => {}
-                _ => self.line.open = true,
+        for end in docs.iter() {
+            if self.body(end).is_none() {
+                self.line.open = true;
             }
         }
     }
@@ -356,10 +349,9 @@ impl Reader {
         self.number();
         match self.peek(0) {
             '(' => self.line.open = true,
-            '&' => {
-                self.at += 1;
-                self.copy(Goes::Writes);
-            }
+            // "2>&1" writes no file.
+            '&' if self.peek(1).is_ascii_digit() => self.at += 2,
+            '&' => self.line.open = true,
             '>' | '|' => {
                 self.at += 1;
                 self.goes = Goes::Writes;
@@ -368,62 +360,14 @@ impl Reader {
         }
     }
 
-    /// `2>&1` and `>&-` write no file. `>& name` does.
-    fn copy(&mut self, goes: Goes) {
-        if self.peek(0) == '-' || self.peek(0).is_ascii_digit() {
-            while self.peek(0) == '-' || self.peek(0).is_ascii_digit() {
-                self.at += 1;
-            }
-        } else {
-            self.goes = goes;
-        }
-    }
-
+    /// Text that stands in the line itself, `<<'EOF'`. No other input is followed.
     fn input(&mut self) {
-        self.number();
-        if self.peek(0) != '<' {
-            match self.peek(0) {
-                '(' | '>' => self.line.open = true,
-                '&' => {
-                    self.at += 1;
-                    self.copy(Goes::Reads);
-                }
-                _ => self.goes = Goes::Reads,
-            }
-            return;
-        }
-        self.at += 1;
+        self.end_word();
+        self.at -= 1;
         self.part.fed = true;
-        if self.peek(0) == '<' {
-            self.at += 1;
-            self.goes = Goes::Fed;
-            return;
+        match self.doc_in("") {
+            Some(end) => self.docs.push(end),
+            None => self.line.open = true,
         }
-        let tabs = self.peek(0) == '-';
-        if tabs {
-            self.at += 1;
-        }
-        while matches!(self.peek(0), ' ' | '\t') {
-            self.at += 1;
-        }
-        let quote = self.peek(0);
-        let quoted = matches!(quote, '\'' | '"');
-        if quoted {
-            self.at += 1;
-        }
-        let mut end = String::new();
-        while self.peek(0).is_ascii_alphanumeric() || self.peek(0) == '_' {
-            end.push(self.peek(0));
-            self.at += 1;
-        }
-        let shut = if quoted { self.peek(0) == quote } else { matches!(self.peek(0), ' ' | '\t' | '\n' | '>' | ';' | '|' | '&') };
-        if end.is_empty() || !shut {
-            self.line.open = true;
-            return;
-        }
-        if quoted {
-            self.at += 1;
-        }
-        self.docs.push(Doc { end, quoted, tabs });
     }
 }

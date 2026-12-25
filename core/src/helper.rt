@@ -171,21 +171,16 @@ const LATER: &str = "What stands there can run by itself later.";
 /// Files that hold what nobody else should see.
 fn is_secret(path: &str) -> bool {
     let p = path.to_lowercase();
-    let name = p.rsplit('/').next().unwrap_or("");
-    name.starts_with(".env")
-        || ["/.ssh", ".ssh/", ".aws/", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".kube/", ".docker/config", "id_rsa", "id_ed25519", "id_ecdsa", "credential", "secret", "password", "passwd", "keychain", "cookies", "login data", "wallet"].iter().any(|s| p.contains(s))
-        || [".pem", ".p12", ".pfx", ".key", ".keystore", ".jks"].iter().any(|s| name.ends_with(s))
+    [".env", ".ssh", ".aws/", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".kube/", "id_rsa", "id_ed25519", "credential", "secret", "password", "passwd", "keychain", "cookies", ".pem", ".p12", ".key"].iter().any(|s| p.contains(s))
 }
 
 /// Files that something runs later, without a question.
 fn runs_later(path: &str) -> bool {
     let p = path.to_lowercase();
-    let name = p.rsplit('/').next().unwrap_or("");
-    [".zshrc", ".zshenv", ".zprofile", ".zlogin", ".bashrc", ".bash_profile", ".profile", ".envrc", "crontab", "authorized_keys", "sudoers"].contains(&name)
-        || [".git/hooks", ".husky/", "launchagents", "launchdaemons", ".claude/", ".codex/", ".github/workflows", ".vscode/tasks", ".ssh/config", "/etc/", ".config/fish"].iter().any(|s| p.contains(s))
+    [".zsh", ".zprofile", ".bash", ".profile", ".envrc", "crontab", "authorized_keys", "/etc/", ".git/", ".husky/", "launchagents", "launchdaemons", ".claude/", ".codex/", ".github/workflows", ".vscode/", ".ssh/"].iter().any(|s| p.contains(s))
 }
 
-/// What has to be said about a file that is written or read.
+/// What has to be said about a file.
 fn about_file(path: &str, writes: bool) -> &'static str {
     if writes && runs_later(path) {
         LATER
@@ -196,41 +191,28 @@ fn about_file(path: &str, writes: bool) -> &'static str {
     }
 }
 
-// Options
-
 /// The words that are no options. None if there is an option that is not in these lists, because
 /// then nobody can say what the command does. `valued` options take the next word.
 fn sift<'a>(args: &[&'a str], flags: &[&str], valued: &[&str]) -> Option<Vec<&'a str>> {
     let mut names: Vec<&'a str> = Vec::new();
-    let mut rest = false;
     let mut skip = false;
     for a in args.iter() {
         let a: &'a str = a;
         if skip {
             skip = false;
-        } else if rest || a == "-" || !a.starts_with('-') {
+        } else if !a.starts_with('-') {
             names.push(a);
-        } else if a == "--" {
-            rest = true;
         } else if valued.contains(&a) {
             skip = true;
         } else if !flags.contains(&a) {
-            if a.starts_with("--") {
-                let (key, _) = a.split_once('=')?;
-                if !valued.contains(&key) && !flags.contains(&key) {
+            // "-rf" is "-r -f". The value of an option may only come last, as in "-am".
+            let count = a.chars().count();
+            for (i, c) in a.chars().enumerate().skip(1) {
+                let one = |list: &[&str]| list.iter().any(|f| f.len() == 2 && f.ends_with(c));
+                if i + 1 == count && one(valued) {
+                    skip = true;
+                } else if !one(flags) {
                     return None;
-                }
-            } else {
-                // "-rf" is "-r -f", and "-am" is "-a -m".
-                let one = |list: &[&str], c: char| list.iter().any(|f| f.len() == 2 && f.ends_with(c));
-                let count = a.chars().count();
-                for (i, c) in a.chars().enumerate().skip(1) {
-                    let digit = c.is_ascii_digit() && flags.contains(&"-1");
-                    if i + 1 == count && one(valued, c) {
-                        skip = true;
-                    } else if !digit && !one(flags, c) {
-                        return None;
-                    }
                 }
             }
         }
@@ -238,15 +220,9 @@ fn sift<'a>(args: &[&'a str], flags: &[&str], valued: &[&str]) -> Option<Vec<&'a
     Some(names)
 }
 
-/// Whether one of these options is there, also inside "-rf" or as "--force=yes".
+/// Whether one of these options is there, also inside "-rf".
 fn has(args: &[&str], options: &[&str]) -> bool {
-    args.iter().take_while(|a| **a != "--").any(|a| {
-        options.iter().any(|o| {
-            let short = o.len() == 2 && !a.starts_with("--") && a.starts_with('-') && o.chars().nth(1).is_some_and(|c| a.contains(c));
-            let long = a.starts_with(o) && a.get(o.len()..).is_some_and(|r| r.starts_with('='));
-            a == o || short || long
-        })
-    })
+    args.iter().any(|a| options.iter().any(|o| a == o || (o.len() == 2 && a.starts_with('-') && !a.starts_with("--") && a.contains(o.trim_start_matches('-')))))
 }
 
 /// The word after this option.
@@ -257,34 +233,22 @@ fn value<'a>(args: &[&'a str], options: &[&str]) -> Option<&'a str> {
 
 /// A name of a branch, a package or a script, and nothing else.
 fn is_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 60 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-' | '@' | ':' | '^' | '~'))
-}
-
-fn is_word(s: &str) -> bool {
-    is_name(s) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    !s.is_empty() && s.len() <= 60 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-' | '@'))
 }
 
 /// The website or server of an address. None if there is anything odd about it.
-pub fn host(address: &str) -> Option<String> {
+fn host(address: &str) -> Option<String> {
     let rest = match address.split_once("://") {
-        Some((kind, rest)) if matches!(kind.to_lowercase().as_str(), "http" | "https" | "ssh" | "git" | "ws" | "wss") => rest,
+        Some((kind, rest)) if matches!(kind.to_lowercase().as_str(), "http" | "https" | "ssh" | "git") => rest,
         Some(_) => return None,
         None => address,
     };
     let end = rest.find(|c: char| matches!(c, '/' | '?' | '#')).unwrap_or(rest.len());
-    let place = rest.get(..end)?;
     // "https://github.com@somewhere.else" goes to somewhere.else.
-    let place = match place.rsplit_once('@') {
-        Some((_, p)) => p,
-        None => place,
-    };
-    let name = match place.split_once(':') {
-        Some((n, _)) => n,
-        None => place,
-    };
-    let name = name.to_lowercase();
+    let place = rest.get(..end)?.rsplit('@').next()?;
+    let name = place.split(':').next()?.to_lowercase();
     let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
-    if !plain || name.contains("xn--") || name.len() > 80 || !(name.contains('.') || name == "localhost") || name.starts_with(['.', '-']) {
+    if !plain || name.contains("xn--") || name.len() > 80 || name.starts_with(['.', '-']) || !(name.contains('.') || name == "localhost") {
         return None;
     }
     Some(String::from(name.strip_prefix("www.").unwrap_or(&name)))
@@ -292,439 +256,203 @@ pub fn host(address: &str) -> Option<String> {
 
 // Programs
 
-fn tests(rest: &[&str]) -> Option<Deed> {
-    let flags = ["-v", "-q", "-x", "-s", "-1", "--verbose", "--coverage", "--release", "--workspace", "--all", "--lib", "--no-fail-fast", "-race", "--runInBand", "--skip-build", "--parallel", "--all-features", "--all-targets", "--locked", "--", "--run", "--silent", "--quiet"];
-    let valued = ["-k", "-run", "-count", "-p", "--test", "--filter", "--features", "-t", "-j", "--package"];
-    match sift(rest, &flags, &valued) {
-        Some(names) if names.is_empty() => deed("run the tests", false),
-        Some(names) if names.iter().all(|n| is_name(n) && !n.starts_with('/') && !n.contains("..") && !n.starts_with('~')) => deed("run some of the tests", false),
-        _ => deed("run the tests, with options of its own", true),
-    }
-}
+const TESTS: &str = "run the tests";
+const BUILD: &str = "build the project";
+const CHECK: &str = "check the code";
+const DISCARD: &str = "throw away changes to files";
 
-/// A script that the project gave a name.
-fn script(name: &str, rest: &[&str]) -> Option<Deed> {
-    let rest: Vec<&str> = rest.iter().filter(|a| **a != "--").copied().collect();
-    if name == "test" || name.starts_with("test:") {
-        return tests(&rest);
-    }
-    let (want, grave) = match name {
-        "build" => ("build the project", false),
-        "lint" => ("check the code", false),
-        "typecheck" | "type-check" => ("check the types in the code", false),
-        "dev" | "start" => ("start the project", false),
-        "format" => ("tidy up the code", false),
-        n if is_name(n) => ("", true),
-        _ => return None,
-    };
-    let mut want = if want.is_empty() { format!("run the project’s script {}", name) } else { String::from(want) };
-    if !rest.is_empty() {
-        want.push_str(", with options of its own");
-    }
-    deed(&want, grave || !rest.is_empty())
-}
-
-/// "a, b and c", if all of them are plain names of packages.
-fn packages(names: &[&str]) -> Option<String> {
-    if names.is_empty() || !names.iter().all(|n| is_name(n) && !n.starts_with(['.', '/', '~']) && !n.contains("..") && !n.contains(':')) {
-        return None;
-    }
-    let all: Vec<String> = names.iter().take(3).map(|n| label(n)).collect();
-    Some(if names.len() > 3 { format!("{} packages, such as {}", names.len(), joined(&all)) } else { joined(&all) })
-}
-
-fn install(names: &[&str], what: &str) -> Option<Deed> {
-    deed(&format!("install {}{}", packages(names)?, what), true)
-}
-
-fn npm(program: &str, args: &[&str]) -> Option<Deed> {
-    let (first, rest) = match args.split_first() {
-        Some((f, r)) => (*f, r),
-        None if program == "yarn" => ("install", args),
-        None => return None,
-    };
-    let flags = ["--save-dev", "-D", "--save", "-S", "-E", "--save-exact", "--frozen-lockfile", "--prefer-offline", "--legacy-peer-deps", "--no-audit", "--no-fund", "--silent", "-g", "--global", "--dev", "-d", "-w"];
-    match first {
-        "run" | "run-script" => {
-            let (name, rest) = rest.split_first()?;
-            script(name, rest)
-        }
-        "test" | "t" | "start" => script(if first == "t" { "test" } else { first }, rest),
-        "build" | "lint" | "dev" | "typecheck" | "format" if program != "npm" => script(first, rest),
-        "install" | "ci" | "i" | "add" => {
-            let names = sift(rest, &flags, &[])?;
-            if names.is_empty() {
-                return deed("install the packages that the project needs", true);
-            }
-            install(&names, if has(rest, &["-g", "--global"]) { " for the whole Mac" } else { "" })
-        }
-        "uninstall" | "remove" | "rm" => deed(&format!("remove the package {}", packages(&sift(rest, &flags, &[])?)?), true),
-        "publish" => deed("publish this package for everybody", true),
-        "exec" | "dlx" | "x" => npx(rest),
-        _ => None,
-    }
-}
-
-fn npx(args: &[&str]) -> Option<Deed> {
-    let args: Vec<&str> = args.iter().skip_while(|a| matches!(**a, "-y" | "--yes" | "--")).copied().collect();
-    let (name, rest) = args.split_first()?;
-    match *name {
-        "jest" | "mocha" => tests(rest),
-        "vitest" => tests(if rest.first() == Some(&"run") { rest.get(1..)? } else { rest }),
-        "tsc" if rest.is_empty() || *rest == ["--noEmit"] => deed("check the types in the code", false),
-        n if is_name(n) && !n.starts_with(['.', '/', '~']) => {
-            let more = if rest.is_empty() { "" } else { ", with options of its own" };
-            deed(&format!("run the package {}{}, and download it if it isn’t here", label(n), more), true)
-        }
-        _ => None,
-    }
-}
-
-fn cargo(args: &[&str]) -> Option<Deed> {
-    let (first, rest) = args.split_first()?;
-    let flags = ["--release", "--workspace", "--all", "--all-targets", "--all-features", "--locked", "--quiet", "-q", "-v", "--check", "--no-deps"];
-    let valued = ["-p", "--package", "--features", "--bin", "-j"];
-    let bare = || sift(rest, &flags, &valued).is_some_and(|n| n.is_empty());
-    match *first {
-        "test" | "t" => tests(rest),
-        "nextest" if rest.first() == Some(&"run") => tests(rest.get(1..)?),
-        "build" | "b" if bare() => deed("build the project", false),
-        "check" | "clippy" if bare() => deed("check the code", false),
-        "fmt" if bare() => deed("tidy up the code", false),
-        "run" if bare() => deed("start the project", false),
-        "clean" if rest.is_empty() => deed("delete what it has built", true),
-        "publish" => deed("publish this package for everybody", true),
-        "install" => install(&sift(rest, &["--locked", "--force"], &[])?, " for the whole Mac"),
-        "add" => install(&sift(rest, &["--dev"], &["--features", "-F"])?, ""),
-        _ => None,
-    }
-}
-
-fn go(args: &[&str]) -> Option<Deed> {
-    let (first, rest) = args.split_first()?;
-    let here = rest.iter().all(|a| matches!(*a, "./..." | "." | "-v"));
-    match *first {
-        "test" => tests(rest),
-        "build" if here => deed("build the project", false),
-        "vet" if here => deed("check the code", false),
-        "fmt" if here => deed("tidy up the code", false),
-        "mod" if *rest == ["tidy"] => deed("tidy up the list of packages", false),
-        "get" | "install" => install(&sift(rest, &["-u"], &[])?, ""),
-        _ => None,
-    }
-}
-
-fn swift(args: &[&str]) -> Option<Deed> {
-    let (first, rest) = args.split_first()?;
-    let bare = || sift(rest, &["-v", "--build-tests", "-1"], &["-c", "-j", "--product", "--target"]).is_some_and(|n| n.is_empty());
-    match *first {
-        "test" => tests(rest),
-        "build" if bare() => deed("build the project", false),
-        "run" if bare() => deed("start the project", false),
-        _ => None,
-    }
-}
-
-fn python(args: &[&str], place: &Place) -> Option<Deed> {
-    let (first, rest) = args.split_first()?;
-    match *first {
-        "-m" => match rest.split_first()? {
-            (&"pytest", rest) | (&"unittest", rest) => tests(rest),
-            (&"pip", rest) => pip(rest),
-            (name, _) if is_name(name) => deed(&format!("run the Python module {}", label(name)), true),
-            _ => None,
-        },
-        "-c" => warned("run Python code that stands in the command", LOOK),
-        f if !f.starts_with('-') => file_script(f, rest, place),
-        _ => None,
-    }
-}
-
-fn file_script(path: &str, rest: &[&str], place: &Place) -> Option<Deed> {
-    let more = if rest.is_empty() { "" } else { ", with options of its own" };
-    deed(&format!("run the script {}{}", place.thing(path).0, more), true)
-}
-
-fn pip(args: &[&str]) -> Option<Deed> {
-    let (first, rest) = args.split_first()?;
-    match *first {
-        "install" if value(rest, &["-r", "--requirement"]).is_some() => {
-            let names = sift(rest, &["-q", "-U", "--upgrade"], &["-r", "--requirement"])?;
-            if names.is_empty() { deed("install the packages that the project needs", true) } else { None }
-        }
-        "install" => install(&sift(rest, &["-q", "-U", "--upgrade", "--user", "--break-system-packages"], &[])?, " for Python"),
-        "uninstall" => deed(&format!("remove the package {}", packages(&sift(rest, &["-y"], &[])?)?), true),
-        "list" | "show" | "freeze" => deed("look at the Python packages", false),
-        _ => None,
-    }
-}
-
-const GH: &[(&str, &str, &str, bool)] = &[
-    ("pr", "create", "open a pull request on GitHub", true),
-    ("pr", "merge", "merge a pull request on GitHub", true),
-    ("pr", "close", "close a pull request on GitHub", true),
-    ("pr", "comment", "write a comment on GitHub", true),
-    ("pr", "review", "post a review on GitHub", true),
-    ("pr", "view", "look at a pull request on GitHub", false),
-    ("pr", "list", "look at the pull requests on GitHub", false),
-    ("pr", "status", "look at the pull requests on GitHub", false),
-    ("pr", "checks", "look at the checks on GitHub", false),
-    ("pr", "diff", "look at a pull request on GitHub", false),
-    ("issue", "create", "open an issue on GitHub", true),
-    ("issue", "comment", "write a comment on GitHub", true),
-    ("issue", "close", "close an issue on GitHub", true),
-    ("issue", "view", "look at an issue on GitHub", false),
-    ("issue", "list", "look at the issues on GitHub", false),
-    ("run", "list", "look at the checks on GitHub", false),
-    ("run", "view", "look at the checks on GitHub", false),
-    ("run", "watch", "look at the checks on GitHub", false),
-    ("release", "create", "publish a release on GitHub", true),
-    ("release", "delete", "delete a release on GitHub", true),
-    ("repo", "create", "make a repository on GitHub", true),
-    ("repo", "delete", "delete a repository on GitHub", true),
-    ("repo", "view", "look at a repository on GitHub", false),
+/// Commands that one line can describe: the words, what they do, whether that is grave, and whether
+/// no word after them can make it anything else.
+const KNOWN: &[(&str, &str, bool, bool)] = &[
+    ("npm test", TESTS, false, false),
+    ("jest", TESTS, false, false),
+    ("vitest run", TESTS, false, false),
+    ("pytest", TESTS, false, false),
+    ("python -m pytest", TESTS, false, false),
+    ("python3 -m pytest", TESTS, false, false),
+    ("cargo test", TESTS, false, false),
+    ("go test ./...", TESTS, false, false),
+    ("swift test", TESTS, false, false),
+    ("npm build", BUILD, false, false),
+    ("cargo build", BUILD, false, false),
+    ("go build ./...", BUILD, false, false),
+    ("swift build", BUILD, false, false),
+    ("npm lint", CHECK, false, false),
+    ("npm typecheck", CHECK, false, false),
+    ("tsc", CHECK, false, false),
+    ("tsc --noEmit", CHECK, false, false),
+    ("cargo check", CHECK, false, false),
+    ("cargo clippy", CHECK, false, false),
+    ("npm start", "start the project", false, false),
+    ("npm dev", "start the project", false, false),
+    ("npm format", "tidy up the code", false, false),
+    ("cargo fmt", "tidy up the code", false, false),
+    ("npm publish", "publish this package for everybody", true, true),
+    ("cargo publish", "publish this package for everybody", true, true),
+    ("git status", "look at the changes in git", false, false),
+    ("git diff", "look at the changes in git", false, false),
+    ("git log", "look at the history in git", false, false),
+    ("git add", "add changes to the next commit", false, true),
+    ("git checkout -b", "make a new branch", false, true),
+    ("git switch -c", "make a new branch", false, true),
+    ("git fetch", "look for new changes on the server", false, false),
+    ("git pull", "get the newest changes from the server", false, false),
+    ("git stash", "set the changes aside", false, false),
+    ("git stash pop", "bring back the changes that were set aside", false, false),
+    ("git stash drop", "throw away changes that were set aside", true, true),
+    ("git stash clear", "throw away changes that were set aside", true, true),
+    ("git reset --hard HEAD", "throw away all changes that aren’t committed", true, true),
+    ("git reset --hard", "go to another version and throw away all changes that aren’t committed", true, true),
+    ("git restore", DISCARD, true, true),
+    ("git checkout --", DISCARD, true, true),
+    ("git checkout .", DISCARD, true, true),
+    ("git clean", "delete files that git doesn’t know", true, true),
+    ("git branch -D", "delete a branch", true, true),
+    ("git branch -d", "delete a branch", true, true),
+    ("git rebase", "rewrite the history of this branch", true, false),
+    ("gh pr create", "open a pull request on GitHub", true, true),
+    ("gh pr merge", "merge a pull request on GitHub", true, true),
+    ("gh pr close", "close a pull request on GitHub", true, true),
+    ("gh pr comment", "write a comment on GitHub", true, true),
+    ("gh pr review", "post a review on GitHub", true, true),
+    ("gh pr view", "look at a pull request on GitHub", false, true),
+    ("gh pr checks", "look at the checks on GitHub", false, true),
+    ("gh issue create", "open an issue on GitHub", true, true),
+    ("gh issue comment", "write a comment on GitHub", true, true),
+    ("gh issue view", "look at an issue on GitHub", false, true),
+    ("gh run view", "look at the checks on GitHub", false, true),
+    ("gh release create", "publish a release on GitHub", true, true),
+    ("gh repo create", "make a repository on GitHub", true, true),
+    ("gh repo delete", "delete a repository on GitHub", true, true),
+    ("kill", "stop a running program", true, true),
+    ("pkill", "stop running programs", true, true),
+    ("killall", "stop running programs", true, true),
 ];
 
-fn curl(args: &[&str], place: &Place) -> Option<Deed> {
-    let flags = ["-s", "-S", "-L", "-f", "-i", "-I", "-v", "-k", "-g", "-4", "-6", "-O", "-G", "--silent", "--show-error", "--location", "--fail", "--include", "--head", "--verbose", "--compressed", "--insecure", "--remote-name"];
-    let valued = [
-        "-o", "--output", "-H", "--header", "-A", "--user-agent", "-m", "--max-time", "--connect-timeout", "--retry", "-w", "--write-out", "-X", "--request", "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode",
-        "--json", "-F", "--form", "-T", "--upload-file", "-u", "--user", "-b", "--cookie",
-    ];
-    let names = sift(args, &flags, &valued)?;
-    let mut hosts: Vec<String> = Vec::new();
-    for n in names.iter() {
-        hosts.push(host(n)?);
-    }
-    hosts.dedup();
-    if hosts.is_empty() || hosts.len() > 3 {
-        return None;
-    }
-    let to = joined(&hosts);
-    let way = value(args, &["-X", "--request"]).unwrap_or("GET").to_uppercase();
-    let sends = has(args, &["-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-T", "--upload-file"]);
-    let note = if args.iter().any(|a| a.contains('@') && is_secret(a)) { KEYS } else { "" };
-    if way == "DELETE" {
-        return warned(&format!("delete something at {}", to), note);
-    }
-    if sends || !matches!(way.as_str(), "GET" | "HEAD") {
-        return warned(&format!("send data to {}", to), note);
-    }
-    match value(args, &["-o", "--output"]) {
-        Some("/dev/null") | Some("-") => {}
-        Some(file) => {
-            let (thing, far) = place.thing(file);
-            return Some(Deed { want: format!("download a file from {} to {}", to, thing), grave: far, note: String::from(about_file(file, true)) });
-        }
-        // "-sO", or an output glued to its option.
-        None if has(args, &["-O", "--remote-name", "-o", "--output"]) => return deed(&format!("download a file from {}", to), false),
-        None => {}
-    }
-    deed(&format!("reach {}", to), false)
+const INSTALLS: &[&str] = &["npm install", "npm i", "npm ci", "npm add", "pip install", "pip3 install", "python3 -m pip install", "cargo add", "cargo install", "go get", "brew install", "uv add"];
+
+/// What comes after these words, if the command starts with them.
+fn after<'a, 'b>(all: &'b [&'a str], words: &str) -> Option<&'b [&'a str]> {
+    let count = words::count(words);
+    if all.len() >= count && words.split(' ').zip(all.iter()).all(|(a, b)| a == *b) { all.get(count..) } else { None }
 }
 
-fn git(args: &[&str], place: &Place) -> Option<Deed> {
-    let (verb, rest) = args.split_first()?;
-    let files = |names: &[&str]| place.things(names).0;
-    let look = [
-        "--stat", "--oneline", "-1", "--cached", "--staged", "--name-only", "--name-status", "--short", "-s", "-b", "-p", "--patch", "--graph", "--all", "--decorate", "--porcelain", "--no-color", "--color", "-w", "--shortstat", "--numstat",
-        "--show-current", "--abbrev-ref", "--show-toplevel", "--is-inside-work-tree", "-v", "--since", "--until", "--author", "--format", "--pretty", "--max-count", "--follow", "--quiet", "--summary", "--check", "-a", "-r", "--list", "--no-pager",
-    ];
-    match *verb {
-        "--no-pager" => git(rest, place),
-        "-C" => {
-            let (to, rest) = rest.split_first()?;
-            let there = Place { base: place.base.clone(), cwd: place.at(to) };
-            let mut d = git(rest, &there)?;
-            if there.cwd != place.base {
-                d.want.push_str(&format!(", in {}", place.thing(to).0));
-            }
-            Some(d)
-        }
-        "status" | "diff" | "log" | "show" | "blame" | "rev-parse" | "ls-files" | "describe" | "rev-list" | "merge-base" => {
-            sift(rest, &look, &["-n"])?;
-            deed(if *verb == "log" { "look at the history in git" } else { "look at the changes in git" }, false)
-        }
-        "remote" if rest.is_empty() || *rest == ["-v"] => deed("look at the addresses in git", false),
-        "init" if rest.is_empty() => deed("start a git project", false),
-        "add" => {
-            let names = sift(rest, &["-A", "--all", "-u", "--update", "-v", "-N"], &[])?;
-            let note = names.iter().map(|n| about_file(n, false)).find(|n| !n.is_empty()).unwrap_or("");
-            Some(Deed { want: String::from("add changes to the next commit"), grave: !note.is_empty(), note: String::from(note) })
-        }
-        "commit" => {
-            sift(rest, &["-a", "-q", "-v", "--all", "--quiet", "--allow-empty", "--no-edit", "--signoff", "-s", "-S", "--amend", "--no-verify", "-n"], &["-m", "--message", "-F", "--file", "--author", "--date", "--trailer"])?;
-            let amend = has(rest, &["--amend"]);
-            let bare = has(rest, &["--no-verify", "-n"]);
-            let want = if amend { "change the last commit" } else if has(rest, &["-a", "--all"]) { "commit all changes" } else { "commit the changes" };
-            deed(&format!("{}{}", want, if bare { ", without the checks" } else { "" }), amend || bare)
-        }
-        "fetch" | "pull" => {
-            let names = sift(rest, &["--all", "--prune", "-p", "--tags", "-t", "--rebase", "--ff-only", "--no-rebase", "-q", "-v", "--quiet"], &[])?;
-            if !names.iter().all(|n| is_name(n) && !n.contains(':') && !n.starts_with(['.', '/', '~'])) {
-                return None;
-            }
-            deed(if *verb == "pull" { "get the newest changes from the server" } else { "look for new changes on the server" }, false)
-        }
-        "switch" => match value(rest, &["-c", "--create"]) {
-            Some(name) if is_name(name) && sift(rest, &[], &["-c", "--create"])?.len() < 2 => deed(&format!("make the branch {}", label(name)), false),
-            _ => match sift(rest, &[], &[])?.as_slice() {
-                [name] if is_name(name) => deed(&format!("switch to the branch {}", label(name)), false),
-                _ => None,
-            },
-        },
-        "checkout" => {
-            if let [option, name] = rest {
-                if *option == "-b" && is_name(name) {
-                    return deed(&format!("make the branch {}", label(name)), false);
-                }
-            }
-            match rest.iter().position(|a| *a == "--") {
-                Some(i) if i < 2 && rest.len() > i + 1 => deed(&format!("throw away the changes in {}", files(rest.get(i + 1..)?)), true),
-                None if *rest == ["."] => deed(&format!("throw away the changes in {}", files(rest)), true),
-                _ => None,
+fn known(all: &[&str]) -> Option<Deed> {
+    let mut best: Option<Deed> = None;
+    let mut most = 0;
+    for (line, want, grave, loose) in KNOWN.iter() {
+        if let Some(rest) = after(all, line) {
+            if line.len() > most {
+                let odd = !rest.is_empty() && !loose;
+                most = line.len();
+                best = deed(&format!("{}{}", want, if odd { ", with options of its own" } else { "" }), *grave || odd);
             }
         }
-        "restore" => {
-            let names = sift(rest, &["--staged", "-S", "--worktree", "-W"], &["--source", "-s"])?;
-            if names.is_empty() {
-                return None;
-            }
-            let only = has(rest, &["--staged", "-S"]) && !has(rest, &["--worktree", "-W"]);
-            if only { deed(&format!("take {} out of the next commit", files(&names)), false) } else { deed(&format!("throw away the changes in {}", files(&names)), true) }
-        }
-        "reset" if has(rest, &["--hard"]) => match sift(rest, &["--hard", "-q"], &[])?.as_slice() {
-            [] | ["HEAD"] => deed("throw away all changes that aren’t committed", true),
-            _ => deed("go to another version, and throw away all changes that aren’t committed", true),
-        },
-        "clean" => {
-            let names = sift(rest, &["-f", "-d", "-x", "-X", "-n", "-q", "--force", "--dry-run"], &[])?;
-            if has(rest, &["-n", "--dry-run"]) {
-                return deed("look which files git would clean up", false);
-            }
-            let mut want = String::from("delete all files that git doesn’t know");
-            if has(rest, &["-x", "-X"]) {
-                want.push_str(", also those that it leaves out on purpose");
-            }
-            if !names.is_empty() {
-                want.push_str(&format!(", in {}", files(&names)));
-            }
-            deed(&want, true)
-        }
-        "stash" => match rest.split_first() {
-            None => deed("set the changes aside", false),
-            Some((&"push", more)) if sift(more, &["-u", "-q"], &["-m"])?.is_empty() => deed("set the changes aside", false),
-            Some((&"list", [])) | Some((&"show", [])) => deed("look at the changes that were set aside", false),
-            Some((&"pop", [])) | Some((&"apply", [])) => deed("bring back the changes that were set aside", false),
-            Some((&"drop", _)) | Some((&"clear", _)) => deed("throw away changes that were set aside", true),
-            _ => None,
-        },
-        "branch" => {
-            if let Some(names) = sift(rest, &["-d", "-D", "--delete", "-f", "--force"], &[]) {
-                if !names.is_empty() && has(rest, &["-d", "-D", "--delete"]) && names.iter().all(|n| is_name(n)) {
-                    return deed(&format!("delete the branch {}", packages(&names)?), true);
-                }
-            }
-            match sift(rest, &look, &[])?.as_slice() {
-                [] => deed("look at the branches in git", false),
-                [name] if rest.len() == 1 && is_name(name) => deed(&format!("make the branch {}", label(name)), false),
-                _ => None,
-            }
-        }
-        "merge" => match sift(rest, &["--no-ff", "--ff-only", "--no-edit", "--squash"], &[])?.as_slice() {
-            [name] if is_name(name) => deed(&format!("merge {} into this branch", label(name)), false),
-            _ => None,
-        },
-        "clone" => match sift(rest, &["-q", "--recursive", "--recurse-submodules"], &["--depth", "-b", "--branch"])?.as_slice() {
-            [from] | [from, _] => deed(&format!("copy a project from {}", host(from)?), true),
-            _ => None,
-        },
-        "push" => push(rest),
+    }
+    best
+}
+
+fn install(all: &[&str]) -> Option<Deed> {
+    let rest = INSTALLS.iter().find_map(|i| after(all, i))?;
+    let names = sift(rest, &["-D", "--save-dev", "-S", "-E", "-g", "--global", "--dev", "-q", "-U", "--upgrade", "--cask", "--legacy-peer-deps", "--frozen-lockfile", "--no-audit", "--no-fund"], &[])?;
+    if names.is_empty() {
+        return if all.first() == Some(&"npm") { deed("install the packages that the project needs", true) } else { None };
+    }
+    // A name with a path or an address is not from the public list.
+    if !names.iter().all(|n| is_name(n) && !n.starts_with(['.', '/']) && (n.starts_with('@') || all.first() == Some(&"go") || !n.contains('/'))) {
+        return None;
+    }
+    let some: Vec<String> = names.iter().take(3).map(|n| label(n)).collect();
+    let what = if names.len() > 3 { format!("{} packages, such as {}", names.len(), joined(&some)) } else { joined(&some) };
+    deed(&format!("install {}{}", what, if has(rest, &["-g", "--global"]) { " for the whole Mac" } else { "" }), true)
+}
+
+/// The place that curl reaches, if all of its words are known.
+fn reached(args: &[&str]) -> Option<String> {
+    let flags = ["-s", "-S", "-L", "-f", "-i", "-I", "-v", "-O", "--silent", "--show-error", "--location", "--fail", "--compressed"];
+    let valued = ["-o", "--output", "-H", "--header", "-m", "--max-time", "--retry", "-w", "-X", "--request", "-d", "--data", "--data-raw", "--data-binary", "--json", "-F", "--form", "-T", "-u"];
+    match sift(args, &flags, &valued)?.as_slice() {
+        [one] => host(one),
         _ => None,
     }
+}
+
+fn curl(args: &[&str], place: &Place) -> Option<Deed> {
+    let to = reached(args)?;
+    let way = value(args, &["-X", "--request"]).unwrap_or("GET");
+    let sends = has(args, &["-d", "--data", "--data-raw", "--data-binary", "--json", "-F", "--form", "-T"]);
+    if way == "DELETE" {
+        return deed(&format!("delete something at {}", to), true);
+    }
+    if sends || has(args, &["-X", "--request"]) && way != "GET" {
+        return deed(&format!("send data to {}", to), true);
+    }
+    match value(args, &["-o", "--output"]) {
+        Some("/dev/null") | Some("-") => deed(&format!("reach {}", to), false),
+        Some(file) => {
+            let (thing, far) = place.thing(file);
+            let note = about_file(file, true);
+            Some(Deed { want: format!("download a file from {} to {}", to, thing), grave: far || !note.is_empty(), note: String::from(note) })
+        }
+        None => deed(&format!("{} {}", if has(args, &["-O", "-o"]) { "download a file from" } else { "reach" }, to), false),
+    }
+}
+
+fn commit(args: &[&str]) -> Option<Deed> {
+    sift(args, &["-a", "-q", "--no-edit", "-s", "--amend", "--no-verify", "-n"], &["-m", "--message", "-F"])?;
+    let (amend, bare) = (has(args, &["--amend"]), has(args, &["--no-verify", "-n"]));
+    deed(&format!("{}{}", if amend { "change the last commit" } else { "commit the changes" }, if bare { ", without the checks" } else { "" }), amend || bare)
 }
 
 fn push(args: &[&str]) -> Option<Deed> {
-    let flags = [
-        "-u", "--set-upstream", "-v", "--verbose", "-q", "--quiet", "--tags", "--follow-tags", "--progress", "--no-verify", "-f", "--force", "--force-with-lease", "--force-if-includes", "-d", "--delete", "--all", "--mirror", "--prune", "--dry-run", "-n",
-        "--atomic",
-    ];
+    let forces = ["-f", "--force", "--force-with-lease"];
+    let flags = ["-u", "--set-upstream", "-v", "-q", "--tags", "--follow-tags", "--no-verify", "-f", "--force", "--force-with-lease", "-d", "--delete", "--all", "--mirror", "--prune"];
     let names = sift(args, &flags, &[])?;
     let (remote, refs) = match names.split_first() {
         Some((r, more)) => (*r, more),
         None => ("origin", names.as_slice()),
     };
-    // A place of its own instead of a name.
     let mut to = if remote == "origin" {
         String::new()
-    } else if is_word(remote) {
+    } else if is_name(remote) && !remote.contains(|c: char| matches!(c, '/' | '.' | '@')) {
         format!(" on {}", remote)
     } else {
+        // A place of its own instead of a name.
         format!(" at {}", host(remote)?)
     };
     if has(args, &["--no-verify"]) {
         to.push_str(", without the checks before it");
     }
-    if has(args, &["--dry-run", "-n"]) {
-        return deed("try out a push, without doing it", false);
-    }
     if has(args, &["--mirror", "--prune"]) {
         return deed(&format!("make the server the same as this copy, which can delete what others put there{}", to), true);
     }
-    let mut force = has(args, &["-f", "--force", "--force-with-lease", "--force-if-includes"]);
+    let mut force = has(args, &forces);
     let mut gone: Vec<String> = Vec::new();
     let mut new: Vec<String> = Vec::new();
     for r in refs.iter() {
         let bare = r.strip_prefix('+').unwrap_or(r);
         force = force || bare.len() < r.len();
-        let (from, dest) = match bare.split_once(':') {
-            Some((a, b)) => (a, b),
-            None => (bare, bare),
-        };
-        let short = |s: &str| String::from(s.strip_prefix("refs/heads/").unwrap_or(s));
-        let (from, dest) = (short(from), short(dest));
-        if !is_name(&dest) || dest.contains(':') || !(from.is_empty() || is_name(&from)) {
+        let (from, dest) = bare.split_once(':').unwrap_or((bare, bare));
+        if !is_name(dest) || !(from.is_empty() || is_name(from)) {
             return None;
         }
         if from.is_empty() || has(args, &["-d", "--delete"]) {
-            gone.push(dest);
-        } else if dest == "HEAD" {
-            new.push(String::from("the current branch"));
-        } else if from == dest || from == "HEAD" {
-            new.push(dest);
+            gone.push(String::from(dest));
         } else {
-            new.push(format!("{} to {}", from, dest));
+            new.push(if dest == "HEAD" { String::from("the branch of the same name") } else { String::from(dest) });
         }
     }
     if !gone.is_empty() {
         return if new.is_empty() { deed(&format!("delete {} on the server{}", joined(&gone), to), true) } else { None };
     }
-    let word = if force { "force a push" } else { "push" };
-    let what = match new.as_slice() {
-        [] if has(args, &["--all"]) => String::from(" of all branches"),
-        [] if has(args, &["--tags"]) => String::from(" of all tags"),
-        [] => String::from(" to the server"),
-        [one] if one == "the current branch" => format!(" of {}", one),
-        [one] if one.contains(" to ") => format!(" of {}", one),
-        all => format!(" to {}", joined(all)),
+    let what = if !new.is_empty() {
+        joined(&new)
+    } else if has(args, &["--all"]) {
+        String::from("all branches on the server")
+    } else {
+        String::from("the server")
     };
-    // "push of all branches" reads well only after "force a".
-    let what = if force { what } else { String::from(what.strip_prefix(" of").unwrap_or(&what)) };
-    let what = if what.starts_with(' ') { what } else { format!(" {}", what) };
-    let want = format!("{}{}{}", word, what, to);
-    if force { warned(&want, "That can overwrite what others put there.") } else { deed(&want, true) }
-}
-
-/// Settings before a command that change nothing about what it does.
-fn is_harmless(name: &str) -> bool {
-    ["CI", "NODE_ENV", "FORCE_COLOR", "NO_COLOR", "RUST_BACKTRACE", "RUST_LOG", "LANG", "LC_ALL", "TZ", "PYTHONUNBUFFERED", "TERM", "COLUMNS"].contains(&name)
-}
-
-/// The name of a setting, if the word sets one.
-fn sets(word: &str) -> Option<&str> {
-    let (name, _) = word.split_once('=')?;
-    let fine = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()) && !name.is_empty();
-    if fine { Some(name) } else { None }
+    if force { warned(&format!("force a push to {}{}", what, to), "That can overwrite what others put there.") } else { deed(&format!("push to {}{}", what, to), true) }
 }
 
 /// Programs that run what they get.
@@ -733,525 +461,313 @@ const RUNNERS: &[&str] = &["sh", "bash", "zsh", "fish", "dash", "python", "pytho
 /// A known program by its plain name, and None for any other file.
 fn program(word: &str) -> Option<&str> {
     match word.rsplit_once('/') {
-        Some((dir, name)) if matches!(dir, "/bin" | "/usr/bin" | "/usr/local/bin" | "/opt/homebrew/bin" | "/sbin" | "/usr/sbin") => Some(name),
+        Some(("/bin" | "/usr/bin" | "/usr/local/bin" | "/opt/homebrew/bin" | "/usr/sbin" | "/sbin", name)) => Some(name),
         Some(_) => None,
         None => Some(word),
     }
 }
 
-/// The command without what only wraps it. None if a wrapper changes too much.
-fn bare(part: &Part) -> Option<Vec<&str>> {
-    let mut all: Vec<&str> = part.words.iter().map(|w| w.text.as_str()).collect();
-    // A name in quotes is no setting to a shell, but it would be read as one here.
-    if part.words.first().is_some_and(|w| w.quoted && w.text.contains('=')) {
-        return None;
-    }
-    loop {
-        let (first, next) = (all.first().copied().unwrap_or(""), all.get(1).copied().unwrap_or(""));
-        let skip = match first {
-            w if sets(w).is_some() => {
-                if !sets(w).is_some_and(is_harmless) {
-                    return None;
-                }
-                1
-            }
-            "time" | "command" | "nohup" | "env" if !next.starts_with('-') && !next.is_empty() => 1,
-            "timeout" | "gtimeout" if next.starts_with(|c: char| c.is_ascii_digit()) => 2,
-            _ => return Some(all),
-        };
-        all = all.split_off(if skip < all.len() { skip } else { all.len() });
-    }
-}
-
 /// What one command does, or None if that is not certain.
 fn one(part: &Part, place: &Place) -> Option<Deed> {
-    let all = bare(part)?;
-    if part.words.iter().any(|w| w.text.contains('\n')) && !matches!(all.first(), Some(&"git") | Some(&"gh")) {
-        return None;
+    let mut all: Vec<&str> = part.words.iter().map(|w| w.text.as_str()).collect();
+    // Settings that change nothing about what it does. Any other can change everything.
+    while all.first().is_some_and(|w| ["CI=", "NODE_ENV=", "FORCE_COLOR=", "NO_COLOR=", "RUST_BACKTRACE=", "RUST_LOG="].iter().any(|s| w.starts_with(s))) {
+        all.remove(0);
     }
-    if let Some((&"sudo", rest)) = all.split_first() {
-        if rest.first().is_none_or(|w| w.starts_with('-') || sets(w).is_some()) || !part.writes.is_empty() || !part.reads.is_empty() || part.fed {
-            return None;
-        }
-        let mut d = named(rest, place, part.piped)?;
-        d.want = format!("use administrator rights to {}", d.want);
-        d.grave = true;
-        return Some(d);
+    if all.first() == Some(&"timeout") && all.get(1).is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())) {
+        all = all.split_off(2);
     }
-    let writes: Vec<&str> = part.writes.iter().map(|w| w.as_str()).filter(|w| !matches!(*w, "/dev/null" | "/dev/stdout" | "/dev/stderr" | "&1" | "&2")).collect();
+    let admin = all.first() == Some(&"sudo");
+    if admin {
+        all.remove(0);
+    }
+    let writes: Vec<&str> = part.writes.iter().map(|w| w.as_str()).filter(|w| *w != "/dev/null").collect();
     let prints = matches!(all.first(), None | Some(&"cat") | Some(&"echo") | Some(&"printf"));
-    if !part.reads.is_empty() || (part.fed && !(all.len() < 2 && prints)) {
+    // Text that goes into a program can tell it anything.
+    if (part.fed && !(prints && all.len() < 2)) || writes.iter().any(|w| w.starts_with("/dev/")) || (admin && !writes.is_empty()) {
         return None;
     }
-    let mut d = if all.is_empty() { deed("", false)? } else { named(&all, place, part.piped)? };
+    let mut d = if prints && !writes.is_empty() { deed("", false)? } else { named(&all, place)? };
     if !writes.is_empty() {
-        if writes.iter().any(|w| w.starts_with("/dev/")) {
-            return None;
-        }
         let (to, far) = place.things(&writes);
-        let own = prints && (part.fed || all.len() < 2 || all.first() != Some(&"cat"));
-        d.want = if own { format!("write to {}", to) } else { format!("{}, and write that to {}", d.want, to) };
+        let from = if all.first() == Some(&"cat") && all.len() > 1 { format!("copy {} to", place.things(all.get(1..)?).0) } else { String::from("write to") };
+        d.want = if d.want.is_empty() { format!("{} {}", from, to) } else { format!("{}, and write that to {}", d.want, to) };
         d.grave = d.grave || far;
-        if let Some(note) = writes.iter().map(|w| about_file(w, true)).find(|n| !n.is_empty()) {
-            (d.note, d.grave) = (String::from(note), true);
-        }
-    } else if all.is_empty() {
-        return None;
+        d.note = String::from(writes.iter().map(|w| about_file(w, true)).find(|n| !n.is_empty()).unwrap_or(d.note.as_str()));
     }
+    if d.note.is_empty() && all.iter().any(|a| is_secret(a)) {
+        d.note = String::from(KEYS);
+    }
+    if admin {
+        d.want = format!("use administrator rights to {}", d.want);
+    }
+    d.grave = d.grave || admin || !d.note.is_empty();
     Some(d)
 }
 
-fn named(all: &[&str], place: &Place, piped: bool) -> Option<Deed> {
+fn named(all: &[&str], place: &Place) -> Option<Deed> {
     let (first, args) = all.split_first()?;
+    let script = |path: &str, rest: &[&str]| {
+        let more = if rest.is_empty() { "" } else { ", with options of its own" };
+        deed(&format!("run the script {}{}", place.thing(path).0, more), true)
+    };
     let name = match program(first) {
         Some(n) => n,
-        None => return if first.contains(|c: char| matches!(c, '*' | '?' | '[')) { None } else { file_script(first, args, place) },
+        None => return script(first, args),
     };
-    let secret = args.iter().any(|a| is_secret(a));
-    let reading = |want: String, far: bool| Some(Deed { want, grave: secret || far, note: String::from(if secret { KEYS } else { "" }) });
     match name {
-        "git" => git(args, place),
-        "npm" | "pnpm" | "yarn" | "bun" => npm(name, args),
-        "npx" | "bunx" => npx(args),
-        "cargo" => cargo(args),
-        "go" => go(args),
-        "swift" => swift(args),
-        "pytest" | "jest" | "vitest" => npx(all).filter(|_| name != "pytest").or_else(|| tests(args)),
-        "tsc" if args.is_empty() || *args == ["--noEmit"] => deed("check the types in the code", false),
-        "make" if args.is_empty() => deed("build the project", false),
-        "python" | "python3" => python(args, place),
-        "pip" | "pip3" => pip(args),
-        "node" | "ruby" | "perl" | "php" => match args.split_first() {
-            Some((f, _)) if matches!(*f, "-e" | "-p" | "-r" | "--eval") => warned("run code that stands in the command", LOOK),
-            Some((f, rest)) if !f.starts_with('-') => file_script(f, rest, place),
-            _ => None,
-        },
-        "sh" | "bash" | "zsh" => match args.split_first() {
-            Some((f, rest)) if !f.starts_with('-') => file_script(f, rest, place),
-            _ => None,
-        },
-        "gh" => {
-            let (a, b) = (args.first()?, args.get(1)?);
-            let (_, _, want, grave) = GH.iter().find(|(x, y, _, _)| x == a && y == b)?;
-            deed(want, *grave)
+        "npm" | "pnpm" | "yarn" | "bun" | "npx" | "bunx" => {
+            let (next, rest) = args.split_first().unwrap_or((&"install", args));
+            let run = matches!(*next, "run" | "run-script");
+            let mut short: Vec<&str> = if name.ends_with('x') { Vec::new() } else { vec!["npm"] };
+            short.extend(if run { rest } else { args });
+            if short.len() < 2 && !name.ends_with('x') {
+                short.push("install");
+            }
+            let odd = if (if run { rest.len() } else { args.len() }) > 1 { ", with options of its own" } else { "" };
+            match (run, short.get(1).copied().unwrap_or("")) {
+                (true, "test" | "build" | "lint" | "typecheck" | "start" | "dev" | "format") => known(&short),
+                (true, script) if is_name(script) => deed(&format!("run the project’s script {}{}", label(script), odd), true),
+                (true, _) => None,
+                (false, _) if name.ends_with('x') => match known(&short) {
+                    None if is_name(next) && !next.starts_with(['.', '/']) => deed(&format!("run the package {}{}, and download it if it isn’t here", label(next), odd), true),
+                    d => d,
+                },
+                (false, _) => install(&short).or_else(|| known(&short)),
+            }
         }
+        "git" if args.first() == Some(&"push") => push(args.get(1..)?),
+        "git" if args.first() == Some(&"commit") => commit(args.get(1..)?),
         "curl" => curl(args, place),
-        "wget" => {
-            let names = sift(args, &["-q"], &[])?;
-            match names.as_slice() {
-                [one] => deed(&format!("download a file from {}", host(one)?), false),
-                _ => None,
-            }
-        }
-        "brew" => match args.split_first()? {
-            (&"install", rest) => install(&sift(rest, &["--cask", "--quiet", "-q"], &[])?, " with Homebrew"),
-            (&"uninstall", rest) => deed(&format!("remove {}", packages(&sift(rest, &["--cask"], &[])?)?), true),
-            (&"list", _) | (&"info", _) => deed("look at what Homebrew has", false),
-            _ => None,
-        },
-        "rm" | "rmdir" | "unlink" => {
-            let names = sift(args, &["-r", "-R", "-f", "-i", "-v", "-d", "-P", "--recursive", "--force", "--verbose", "--dir"], &[])?;
-            if names.is_empty() {
-                return None;
-            }
-            let (what, _) = place.things(&names);
-            let deep = has(args, &["-r", "-R", "--recursive"]) && !what.contains("everything") && !what.starts_with("all files");
-            let more = if !deep { "" } else if names.len() == 1 { " and all that is in it" } else { " and all that is in them" };
-            deed(&if what.contains(", outside of ") && deep { format!("delete {}, and all that is in it", what) } else { format!("delete {}{}", what, more) }, true)
+        "rm" | "rmdir" => {
+            let names = sift(args, &["-r", "-R", "-f", "-i", "-v", "-d", "--recursive", "--force"], &[])?;
+            let what = place.things(&names).0;
+            let deep = has(args, &["-r", "-R", "--recursive"]) && !what.contains("everything") && !what.contains("all files");
+            if names.is_empty() { None } else { deed(&format!("delete {}{}", what, if deep { ", and all that is in there" } else { "" }), true) }
         }
         "mv" | "cp" => {
-            let names = sift(args, &["-f", "-n", "-v", "-i", "-r", "-R", "-p", "-a", "-c"], &[])?;
+            let names = sift(args, &["-f", "-n", "-v", "-r", "-R", "-p", "-a"], &[])?;
             let (to, from) = names.split_last()?;
-            if from.is_empty() {
-                return None;
-            }
-            let note = names.iter().map(|n| about_file(n, n == to)).find(|n| !n.is_empty()).unwrap_or("");
             let want = format!("{} {} to {}", if name == "mv" { "move" } else { "copy" }, place.things(from).0, place.thing(to).0);
-            warned(&want, note)
+            if from.is_empty() { None } else { warned(&want, about_file(to, true)) }
         }
-        "mkdir" => {
-            let (what, far) = place.things(&sift(args, &["-p", "-v"], &[])?);
-            if what.is_empty() { None } else { deed(&format!("make the folder {}", what), far) }
-        }
-        "touch" => {
-            let (what, far) = place.things(&sift(args, &[], &[])?);
-            if what.is_empty() { None } else { deed(&format!("make the file {}", what), far) }
-        }
-        "chmod" | "chown" => {
-            let names = sift(args, &["-R", "-v", "-f"], &[])?;
-            let (mode, files) = names.split_first()?;
-            if files.is_empty() {
-                return None;
-            }
-            let what = place.things(files).0;
-            deed(&if *mode == "+x" { format!("make {} a program that can run", what) } else { format!("change who may use {}", what) }, true)
-        }
-        "kill" | "pkill" | "killall" => {
-            let who = args.iter().filter(|a| !a.starts_with('-')).count();
-            if who == 0 {
-                return None;
-            }
-            deed(if who == 1 { "stop a running program" } else { "stop running programs" }, true)
-        }
-        "open" => match args {
-            [one] if one.contains("://") => deed(&format!("open {} in the browser", host(one)?), true),
-            [option, app] if *option == "-a" => deed(&format!("open the app {}", label(app)), true),
-            [one] if !one.starts_with('-') => deed(&format!("open {}", place.thing(one).0), true),
-            _ => None,
-        },
-        "tee" if piped => {
-            let names = sift(args, &["-a"], &[])?;
+        "mkdir" | "touch" => {
+            let names = sift(args, &["-p", "-v"], &[])?;
             let (what, far) = place.things(&names);
-            if names.is_empty() {
-                return None;
-            }
-            let note = names.iter().map(|n| about_file(n, true)).find(|n| !n.is_empty()).unwrap_or("");
-            Some(Deed { want: format!("write to {}", what), grave: far || !note.is_empty(), note: String::from(note) })
+            if names.is_empty() { None } else { deed(&format!("make the {} {}", if name == "mkdir" { "folder" } else { "file" }, what), far) }
         }
-        "sed" => match args {
-            [option, lines, file] if *option == "-n" && lines.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | 'p' | '$')) => {
-                let (what, far) = place.thing(file);
-                reading(format!("read {}", what), far)
-            }
-            _ => None,
-        },
-        "find" => {
-            if args.iter().any(|a| *a == "-delete") && !args.iter().any(|a| a.starts_with("-exec") || a.starts_with("-ok") || a.starts_with("-f")) {
-                return deed("delete all files that a search finds", true);
-            }
-            if args.iter().any(|a| a.starts_with("-exec") || a.starts_with("-ok") || a.starts_with("-f") || *a == "-delete") {
-                return None;
-            }
-            reading(String::from("look for files"), false)
-        }
-        "rg" if args.iter().any(|a| a.starts_with("--pre") || a.starts_with("--hostname")) => None,
-        "grep" | "egrep" | "fgrep" | "rg" => reading(String::from("search in the files"), false),
-        "cat" | "head" | "tail" | "nl" | "less" | "wc" | "jq" => {
+        "cat" | "head" | "tail" | "wc" | "ls" | "grep" => {
             let paths: Vec<&str> = args.iter().filter(|a| !a.starts_with('-') && !a.chars().all(|c| c.is_ascii_digit())).copied().collect();
-            if paths.is_empty() || name == "jq" {
-                return reading(String::from("show some text"), false);
-            }
-            if paths.iter().any(|p| p.starts_with("/dev/")) {
-                return None;
-            }
-            let (what, far) = place.things(&paths);
-            reading(format!("read {}", what), far)
+            let paths = if name == "grep" { paths.get(1..).unwrap_or(&[]) } else { paths.as_slice() };
+            let (what, far) = place.things(paths);
+            deed(&if paths.is_empty() { String::from("look at some files") } else { format!("{} {}", if name == "ls" { "look at" } else { "read" }, what) }, far)
         }
-        "ls" | "du" | "stat" | "file" | "basename" | "dirname" | "realpath" | "readlink" => reading(String::from("look at the names of files"), false),
-        "pwd" | "df" | "whoami" | "uname" | "which" | "type" | "id" | "ps" | "sw_vers" | "lsof" | "shasum" | "md5" | "cmp" | "diff" | "cut" | "tr" | "column" | "sleep" | "true" | "false" | "test" | "[" => reading(String::from("look something up on this Mac"), false),
-        "echo" | "printf" => deed("show some text", false),
-        "sort" if !has(args, &["-o", "--output"]) => reading(String::from("show some text"), false),
-        "uniq" if args.iter().all(|a| a.starts_with('-')) => deed("show some text", false),
-        _ => None,
+        "echo" | "printf" | "pwd" | "which" | "whoami" | "date" | "sleep" | "true" => deed("show some text", false),
+        "sh" | "bash" | "zsh" | "python" | "python3" | "node" | "ruby" if args.first().is_some_and(|a| !a.starts_with('-')) => script(args.first()?, args.get(1..)?),
+        _ => {
+            let mut plain: Vec<&str> = vec![name];
+            plain.extend(args);
+            install(&plain).or_else(|| known(&plain))
+        }
     }
 }
 
 /// Parts that only print, count or shorten. The person does not need to hear about them.
 fn is_noise(part: &Part) -> bool {
     let all: Vec<&str> = part.words.iter().map(|w| w.text.as_str()).collect();
-    let quiet = part.reads.is_empty() && !part.fed && part.writes.iter().all(|w| w == "/dev/null");
     let (first, args) = match all.split_first() {
         Some((f, a)) => (*f, a),
         None => return false,
     };
     let options = args.iter().all(|a| a.starts_with('-') || a.chars().all(|c| c.is_ascii_digit()));
-    quiet
-        && match first {
-            "echo" | "printf" | "true" | ":" | "pwd" => true,
-            "head" | "tail" | "wc" | "cat" | "uniq" => part.piped && options,
-            "sort" => part.piped && options && !args.iter().any(|a| a.contains('o')),
-            "grep" => part.piped,
-            _ => false,
-        }
+    let quiet = !part.fed && part.writes.iter().all(|w| w == "/dev/null");
+    quiet && (matches!(first, "echo" | "true" | "pwd") || (part.piped && (first == "grep" || (options && matches!(first, "head" | "tail" | "wc" | "cat")))))
 }
 
 /// What a command line could do, by the words in it, also when they stand in quotes. It is no
 /// proof of anything, so it says "can".
 fn dangers(text: &str, writes: bool) -> String {
     let lower = text.to_lowercase();
-    let joined_up: String = lower.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect();
+    // The shell reads r"m" as rm.
+    let bare: String = lower.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect();
     let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '+');
     let mut all: Vec<&str> = lower.split(|c: char| !word(c)).collect();
-    all.extend(joined_up.split(|c: char| !word(c)));
+    all.extend(bare.split(|c: char| !word(c)));
     let has = |list: &[&str]| all.iter().any(|w| list.contains(w));
     let begins = |list: &[&str]| all.iter().any(|w| list.iter().any(|l| w.starts_with(l)));
     let web = has(&["curl", "wget", "fetch"]);
     let git = has(&["git"]);
-    let mut can: Vec<String> = Vec::new();
-    let mut add = |yes: bool, what: &str| {
-        if yes {
-            can.push(String::from(what));
-        }
-    };
-    add(has(&["sudo", "doas", "su"]), "use administrator rights");
-    add(web && (has(RUNNERS) || has(&["eval", "source"])), "download a program and run it");
-    add(has(&["dd", "diskutil", "fdisk", "asr"]) || begins(&["mkfs", "newfs"]), "erase a disk");
-    add(
-        has(&["rm", "rmdir", "unlink", "shred", "srm", "rimraf", "trash", "truncate", "-delete", "delete", "destroy", "purge", "prune", "wipe", "erase", "terminate", "drop", "remove", "uninstall", "--delete", "--prune"])
-            || begins(&["shutil.rm", "os.remove", "os.unlink", "fs.rm", "fs.unlink"])
-            || (git && has(&["clean"])),
-        "delete things",
-    );
-    add(git && has(&["--hard", "restore", "checkout", "clear"]), "throw away changes");
-    add(has(&["eval", "exec", "base64", "xxd", "system"]), "run code that is hidden in it");
-    add(git && has(&["push"]) && has(&["--force", "-f", "--force-with-lease", "--mirror"]), "overwrite what is on a server");
-    add(is_secret(&lower) || has(&["security", "printenv"]), "read passwords or keys");
-    add(has(&["publish", "deploy", "release", "apply", "push"]), "put something online");
-    add(has(&["kill", "killall", "pkill"]), "stop programs");
-    add(has(&["shutdown", "reboot", "halt"]), "switch off this Mac");
-    add(has(&["ssh", "scp", "rsync", "sftp", "ftp", "nc", "ncat", "telnet"]), "reach another computer");
-    add(runs_later(&lower) || has(&["launchctl", "crontab"]), "change what starts by itself");
-    add(has(&["chmod", "chown"]), "change who may use files");
-    add(has(&["osascript", "defaults"]), "control other apps");
-    add(writes || has(&["tee", "mv", "cp", "-i"]), "change files");
-    add(web, "reach the internet");
-    can.truncate(3);
-    if can.is_empty() { String::new() } else { format!("It can {}. ", joined(&can)) }
-}
-
-/// A short command without any sign that needs an eye.
-fn is_plain(text: &str) -> bool {
-    text.len() <= 44 && words::count(text) <= 6 && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '/' | ':' | '@' | '=' | '+' | ',' | '-'))
+    let can: [(bool, &str); 15] = [
+        (has(&["sudo", "doas", "su"]), "use administrator rights"),
+        (web && (has(RUNNERS) || has(&["eval", "source"])), "download a program and run it"),
+        (has(&["dd", "diskutil", "fdisk"]) || begins(&["mkfs", "newfs"]) || lower.contains("/dev/disk") || lower.contains("/dev/rdisk"), "erase a disk"),
+        (
+            has(&["rm", "rmdir", "unlink", "shred", "rimraf", "truncate", "-delete", "delete", "destroy", "purge", "prune", "wipe", "erase", "terminate", "drop", "remove", "uninstall", "--delete", "--prune", "clean", "down"])
+                || begins(&["shutil.rm", "os.remove", "os.unlink", "fs.rm", "fs.unlink"]),
+            "delete things",
+        ),
+        (git && has(&["--hard", "restore", "checkout", "clear", "-f", "--force"]), "throw away changes"),
+        (has(&["eval", "exec", "base64", "xxd"]) || begins(&["os.system", "subprocess", "child_process"]), "run code that is hidden in it"),
+        (is_secret(&lower) || has(&["security", "printenv"]), "read passwords or keys"),
+        (has(&["publish", "deploy", "release", "apply", "push"]), "put something online"),
+        (has(&["kill", "killall", "pkill"]), "stop programs"),
+        (has(&["shutdown", "reboot", "halt"]), "switch off this Mac"),
+        (has(&["ssh", "scp", "rsync", "sftp", "nc", "telnet"]), "reach another computer"),
+        (runs_later(&lower) || has(&["launchctl"]), "change what starts by itself"),
+        (has(&["osascript", "defaults"]), "control other apps"),
+        (writes || has(&["tee", "mv", "cp", "sed", "chmod", "chown"]), "change files"),
+        (web, "reach the internet"),
+    ];
+    let some: Vec<String> = can.iter().filter(|(yes, _)| *yes).take(3).map(|(_, what)| String::from(*what)).collect();
+    if some.is_empty() { String::new() } else { format!("It can {}. ", joined(&some)) }
 }
 
 /// What a whole command line does.
 fn command(text: &str, cwd: &str) -> Deed {
+    let odd = |want: String, writes: bool| Deed { want, grave: true, note: format!("{}{}", dangers(text, writes), LOOK) };
     if text.len() > LONG {
-        return Deed { want: String::from("run a very long command"), grave: true, note: format!("{}{}", dangers(text, true), LOOK) };
+        return odd(String::from("run a very long command"), true);
     }
     let line = shell::read(text);
     let count = line.parts.len();
     let writes = line.parts.iter().any(|p| p.writes.iter().any(|w| w != "/dev/null"));
-    let odd = |want: String| Deed { want, grave: true, note: format!("{}{}", dangers(text, writes), LOOK) };
     if line.hidden {
-        return odd(String::from("run a command with characters that nobody can see"));
+        return odd(String::from("run a command with characters that nobody can see"), writes);
     }
     if line.open || count == 0 {
-        return odd(String::from("run a command with several parts"));
+        return odd(String::from("run a command with several parts"), writes);
     }
     let mut place = Place::new(cwd);
     let mut deeds: Vec<Deed> = Vec::new();
-    let mut known = true;
-    let mut from = String::new();
+    let mut unknown = false;
+    let mut from: Option<String> = None;
     for part in line.parts.iter() {
         let all: Vec<&str> = part.words.iter().map(|w| w.text.as_str()).collect();
-        let runs = part.piped && matches!(all.as_slice(), [p] | [p, "-"] | [p, "-s"] if program(p).is_some_and(|p| RUNNERS.contains(&p)));
-        if runs && count == 2 && !from.is_empty() {
-            let want = format!("download a program from {} and run it", from);
-            return Deed { want, grave: true, note: String::from("Nobody has looked at that program.") };
-        }
-        if let ["cd", to] = all.as_slice() {
-            let there = place.at(to);
-            // Without a "&&", the rest would run in the old folder if there is no new one.
-            let sure = part.leads && part.writes.is_empty() && !part.piped && *to != "-" && !to.contains(|c: char| matches!(c, '*' | '?' | '['));
-            if sure && there != place.cwd && there != place.base {
-                let (what, _) = place.thing(to);
-                deeds.push(Deed { want: format!("go to the folder {}", what), grave: false, note: String::new() });
+        if let (Some(site), [runner], true, 2) = (&from, all.as_slice(), part.piped, count) {
+            if program(runner).is_some_and(|p| RUNNERS.contains(&p)) {
+                return warned(&format!("download a program from {} and run it", site), "Nobody has looked at that program.").unwrap_or(odd(String::from("run a command"), writes));
             }
-            known = known && sure;
-            place.cwd = there;
-            continue;
         }
-        from = match all.split_first() {
-            Some((&"curl", args)) => args.iter().filter(|a| a.contains("://")).find_map(|a| host(a)).unwrap_or(String::new()),
-            _ => String::new(),
-        };
-        if count > 1 && is_noise(part) {
-            continue;
-        }
-        match one(part, &place) {
-            Some(d) => deeds.push(d),
-            None => known = false,
+        from = if all.first() == Some(&"curl") { all.get(1..).and_then(reached) } else { None };
+        if let ["cd", to] = all.as_slice() {
+            place.cwd = place.at(to);
+            // Without a "&&", the rest would run in the old folder if there is no new one.
+            unknown = unknown || !part.leads || !part.writes.is_empty() || part.piped || *to == "-" || to.contains(|c: char| matches!(c, '*' | '?' | '['));
+            if place.cwd != place.base {
+                deeds.push(Deed { want: format!("go to {}", place.thing(".").0), grave: false, note: String::new() });
+            }
+        } else if count == 1 || !is_noise(part) {
+            match one(part, &place) {
+                Some(d) => deeds.push(d),
+                None => unknown = true,
+            }
         }
     }
-    if !known {
-        if count > 1 {
-            return odd(format!("run a command with {} parts", count));
-        }
-        let trimmed = words::clip(text, 80);
-        if is_plain(&trimmed) && !writes && veil(&trimmed) == trimmed {
-            return odd(format!("run {}", trimmed));
+    if (unknown && count > 1) || deeds.len() > 3 {
+        return odd(format!("run a command with {} parts", count), writes);
+    }
+    if unknown {
+        // A short command without any sign that needs an eye can be read out as it is.
+        let trimmed = text.trim();
+        let plain = trimmed.len() <= 44 && !writes && trimmed.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '/' | ':' | '=' | '-'));
+        if plain && veil(trimmed) == trimmed {
+            return odd(format!("run {}", trimmed), writes);
         }
         let name = line.parts.first().and_then(|p| p.words.first()).and_then(|w| program(&w.text)).unwrap_or("");
-        return odd(if is_word(name) && name.len() < 20 { format!("run a command of {}", name) } else { String::from("run a command") });
+        return odd(if is_name(name) && !name.contains('/') && name.len() < 20 { format!("run a command of {}", name) } else { String::from("run a command") }, writes);
     }
-    match deeds.len() {
-        0 => Deed { want: String::from("show some text"), grave: false, note: String::new() },
-        1 => deeds.remove(0),
-        n => {
-            let grave = deeds.iter().any(|d| d.grave);
-            let mut notes: Vec<String> = Vec::new();
-            for d in deeds.iter() {
-                if !d.note.is_empty() && !notes.contains(&d.note) {
-                    notes.push(d.note.clone());
-                }
-            }
-            if n < 4 {
-                let mut wants: Vec<String> = deeds.iter().map(|d| d.want.clone()).collect();
-                wants.dedup();
-                return Deed { want: joined(&wants), grave, note: notes.join(" ") };
-            }
-            let hard: Vec<String> = deeds.iter().filter(|d| d.grave).map(|d| d.want.clone()).collect();
-            let more = if hard.len() > 3 { ", and more" } else { "" };
-            let some: Vec<String> = hard.iter().take(3).cloned().collect();
-            let among = if some.is_empty() { String::from(LOOK) } else { format!("Among them: {}{}. {}", some.join("; "), more, notes.join(" ")) };
-            Deed { want: format!("do {} things in a row", n), grave, note: String::from(among.trim()) }
-        }
-    }
+    let mut wants: Vec<String> = deeds.iter().map(|d| d.want.clone()).collect();
+    wants.dedup();
+    let mut notes: Vec<String> = deeds.iter().filter(|d| !d.note.is_empty()).map(|d| d.note.clone()).collect();
+    notes.dedup();
+    let want = if wants.is_empty() { String::from("show some text") } else { joined(&wants) };
+    Deed { want, grave: deeds.iter().any(|d| d.grave), note: notes.join(" ") }
 }
 
-// Secrets
+// The card
 
 /// How keys begin.
 const KEY_STARTS: &[&str] = &[
-    "sk-", "sk_live_", "sk_test_", "rk_live_", "pk_live_", "whsec_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "xoxs-", "xapp-", "AKIA", "ASIA", "AIza", "ya29.", "npm_", "pypi-", "hf_", "SG.", "shpat_",
-    "dop_v1_", "eyJ", "sntrys_", "lin_api_", "figd_", "AGE-SECRET-KEY-",
+    "sk-", "sk_", "rk_live_", "pk_live_", "whsec_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox", "xapp-", "AKIA", "ASIA", "AIza", "ya29", "npm_", "pypi-", "hf_", "shpat_", "dop_v1_", "eyJ", "sntrys_", "lin_api_", "figd_",
 ];
 /// What a name ends with when its value is secret.
-const KEY_NAMES: &[&str] = &[
-    "password", "passwd", "passphrase", "pwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key", "accesskey", "secret_key", "secret-key", "private_key", "private-key", "credential", "credentials", "authorization", "bearer",
-    "cookie", "auth",
-];
+const KEY_NAMES: &[&str] = &["password", "passwd", "passphrase", "pwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key", "secret_key", "secret-key", "private_key", "private-key", "credentials", "authorization", "bearer", "cookie"];
 const BLACK: &str = "••••";
-
-/// The text with everything blacked out that looks like a secret. Signs that a shell acts on stay,
-/// so that nothing can hide behind the black.
-pub fn veil(text: &str) -> String {
-    let c: Vec<char> = text.chars().collect();
-    let get = |i: usize| c.get(i).copied().unwrap_or('\0');
-    let inner = |k: char| k.is_alphanumeric() || matches!(k, '_' | '-');
-    let run = |k: char| inner(k) || matches!(k, '.' | '+' | '/' | '=' | '~' | '%');
-    let shut = |k: char| k == '\0' || k.is_whitespace() || matches!(k, '"' | '\'' | '`' | '$' | '(' | ')' | ';' | '|' | '&' | '<' | '>' | '\\' | ',' | '}' | ']');
-    let mut out = String::new();
-    let mut i = 0;
-    while i < c.len() {
-        if i > 0 && inner(get(i - 1)) {
-            out.push(get(i));
-            i += 1;
-            continue;
-        }
-        // A whole key on lines of its own.
-        if get(i) == '-' && c.get(i..i + 10).is_some_and(|s| s.iter().collect::<String>() == "-----BEGIN") {
-            let rest: String = c.get(i..).unwrap_or(&[]).iter().collect();
-            if rest.get(..64).unwrap_or(&rest).contains("PRIVATE KEY") {
-                out.push_str(BLACK);
-                let end = rest.find("-----END").and_then(|e| rest.get(e..)).and_then(|t| t.find('\n').map(|n| rest.chars().count() - t.chars().count() + t.get(..n).unwrap_or("").chars().count()));
-                i = match end {
-                    Some(n) => i + n,
-                    None => c.len(),
-                };
-                continue;
-            }
-        }
-        // The password in "https://user:password@host".
-        if get(i) == ':' && get(i + 1) == '/' && get(i + 2) == '/' {
-            out.push_str("://");
-            i += 3;
-            let mut j = i;
-            while !shut(get(j)) && !matches!(get(j), '/' | '?' | '#' | '@') {
-                j += 1;
-            }
-            if get(j) == '@' && j > i {
-                out.push_str(BLACK);
-                i = j;
-            }
-            continue;
-        }
-        let mut word = String::new();
-        let mut j = i;
-        while inner(get(j)) {
-            word.push(get(j));
-            j += 1;
-        }
-        if word.is_empty() {
-            out.push(get(i));
-            i += 1;
-            continue;
-        }
-        let mut long = j;
-        while run(get(long)) {
-            long += 1;
-        }
-        if KEY_STARTS.iter().any(|k| word.starts_with(k) || (k.ends_with('.') && word.as_str() == k.trim_end_matches('.') && get(j) == '.')) && long - i >= 16 {
-            out.push_str(BLACK);
-            i = long;
-            continue;
-        }
-        let name = word.to_lowercase();
-        if KEY_NAMES.iter().any(|k| name.ends_with(k)) {
-            let mut k = j;
-            while matches!(get(k), '"' | '\'') {
-                k += 1;
-            }
-            let option = word.starts_with('-');
-            let mark = matches!(get(k), '=' | ':');
-            if mark {
-                k += 1;
-            }
-            let spaces = k;
-            while get(k) == ' ' {
-                k += 1;
-            }
-            if mark || (option && k > spaces) || name == "bearer" {
-                let quote = get(k);
-                let quoted = matches!(quote, '"' | '\'');
-                if quoted {
-                    k += 1;
-                }
-                // "Authorization: Bearer abc"
-                let header = name.ends_with("authorization") || name.ends_with("cookie");
-                let mut end = k;
-                while get(end) != '\0' && if quoted || header { !matches!(get(end), '"' | '\'' | '\n' | '$' | '`') } else { !shut(get(end)) } {
-                    end += 1;
-                }
-                for x in i..k {
-                    out.push(get(x));
-                }
-                if end > k {
-                    out.push_str(BLACK);
-                }
-                i = end;
-                continue;
-            }
-        }
-        // "-u name:password"
-        if matches!(word.as_str(), "-u" | "--user") && get(j) == ' ' {
-            let mut k = j + 1;
-            while !shut(get(k)) && get(k) != ':' {
-                k += 1;
-            }
-            if get(k) == ':' && !shut(get(k + 1)) {
-                for x in i..k + 1 {
-                    out.push(get(x));
-                }
-                while !shut(get(k)) {
-                    k += 1;
-                }
-                out.push_str(BLACK);
-                i = k;
-                continue;
-            }
-        }
-        if is_random(&word) {
-            out.push_str(BLACK);
-        } else if word.len() >= 32 && word.chars().all(|c| c.is_ascii_hexdigit()) {
-            // Mostly the name of a commit, so its start stays.
-            out.push_str(word.get(..7).unwrap_or(""));
-            out.push_str(BLACK);
-        } else {
-            out.push_str(&word);
-        }
-        i = j;
-    }
-    out
-}
 
 /// Whether a word looks thrown together, as keys are, and not like a name.
 fn is_random(word: &str) -> bool {
     let kind = |c: char| if c.is_ascii_digit() { 1 } else if c.is_uppercase() { 2 } else { 3 };
-    let digits = word.chars().filter(|c| c.is_ascii_digit()).count();
     let turns = word.chars().zip(word.chars().skip(1)).filter(|(a, b)| kind(*a) != kind(*b)).count();
-    word.len() >= 20 && digits > 2 && turns * 3 >= word.len() && word.chars().any(|c| c.is_uppercase()) && word.chars().any(|c| c.is_lowercase())
+    word.len() >= 20 && turns * 3 >= word.len() && word.chars().any(|c| c.is_ascii_digit())
+}
+
+/// One word without what looks secret in it, and whether the next word is secret.
+fn veiled(word: &str) -> (String, bool) {
+    // The password in "https://user:password@host"
+    if let Some((kind, rest)) = word.split_once("://") {
+        let end = rest.find(|c: char| matches!(c, '/' | '?' | '#')).unwrap_or(rest.len());
+        if let Some(at) = rest.get(..end).and_then(|r| r.rfind('@')) {
+            return (format!("{}://{}{}", kind, BLACK, veiled(rest.get(at..).unwrap_or("")).0), false);
+        }
+    }
+    if let Some(at) = word.find(|c: char| matches!(c, '=' | ':' | '?')) {
+        let (name, rest) = (word.get(..at).unwrap_or(""), word.get(at + 1..).unwrap_or(""));
+        let sign = word.get(at..at + 1).unwrap_or("");
+        if KEY_NAMES.iter().any(|k| name.to_lowercase().ends_with(k)) {
+            return (format!("{}{}{}", name, sign, if rest.is_empty() { "" } else { BLACK }), rest.is_empty());
+        }
+        let (rest, next) = veiled(rest);
+        return (format!("{}{}{}", veiled(name).0, sign, rest), next);
+    }
+    let piece = |p: &str| p.len() >= 16 && KEY_STARTS.iter().any(|k| p.starts_with(k)) || is_random(p);
+    if word.split(['/', '.', '@', '%']).any(piece) {
+        return (String::from(BLACK), false);
+    }
+    // An option takes the next word: "--password abc".
+    let name = word.to_lowercase();
+    (String::from(word), name == "bearer" || name == "basic" || (word.starts_with('-') && KEY_NAMES.iter().any(|k| name.ends_with(k))))
+}
+
+/// The text with everything blacked out that looks like a secret. Signs that a shell acts on stay,
+/// so that nothing can hide behind the black.
+pub fn veil(text: &str) -> String {
+    // A whole key on lines of its own.
+    if let Some((before, key)) = text.split_once("-----BEGIN") {
+        if key.contains("PRIVATE KEY") {
+            let after = key.split_once("-----END").map_or("", |(_, a)| a.split_once('\n').map_or("", |(_, a)| a));
+            return format!("{}{} {}", veil(before), BLACK, veil(after));
+        }
+    }
+    let mut out = String::new();
+    let mut word = String::new();
+    let mut last = String::new();
+    let mut next = false;
+    for c in text.chars().chain("\n".chars()) {
+        if !(c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '$' | '(' | ')' | ';' | '|' | '&' | '<' | '>' | '\\' | ',' | '{' | '}')) {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() {
+            let name = word.to_lowercase();
+            let kind = matches!(name.as_str(), "bearer" | "basic" | "token" | "=" | ":");
+            let user = matches!(last.as_str(), "-u" | "--user") && word.contains(':');
+            let (shown, more) = veiled(&word);
+            out.push_str(if (next && !kind) || user { BLACK } else { &shown });
+            // "password = " and "password": before a value.
+            let sets = matches!(name.as_str(), "=" | ":") && KEY_NAMES.iter().any(|k| last.ends_with(k));
+            next = more || sets || (next && kind);
+            last = name;
+            word.clear();
+        }
+        // Only a space or a quote may stand between a name and its secret.
+        if !matches!(c, ' ' | '"' | '\'') {
+            next = false;
+            last.clear();
+        }
+        out.push(c);
+    }
+    out.pop();
+    out
 }
 
 /// How much of a command fits on the card.
@@ -1261,42 +777,28 @@ const ENOUGH: usize = 4000;
 /// A command longer than this gets no name, only a warning.
 const LONG: usize = 20000;
 
-fn front(text: &str, most: usize) -> String {
-    text.chars().take(most).collect()
-}
-
 /// The literal thing for the card: secrets blacked out, line ends and hidden characters as signs.
 /// And whether some of it did not fit.
 fn card(text: &str) -> (String, bool) {
+    let front: String = text.chars().take(ENOUGH).collect();
     let mut out = String::new();
     let mut count = 0;
-    let mut gap = false;
-    for c in veil(&front(text, ENOUGH)).trim().chars() {
-        if c == ' ' || c == '\t' {
-            gap = true;
-            continue;
-        }
+    for c in veil(&front).trim().chars() {
         if count >= ROOM {
             out.push('…');
             return (out, true);
         }
-        if gap && count > 0 {
-            out.push(' ');
-        }
-        gap = false;
         if c == '\n' {
             out.push_str(" ⏎ ");
         } else if shell::is_hidden(c) {
             out.push_str(&format!("‹U+{:04X}›", c as u32));
-        } else {
-            out.push(c);
+        } else if !matches!(c, ' ' | '\t') || !out.ends_with(' ') {
+            out.push(if c == '\t' { ' ' } else { c });
         }
         count += 1;
     }
     (out, false)
 }
-
-// Events
 
 /// What stands on the card.
 struct Card {
@@ -1305,75 +807,52 @@ struct Card {
 }
 
 fn file_card(verb: &str, path: &str, text: &str, cwd: &str) -> Card {
-    let place = Place::new(cwd);
-    let (what, far) = place.thing(path);
-    let at = place.at(path);
-    let short = if starts(&at, &place.base) { at.get(place.base.len()..).unwrap_or(&[]).join("/") } else { String::from(path) };
+    let (what, far) = Place::new(cwd).thing(path);
     let note = about_file(path, verb != "read");
-    let literal = if text.is_empty() { short } else { format!("{}\n{}", short, text) };
+    let short = path.strip_prefix(cwd).unwrap_or(path).trim_start_matches('/');
+    let literal = format!("{}\n{}", if far { path } else { short }, text);
     Card { deed: Deed { want: format!("{} {}", verb, what), grave: far || !note.is_empty(), note: String::from(note) }, literal }
 }
 
 /// The files of a patch, as Codex writes it.
 fn patch_card(patch: &str, cwd: &str) -> Card {
     let place = Place::new(cwd);
-    let mut gone: Vec<&str> = Vec::new();
-    let mut kept: Vec<&str> = Vec::new();
-    for line in patch.split('\n') {
-        for start in ["*** Add File: ", "*** Update File: ", "*** Move to: "].iter() {
-            if let Some(path) = line.strip_prefix(start) {
-                kept.push(path.trim());
-            }
-        }
-        if let Some(path) = line.strip_prefix("*** Delete File: ") {
-            gone.push(path.trim());
-        }
-    }
+    let named = |starts: &[&str]| -> Vec<&str> { patch.split('\n').filter_map(|l| starts.iter().find_map(|s| l.strip_prefix(s))).map(|p| p.trim()).collect() };
+    let gone = named(&["*** Delete File: "]);
+    let kept = named(&["*** Add File: ", "*** Update File: ", "*** Move to: "]);
     let mut wants: Vec<String> = Vec::new();
-    let mut far = false;
-    if !gone.is_empty() {
-        let (what, out) = place.things(&gone);
-        wants.push(format!("delete {}", what));
-        far = far || out;
-    }
-    if !kept.is_empty() {
-        let (what, out) = place.things(&kept);
-        wants.push(format!("edit {}", what));
-        far = far || out;
+    let mut grave = !gone.is_empty();
+    for (verb, files) in [("delete", &gone), ("edit", &kept)].iter() {
+        if !files.is_empty() {
+            let (what, far) = place.things(files);
+            wants.push(format!("{} {}", verb, what));
+            grave = grave || far;
+        }
     }
     let note = kept.iter().map(|p| about_file(p, true)).find(|n| !n.is_empty()).unwrap_or(if wants.is_empty() { LOOK } else { "" });
     let want = if wants.is_empty() { String::from("change files") } else { joined(&wants) };
-    Card { deed: Deed { want, grave: far || !gone.is_empty() || !note.is_empty(), note: String::from(note) }, literal: String::from(patch) }
+    Card { deed: Deed { want, grave: grave || !note.is_empty(), note: String::from(note) }, literal: String::from(patch) }
 }
 
 fn ask_card(tool: &str, input: &Value, cwd: &str) -> Card {
     let text = |name: &str| input.get(name).str();
     let simple = |want: String, grave: bool, literal: &str| Card { deed: Deed { want, grave, note: String::new() }, literal: String::from(literal) };
+    let visit = |address: &str, grave: bool, more: &str| match host(address) {
+        Some(h) => simple(format!("reach {}", h), grave, &format!("{}\n{}", address, more)),
+        None => simple(String::from("reach an address that looks odd"), true, &format!("{}\n{}", address, more)),
+    };
     match tool {
-        "Bash" | "Monitor" => {
-            let told = text("description").strip_prefix("network-access ").unwrap_or("");
-            if !told.is_empty() {
-                let want = match host(told) {
-                    Some(h) => format!("reach {}", h),
-                    None => String::from("reach a place on the internet that looks odd"),
-                };
-                return simple(want, true, &format!("{}\n{}", told, text("command")));
-            }
-            Card { deed: command(text("command"), cwd), literal: String::from(text("command")) }
-        }
+        "Bash" => match text("description").strip_prefix("network-access ") {
+            Some(address) => visit(address, true, text("command")),
+            None => Card { deed: command(text("command"), cwd), literal: String::from(text("command")) },
+        },
         "apply_patch" => patch_card(text("command"), cwd),
-        "Edit" | "MultiEdit" => file_card("edit", text("file_path"), text("new_string"), cwd),
+        "Edit" => file_card("edit", text("file_path"), text("new_string"), cwd),
         "NotebookEdit" => file_card("edit", text("notebook_path"), text("new_source"), cwd),
         "Write" => file_card("write the file", text("file_path"), text("content"), cwd),
         "Read" => file_card("read", text("file_path"), "", cwd),
-        "Glob" | "Grep" => simple(String::from("search in the files"), true, &format!("{}\n{}", text("pattern"), text("path"))),
-        "WebFetch" => match host(text("url")) {
-            Some(h) => simple(format!("read a page on {}", h), false, text("url")),
-            None => simple(String::from("reach an address that looks odd"), true, text("url")),
-        },
+        "WebFetch" => visit(text("url"), false, ""),
         "WebSearch" => simple(String::from("search the web"), false, text("query")),
-        "Agent" | "Task" => simple(String::from("start a helper of its own"), false, &format!("{}\n{}", text("description"), text("prompt"))),
-        "Skill" => simple(format!("use the skill {}", label(text("skill"))), true, &json::write(input)),
         _ => {
             // "mcp__github__create_issue"
             let spaced = |s: &str| label(&s.replace(['_', '-'], " "));
@@ -1385,6 +864,8 @@ fn ask_card(tool: &str, input: &Value, cwd: &str) -> Card {
         }
     }
 }
+
+// Events
 
 /// Whether the agent would show a question to a person who sits at it. In a script or a background
 /// run nobody would be asked, and a yes from here would allow more than the agent does by itself.
@@ -1470,7 +951,7 @@ pub fn read(agent: &str, from: &str, source: &str) -> String {
                 about.push(String::from("It would run outside of the sandbox."));
             }
             let own = said(input.get("description").str(), 80);
-            if matches!(tool, "Bash" | "Monitor") && !own.is_empty() && !own.starts_with("network-access") {
+            if tool == "Bash" && !own.is_empty() && !own.starts_with("network-access") {
                 about.push(format!("It says: “{}”", own));
             }
             let sentence = if note.is_empty() { String::new() } else { format!(" {}", note) };
