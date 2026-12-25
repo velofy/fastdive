@@ -10,13 +10,8 @@ you speak ─► Voice ─► engine ─► a model (one warm session, Claude Co
 | --- | --- | --- |
 | Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to the model, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
-<<<<<<< HEAD
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Own (keeps those hands out of Fastdive's own windows and menu), Watch (your takeover), and the session: Claude Code, or the API of Claude, Gemini or OpenAI. |
-| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
-=======
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), the voices, and the session: Claude Code, Codex, or an API. See [What it thinks with](#what-it-thinks-with). |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Own (keeps those hands out of Fastdive's own windows and menu), Watch (your takeover), the voices, and the session: Claude Code, Codex, or an API. See [What it thinks with](#what-it-thinks-with). |
 | App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup, and the control panel with one file for each section. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
->>>>>>> br-docs
 | Hook | `Sources/fastdive-hook` | A small program that Claude Code or Codex runs when it needs your okay. It brings the question to Fastdive and the answer back. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
 
