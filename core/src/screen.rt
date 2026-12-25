@@ -9,6 +9,8 @@ use crate::words;
 /// the picture that comes with it.
 const CONTROLS: usize = 170;
 const TEXTS: usize = 50;
+/// Most windows of another display.
+const WINDOWS: usize = 12;
 /// Most letters of a value.
 const VALUE: usize = 60;
 
@@ -59,6 +61,9 @@ pub struct Screen {
     pub busy: bool,
     /// macOS has locked the keyboard for a password.
     pub locked: bool,
+    /// How many displays there are, and which one this is, counted from the left.
+    pub displays: u64,
+    pub display: u64,
 }
 
 impl Screen {
@@ -75,6 +80,8 @@ impl Screen {
             things: Vec::new(),
             busy: v.get("busy").is_true(),
             locked: v.get("locked").is_true(),
+            displays: v.get("displays").uint().unwrap_or(1),
+            display: v.get("display").uint().unwrap_or(1),
         };
         if s.is_private() {
             s.window = String::new();
@@ -267,6 +274,27 @@ impl Screen {
             }
             out.push_str(&format!(" {},{}", (x * self.scale) as u64, (y * self.scale) as u64));
         }
+        out
+    }
+
+    /// What Claude reads about another display, whose picture comes with it.
+    pub fn another(&self, v: &Value) -> String {
+        let n = v.get("display").uint().unwrap_or(0);
+        if n == 0 {
+            return String::from("This display could not be seen.");
+        }
+        let mut out = format!("Display {} of {} from the left. Windows on it, front to back:", n, self.displays);
+        for w in v.get("windows").list().iter().take(WINDOWS) {
+            out.push_str(&format!("\n{}", words::clip(w.get("app").str(), 60)));
+            let title = words::clip(w.get("title").str(), 100);
+            if !title.is_empty() {
+                out.push_str(&format!(" \"{}\"", title));
+            }
+        }
+        if v.get("windows").list().is_empty() {
+            out.push_str(" none.");
+        }
+        out.push_str(&format!("\nThis was only a look. act, show and scribble work on display {} as before, with the list and the picture that you had, so never use places of this picture there. To work here, open_app one of these apps first: then its window is in front.", self.display));
         out
     }
 

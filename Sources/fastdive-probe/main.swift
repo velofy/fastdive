@@ -54,6 +54,13 @@ final class Probe {
                 log("saw \(sight.fields["app"] ?? "") \((sight.fields["nodes"] as? [Any])?.count ?? 0) nodes, \((sight.picture?.count ?? 0) / 1024) KB, in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
                 engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
             }
+        case "peek":
+            let part = c.part.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+            Task {
+                let sight = await eyes.peek(at: c.screen ?? 0, hide: c.hide ?? [], part: part)
+                log("saw display \(c.screen ?? 0), \((sight.picture?.count ?? 0) / 1024) KB")
+                engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
+            }
         case "where":
             engine.event("here", eyes.here(app: Eyes.front, node: c.node, point: c.point).merging(["n": c.n ?? 0]) { $1 })
         case "step":

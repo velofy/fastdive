@@ -32,6 +32,8 @@ enum Doing {
     Nothing,
     /// A picture and a list of the screen.
     Seeing { why: See, tries: u32 },
+    /// A picture of another display.
+    Peeking,
     /// The place where the next step goes.
     Placing,
     Stepping,
@@ -283,6 +285,7 @@ impl Engine {
             }
             "tool" if current => self.tooled(v.get("ok").is_true(), v.get("text").str()),
             "screen" if current => self.saw(Screen::read(&v), picture),
+            "peeked" if current => self.peeked(&v, picture),
             "here" if current => self.placed(&v),
             "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
             "answer" if current => self.answered(v.get("yes").is_true()),
@@ -605,6 +608,9 @@ impl Engine {
         self.notes.clear();
         if let Some(asked) = self.pending.clone() {
             words.push_str(&format!("(You were still working on \"{}\" when the user said this. That is not finished. Unless the new words change or cancel it, finish it too.)\n", words::clip(&asked, 300)));
+        }
+        if let Some(s) = self.screen.as_ref().filter(|s| s.displays > 1) {
+            words.push_str(&format!("(There are {} displays. The front window is on number {} from the left, and that is where you work. look shows another one with screen.)\n", s.displays, s.display));
         }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
         // A guess may still be thrown away, and then the next request has to tell it again.
@@ -1120,7 +1126,46 @@ impl Engine {
         }
     }
 
+    /// Takes a picture of another display. The list, and the places of steps and drawings, stay those
+    /// of the front window.
+    fn peek(&mut self, n: u64) {
+        let mut with = json::object().with("screen", json::num(n)).with("hide", hidden());
+        if let Some(call) = self.calls.first() {
+            let part: Vec<Value> = ["x", "y", "w", "h"].iter().filter_map(|k| call.input.get(k).num()).map(Value::Num).collect();
+            if part.len() == 4 {
+                with = with.with("part", Value::List(part));
+            }
+        }
+        self.request("peek", with, Doing::Peeking);
+    }
+
+    fn peeked(&mut self, v: &Value, picture: &[u8]) {
+        if !matches!(self.doing, Doing::Peeking) || self.calls.is_empty() {
+            return;
+        }
+        self.doing = Doing::Nothing;
+        let call = self.calls.remove(0);
+        if let (Some(to), Some(screen)) = (&call.reply, &self.screen) {
+            self.out.push(Out::Line(wire::result(to, &screen.another(v), picture, picture.is_empty())));
+        }
+        self.mood("thinking");
+        self.advance();
+    }
+
     fn zoom(&mut self) {
+        if let (Some(call), Some(screen)) = (self.calls.first(), &self.screen) {
+            let wanted = call.input.get("screen").uint().unwrap_or(screen.display);
+            if wanted != screen.display {
+                if wanted > 0 && wanted <= screen.displays {
+                    self.peek(wanted);
+                } else {
+                    let why = if screen.displays == 1 { String::from("there is only one display") } else { format!("there are only {} displays", screen.displays) };
+                    self.fail(&why);
+                    self.see(See::Look, 0, 0);
+                }
+                return;
+            }
+        }
         let part = match (self.calls.first(), &self.screen) {
             (Some(call), Some(screen)) => {
                 let i = &call.input;

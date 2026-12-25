@@ -1055,6 +1055,12 @@ final class Dive {
         case "see":
             if let trial { return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 }) }
             see(c)
+        case "peek":
+            if let trial { return engine.event("peeked", trial.other.merging(["n": c.n ?? 0]) { $1 }, picture: Data("other".utf8)) }
+            Task.detached(priority: .userInitiated) { [eyes, engine] in
+                let sight = await eyes.peek(at: c.screen ?? 0, hide: c.hide ?? [], part: Self.part(c))
+                await MainActor.run { engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
+            }
         case "where":
             let app = front
             let n = c.n ?? 0
@@ -1102,9 +1108,13 @@ final class Dive {
         "listening": .listening, "thinking": .thinking, "working": .working, "asking": .asking, "happy": .happy, "sorry": .sorry,
     ]
 
+    private nonisolated static func part(_ c: Command) -> CGRect? {
+        c.part.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+    }
+
     private func see(_ c: Command) {
         let app = front
-        let part = c.part.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+        let part = Self.part(c)
         Task.detached(priority: .userInitiated) { [eyes, engine] in
             let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }

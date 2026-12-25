@@ -93,7 +93,8 @@ public final class Eyes: @unchecked Sendable {
         let id = app.bundleIdentifier ?? ""
         if hide.contains(id) {
             let size = display.size
-            return Look(sight: Sight(fields: ["app": app.localizedName ?? "", "bundle": id, "w": size.width, "h": size.height]))
+            let place = Self.place(of: Self.screen(under: AX.window(of: AX.app(app.processIdentifier)).flatMap(AX.frame)))
+            return Look(sight: Sight(fields: ["app": app.localizedName ?? "", "bundle": id, "w": size.width, "h": size.height].merging(place) { $1 }))
         }
         let element = AX.app(app.processIdentifier)
         let window = AX.window(of: element)
@@ -107,6 +108,7 @@ public final class Eyes: @unchecked Sendable {
         fields["bundle"] = id
         fields["pw"] = shot?.width ?? 0
         fields["locked"] = IsSecureEventInputEnabled()
+        fields.merge(Self.place(of: screen)) { $1 }
         return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: nodes)
     }
 
@@ -281,6 +283,59 @@ public final class Eyes: @unchecked Sendable {
             current = parent
         }
         return element
+    }
+
+    // MARK: Another display
+
+    /// Takes a picture of the display with this number, counted from the left, and lists its windows.
+    /// The list of controls stays the one of the front window. No fields mean that it is not there.
+    public func peek(at number: Int, hide: [String], part: CGRect?) async -> Sight {
+        let all = Self.displays()
+        guard all.indices.contains(number - 1) else { return Sight(fields: [:]) }
+        let screen = all[number - 1], frame = CGDisplayBounds(screen)
+        guard let shot = await photograph(screen, hide: hide, part: part.flatMap { Self.points($0, on: frame.size) }) else { return Sight(fields: [:]) }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let windows = Self.windows(list, on: frame, hide: hide) { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+        return Sight(fields: ["display": number, "windows": windows], picture: shot.data)
+    }
+
+    /// All displays from left to right. Of two that show the same, only one counts.
+    private static func displays() -> [CGDirectDisplayID] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &ids, &count) == .success else { return [] }
+        return inOrder(ids.prefix(Int(count)).map { ($0, CGDisplayBounds($0)) })
+    }
+
+    /// How many displays there are, and which one this is. Nothing with only one.
+    private static func place(of screen: CGDirectDisplayID) -> [String: Any] {
+        let all = displays()
+        guard all.count > 1, let place = all.firstIndex(of: screen) else { return [:] }
+        return ["displays": all.count, "display": place + 1]
+    }
+
+    static func inOrder(_ all: [(id: CGDirectDisplayID, frame: CGRect)]) -> [CGDirectDisplayID] {
+        all.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }.map(\.id)
+    }
+
+    /// From pixels of the whole picture of a display to its points. Nil means all of it.
+    static func points(_ part: CGRect, on size: CGSize) -> CGRect? {
+        let scale = max(max(size.width, size.height) / longest, 1)
+        let real = CGRect(x: part.minX * scale, y: part.minY * scale, width: part.width * scale, height: part.height * scale)
+            .intersection(CGRect(origin: .zero, size: size))
+        return real.width > 8 && real.height > 8 ? real : nil
+    }
+
+    /// The windows whose middle is on this display, front to back, without Fastdive's own and those of private apps.
+    static func windows(_ list: [[String: Any]], on frame: CGRect, hide: [String], bundle: (pid_t) -> String?) -> [[String: String]] {
+        list.compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowAlpha as String] as? Double ?? 1 > 0,
+                  let app = window[kCGWindowOwnerPID as String] as? pid_t, app != ProcessInfo.processInfo.processIdentifier,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary, let place = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  place.width > 60, place.height > 60, frame.contains(CGPoint(x: place.midX, y: place.midY)),
+                  !hide.contains(bundle(app) ?? "") else { return nil }
+            return ["app": window[kCGWindowOwnerName as String] as? String ?? "", "title": window[kCGWindowName as String] as? String ?? ""]
+        }
     }
 
     // MARK: The picture

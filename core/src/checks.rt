@@ -59,6 +59,7 @@ pub fn run() -> Vec<&'static str> {
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(answers_are_clear(), "answers are clear");
     check(focus_mode_is_heard(), "focus mode is heard");
+    check(other_displays_are_only_looked_at(), "other displays are only looked at");
     check(dictation_is_heard(), "dictation is heard");
     check(dictation_knows_its_commands(), "dictation knows its commands");
     check(dictation_writes_what_is_text(), "dictation writes what is text");
@@ -1203,6 +1204,65 @@ fn a_dead_session_comes_back() -> bool {
     let gives_up = p.last("offline") && p.times("spawn") == 3;
     p.event("{\"type\":\"ask\",\"text\":\"again\"}");
     told && gives_up && p.times("spawn") == 4
+}
+
+// Other displays
+
+fn other_displays_are_only_looked_at() -> bool {
+    let two = format!("{},\"displays\":2,\"display\":1", NOTES);
+    let request = |p: &Play| match p.lines.last() {
+        Some(v) => json::write(v),
+        None => String::new(),
+    };
+    let look = |p: &mut Play, more: &str| p.call("look", &format!("{{\"screen\":{}}}", more));
+    let mut p = Play::new("what is on my other monitor", "");
+    p.screen(&two, NODES);
+    let told = request(&p).contains("There are 2 displays. The front window is on number 1 from the left");
+    look(&mut p, "2,\"x\":10,\"y\":20,\"w\":300,\"h\":200");
+    let c = p.newest("peek");
+    let asks = p.last("peek") && c.get("screen").uint() == Some(2) && c.get("part").list().len() == 4 && c.get("hide").list().len() > 5 && p.times("see") == 1;
+    let n = p.n();
+    p.event(&format!("{{\"type\":\"peeked\",\"n\":{},\"display\":2,\"windows\":[{{\"app\":\"Safari\",\"title\":\"Velofy\"}},{{\"app\":\"Music\",\"title\":\"\"}}]}}", n));
+    let (text, failed) = p.result();
+    let shown = !failed && text.contains("Display 2 of 2") && text.contains("Safari \"Velofy\"\nMusic\n") && text.contains("work on display 1") && request(&p).contains("image");
+    // The numbers still mean the controls of the front window.
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    p.here(NOTES, "");
+    let acts = p.newest("step").get("label").str() == "Click New Note" && p.newest("step").get("x").num() == Some(50.0);
+    // Behind a private app the other display can still be seen.
+    let mut r = Play::new("what is on my other monitor", "");
+    r.screen("\"app\":\"1Password\",\"bundle\":\"com.1password.1password\",\"displays\":2,\"display\":1", "[]");
+    look(&mut r, "2");
+    let behind = r.last("peek");
+    // Its own number is the usual look, and one that is not there is none.
+    let mut q = Play::new("look at it", "");
+    q.screen(&two, NODES);
+    look(&mut q, "1");
+    let same = q.last("see") && q.times("peek") == 0;
+    q.screen(&two, NODES);
+    look(&mut q, "3");
+    q.screen(&two, NODES);
+    let (none, wrong) = q.result();
+    // It was unplugged in the meantime.
+    look(&mut q, "2");
+    let n = q.n();
+    q.e.event(&format!("{{\"type\":\"peeked\",\"n\":{}}}", n), &[]);
+    q.drain();
+    let (gone, lost) = q.result();
+    // With one display nobody hears of others, and a stop counts here too.
+    let mut s = Play::new("look at it", "");
+    s.screen(NOTES, NODES);
+    let quiet = !request(&s).contains("displays");
+    look(&mut s, "2");
+    let only = s.last("see") && s.times("peek") == 0;
+    let mut t = Play::new("look at it", "");
+    t.screen(&two, NODES);
+    look(&mut t, "2");
+    let late = t.n();
+    t.event("{\"type\":\"stop\"}");
+    let lines = t.lines.len();
+    t.event(&format!("{{\"type\":\"peeked\",\"n\":{},\"display\":2}}", late));
+    told && asks && shown && acts && behind && same && wrong && none.contains("only 2 displays") && lost && gone.contains("could not be seen") && quiet && only && t.lines.len() == lines
 }
 
 // Dictation

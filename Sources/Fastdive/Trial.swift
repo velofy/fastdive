@@ -16,6 +16,8 @@ final class Trial: Session {
     var screen: [String: Any] = ["app": "Notes", "bundle": "com.apple.Notes", "window": "Notes", "w": 1000, "h": 800, "pw": 500, "nodes": [
         ["i": 1, "r": "AXButton", "n": "New Note", "x": 10, "y": 10, "w": 80, "h": 20], ["i": 2, "r": "AXButton", "n": "Place Order", "x": 10, "y": 50, "w": 80, "h": 20],
     ]]
+    /// What it finds on another display.
+    var other: [String: Any] = [:]
     /// The lines that went to Claude, and the steps that ran.
     private(set) var sent: [[String: Any]] = []
     private(set) var steps: [String] = []
