@@ -32,11 +32,11 @@ public enum Brain: String, CaseIterable, Sendable {
         switch self {
         case .code: "Your words and a picture of the screen go to Anthropic, through your own Claude account."
         case .codex: "New, and not tried much yet. Your words and a picture of the screen go to OpenAI, through your own ChatGPT account."
-        case .claude: "Your words and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
-        case .gemini: "New, and not tried much yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
-        case .openai: "New, and not tried much yet. Your words and a picture of the screen go to OpenAI, with your own key. You pay OpenAI for what you use."
+        case .claude: "Not tried with a real key yet. Your words and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
+        case .gemini: "Not tried with a real key yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
+        case .openai: "Not tried with a real key yet. Your words and a picture of the screen go to OpenAI, with your own key. You pay OpenAI for what you use."
         case .other: Elsewhere.goes
-        default: company.map { "New, and not tried much yet. Your words\(sees ? " and a picture of the screen" : "") go to \($0.name)\($0.onward), with your own key. You pay \($0.name) for what you use. \($0.goes)" } ?? ""
+        default: company.map { "New, and not tried with a real key yet. Your words\(sees ? " and a picture of the screen" : "") go to \($0.name)\($0.onward), with your own key. You pay \($0.name) for what you use. \($0.goes)" } ?? ""
         }
     }
 

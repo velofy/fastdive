@@ -218,7 +218,7 @@ Choose under **Thinks With** in the control panel, or say "Fastdive, think with 
 
 **On your Mac.** Fastdive finds Ollama and LM Studio when they run. Set the context length of Ollama to 32k or more in its settings, or it reads only a part of what Fastdive tells it. A model with "cloud" in its name runs at Ollama, not on your Mac.
 
-**How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. The same goes for a voice from ElevenLabs. The phrases that change a setting were tested as text, and not yet through a microphone. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
+**How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. The same goes for the voices of OpenAI, Google and ElevenLabs. The phrases that change a setting were tested as text, and not yet through a microphone. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
 
 ### Keys
 
