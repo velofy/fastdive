@@ -337,24 +337,24 @@ struct VoicePictures {
         Tongue.chosen = tongue
         // The female ones are pictures with a key, and with voices of the person's own.
         let speaks = Speaks.trial(key: side == .female, saved: tongue == .elevenlabs ? [("a", "Grandma"), ("b", "Robot")] : [])
-        try await Task.sleep(for: .milliseconds(20))
         speaks.take(side)
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             let name = "\(tongue)-\(side)-\(look == .aqua ? "light" : "dark").png"
             let pane = ScrollView { VStack(alignment: .leading, spacing: 20) { VoicePane(dive: dive, speaks: speaks) }.padding(24).frame(maxWidth: .infinity, alignment: .leading) }
-            try draw(pane.frame(width: 580, height: 660), look, folder.appending(path: "pane-" + name))
-            try draw(VoicesView(speaks: speaks), look, folder.appending(path: "popover-" + name))
+            try await draw(pane.frame(width: 580, height: 660), look, folder.appending(path: "pane-" + name))
+            try await draw(VoicesView(speaks: speaks), look, folder.appending(path: "popover-" + name))
         }
     }
 
-    private func draw(_ view: some View, _ look: NSAppearance.Name, _ file: URL) throws {
+    private func draw(_ view: some View, _ look: NSAppearance.Name, _ file: URL) async throws {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: look)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date() + 0.2)
+        try await Task.sleep(for: .milliseconds(200))
+        host.layoutSubtreeIfNeeded()
         let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: picture)
         try picture.representation(using: .png, properties: [:])!.write(to: file)
