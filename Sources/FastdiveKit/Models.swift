@@ -92,13 +92,13 @@ public extension Brain {
             return await Codex.offers(path)
         default: break
         }
-        // macOS may ask the person before it gives the key out.
-        let key = await Task.detached { Keychain.own.read(rawValue) }.value ?? ""
+        // macOS may ask the person before it gives a key out.
         // An address of the person's own tells in its own way, and may want no key.
         if self == .other {
-            guard let host = Elsewhere.host else { return [] }
-            return await Elsewhere.ask(host, key: key).models
+            guard let means = await Task.detached(operation: { Elsewhere.means() }).value, let host = Elsewhere.host else { return [] }
+            return await Elsewhere.ask(host, key: Elsewhere.key(in: means, for: host)).models
         }
+        let key = await Task.detached { Keychain.own.read(rawValue) }.value ?? ""
         guard let provider, !key.isEmpty, Self.isPlain(key) else { return [] }
         return known(await provider.offers(key: key))
     }

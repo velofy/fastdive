@@ -42,6 +42,24 @@ public enum Elsewhere {
     /// What a key belongs to.
     private static func origin(_ address: URL) -> String { "\(address.scheme ?? "")://\(address.host() ?? ""):\(address.port ?? 0)" }
 
+    /// The address and its key as one word, or nil without an address. The app holds on to a key for a
+    /// while, and this way it can't meet an address that came later.
+    static func means(in defaults: UserDefaults = .standard, keys: Keychain = .own) -> String? {
+        while let host = host(in: defaults) {
+            let key = keys.read(Brain.other.rawValue) ?? ""
+            // It can change while macOS asks the person about the key.
+            if host == self.host(in: defaults) { return "\(host.absoluteString) \(key)" }
+        }
+        return nil
+    }
+
+    /// The key in there, if it is for the address in use.
+    static func key(in means: String, for host: URL?) -> String {
+        let parts = means.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, let host, URL(string: parts[0]).map(origin) == origin(host) else { return "" }
+        return parts[1]
+    }
+
     // MARK: What the person writes
 
     /// Makes an address of what the person writes, or says what is wrong with it. It can be without

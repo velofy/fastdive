@@ -6,6 +6,8 @@ let secret = "test-key-1234567890"
 /// Answers in the form of each provider, as its documentation shows them.
 enum Side: String, CaseIterable, CustomStringConvertible {
     case claude, gemini, openai
+    /// The Chat Completions, as DeepSeek has them. What the other companies do is in `ChatTests`.
+    case chat
     var description: String { rawValue }
 
     @MainActor func provider(_ url: URL) -> Provider {
@@ -13,6 +15,7 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         case .claude: var p = Anthropic(); p.host = url; return p
         case .gemini: var p = Google(); p.host = url; return p
         case .openai: var p = OpenAI(); p.host = url; return p
+        case .chat: var c = Company.deepseek; c.host = url; return Chat(c, model: "deepseek-flash")
         }
     }
 
@@ -42,7 +45,16 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             #"{"type":"response.in_progress","response":{"id":"resp_1","object":"response","status":"in_progress","output":[]},"sequence_number":1}"#,
             #"{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_1","type":"reasoning","encrypted_content":"half","summary":[]},"sequence_number":2}"#,
             #"{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_1","type":"reasoning","encrypted_content":"EqQB+/==","summary":[]},"sequence_number":3}"#))]
+        case .chat: [.send(sse(
+            piece(#"{"role":"assistant","content":""}"#),
+            piece(#"{"content":null,"reasoning_content":"EqQB"}"#),
+            piece(#"{"content":null,"reasoning_content":"+/=="}"#)))]
         }
+    }
+
+    /// One piece of a chat completion.
+    func piece(_ delta: String, _ why: String? = nil) -> String {
+        #"{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":\#(delta),"logprobs":null,"finish_reason":\#(why.map { "\"\($0)\"" } ?? "null")}]}"#
     }
 
     func text(_ text: String, at i: Int) -> [Mock.Step] {
@@ -58,6 +70,7 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             #"{"index":\#(i),"delta":{"text":\#(halves[0]),"type":"text"},"event_type":"step.delta"}"#,
             #"{"index":\#(i),"delta":{"text":\#(halves[1]),"type":"text"},"event_type":"step.delta"}"#,
             #"{"index":\#(i),"event_type":"step.stop"}"#))]
+        case .chat: return [.send(sse(piece(#"{"content":\#(halves[0])}"#), piece(#"{"content":\#(halves[1])}"#)))]
         case .openai:
             let whole = String(decoding: JSON.text(text).data, as: UTF8.self)
             return [.send(sse(
@@ -76,6 +89,7 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         switch self {
         case .claude: [.send(sse(#"{"type":"content_block_start","index":\#(i),"content_block":{"type":"tool_use","id":"toolu_\#(i)","name":"\#(name)","input":{}}}"#))]
         case .gemini: [.send(sse(#"{"index":\#(i),"step":{"id":"toolu_\#(i)","signature":"c2ln","type":"function_call","name":"\#(name)","arguments":{}},"event_type":"step.start"}"#))]
+        case .chat: [.send(sse(piece(#"{"tool_calls":[{"index":\#(i),"id":"toolu_\#(i)","type":"function","function":{"name":"\#(name)","arguments":""}}]}"#)))]
         case .openai: [.send(sse(#"{"type":"response.output_item.added","output_index":\#(i),"item":{"id":"fc_\#(i)","type":"function_call","status":"in_progress","arguments":"","call_id":"toolu_\#(i)","name":"\#(name)"},"sequence_number":10}"#))]
         }
     }
@@ -87,6 +101,7 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             return switch self {
             case .claude: .send(sse(#"{"type":"content_block_delta","index":\#(i),"delta":{"type":"input_json_delta","partial_json":\#(piece)}}"#))
             case .gemini: .send(sse(#"{"index":\#(i),"delta":{"arguments":\#(piece),"type":"arguments_delta"},"event_type":"step.delta"}"#))
+            case .chat: .send(sse(self.piece(#"{"tool_calls":[{"index":\#(i),"function":{"arguments":\#(piece)}}]}"#)))
             case .openai: .send(sse(#"{"type":"response.function_call_arguments.delta","item_id":"fc_\#(i)","output_index":\#(i),"delta":\#(piece),"obfuscation":"q","sequence_number":11}"#))
             }
         }
@@ -97,6 +112,8 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         return switch self {
         case .claude: [.send(sse(#"{"type":"content_block_stop","index":\#(i)}"#))]
         case .gemini: [.send(sse(#"{"index":\#(i),"event_type":"step.stop"}"#))]
+        // Nothing tells the end of a call.
+        case .chat: []
         case .openai: [.send(sse(
             #"{"type":"response.function_call_arguments.done","item_id":"fc_\#(i)","output_index":\#(i),"arguments":\#(whole),"sequence_number":12}"#,
             #"{"type":"response.output_item.done","output_index":\#(i),"item":{"id":"fc_\#(i)","type":"function_call","status":"completed","arguments":\#(whole),"call_id":"toolu_\#(i)","name":"\#(name)"},"sequence_number":13}"#))]
@@ -110,6 +127,8 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         case .claude: .send(sse(#"{"type":"message_delta","delta":{"stop_reason":"\#(why)","stop_sequence":null},"usage":{"output_tokens":15}}"#, #"{"type":"message_stop"}"#))
         case .gemini: .send(sse(
             #"{"interaction":{"id":"","status":"requires_action","usage":{"total_input_tokens":11},"object":"interaction"},"event_type":"interaction.completed"}"#) + "event: done\r\ndata: [DONE]\r\n\r\n")
+        case .chat: .send(sse(piece(#"{"content":""}"#, why == "tool_use" ? "tool_calls" : why),
+                              #"{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":5}}"#) + "data: [DONE]\r\n\r\n")
         case .openai: .send(sse(#"{"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","error":null,"incomplete_details":null,"output":[],"usage":{"input_tokens":11,"output_tokens":5}},"sequence_number":14}"#))
         }
     }
@@ -120,6 +139,7 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         case .claude: .send(sse(#"{"type":"error","error":{"type":"\#(code)","message":"secret detail"}}"#))
         case .gemini: .send(sse(#"{"event_type":"error","error":{"code":"\#(code)","message":"secret detail"}}"#))
         case .openai: .send(sse(#"{"type":"error","code":"\#(code)","message":"secret detail","param":null,"sequence_number":15}"#))
+        case .chat: .send(sse(#"{"error":{"message":"secret detail","type":"\#(code)","param":null,"code":"\#(code)"}}"#))
         }
     }
 
@@ -129,6 +149,14 @@ enum Side: String, CaseIterable, CustomStringConvertible {
 
     /// The conversation of a request, without the marks for the cache.
     func said(_ request: Mock.Request) -> [String] {
+        if self == .chat {
+            // An answer is one message. The others have its thinking, its words and its calls one by one.
+            return request.body["messages"].items.dropFirst().flatMap { m -> [JSON] in
+                guard m["role"].string == "assistant" else { return [m] }
+                let words = ["reasoning_content", "content"].filter { !m[$0].string.isEmpty }.map { JSON.object([(key: $0, value: m[$0])]) }
+                return words + m["tool_calls"].items
+            }.map { String(decoding: $0.data, as: UTF8.self) }
+        }
         let all = self == .claude ? request.body["messages"].items.flatMap { m in m["content"].items.map { (m["role"].string, $0) } } : request.body["input"].items.map { ("", $0) }
         return all.map { role, block in
             role + String(decoding: block.data, as: UTF8.self).replacingOccurrences(of: #","cache_control":{"type":"ephemeral"}"#, with: "")
@@ -139,9 +167,9 @@ enum Side: String, CaseIterable, CustomStringConvertible {
     /// The mark for the cache of OpenAI.
     static let mark = #","prompt_cache_breakpoint":{"mode":"explicit"}"#
 
-    /// How a request writes a part of a call's arguments. OpenAI has them as a string.
+    /// How a request writes a part of a call's arguments. OpenAI and those like it have them as a string.
     func written(_ input: String) -> String {
-        self == .openai ? String(String(decoding: JSON.text(input).data, as: UTF8.self).dropFirst().dropLast()) : input
+        self == .openai || self == .chat ? String(String(decoding: JSON.text(input).data, as: UTF8.self).dropFirst().dropLast()) : input
     }
 }
 
@@ -161,9 +189,11 @@ final class Play {
     var why: String?
     private var words = [String]()
 
-    init(_ side: Side, _ mock: Mock) {
+    convenience init(_ side: Side, _ mock: Mock) { self.init(side.provider(mock.url)) }
+
+    init(_ provider: Provider) {
         var refuse = {}
-        session = DirectSession(side.provider(mock.url), key: secret) { refuse() }
+        session = DirectSession(provider, key: secret) { refuse() }
         refuse = { [unowned self] in refused += 1 }
         engine.onLine = { [unowned self] in
             down.append(JSON($0)!)
