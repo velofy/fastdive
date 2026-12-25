@@ -145,7 +145,7 @@ final class Phone: Caller {
         jobs = []
         turn?.cancel()
         waited = 0
-        if dive.caller != nil { dive.stop() }
+        if mine { dive.stop() }
         call?.close()
         calls.stop()
         awake.map(ProcessInfo.processInfo.endActivity)
@@ -217,7 +217,7 @@ final class Phone: Caller {
     func put(_ questions: [Dive.Question], before: String = "") async -> Chert.Trouble? {
         let new = questions.map { letters.add($0) }
         questions.forEach { dive.hold($0, for: min(60, letters.time)) }
-        let own = dive.caller != nil
+        let own = mine
         trouble = nil
         let failed = await post(([before] + new.map { $0.text(own: own) }).filter { !$0.isEmpty }.joined(separator: "\n\n"))
         letters.went(new, failed == nil)
@@ -226,6 +226,9 @@ final class Phone: Caller {
     }
 
     // MARK: Requests
+
+    /// It works for the person on the line, and not for a part of the app.
+    private var mine: Bool { dive.caller === self || dive.caller is Listener }
 
     /// What somebody wants, by text or in a call.
     func ask(_ text: String, at: Date = Date(), call: Listener?) {
@@ -253,9 +256,9 @@ final class Phone: Caller {
         case .none: break
         }
         // Another wish instead of an answer.
-        if let question = dive.question, !question.outside, dive.caller != nil || letters.has(question) {
+        if let question = dive.question, !question.outside, mine || letters.has(question) {
             letters.answered(question, false)
-            if dive.reply(false, to: question, from: caller), dive.caller != nil { watch() }
+            if dive.reply(false, to: question, from: caller), mine { watch() }
         } else if stop, dive.caller == nil {
             return caller.ends("Nothing is running.")
         }
@@ -272,7 +275,7 @@ final class Phone: Caller {
         if letter.question.outside {
             let who = letter.question.who
             say("Okay, \(yes ? "yes" : "no").\(who.isEmpty ? "" : " I told \(who).")")
-        } else if dive.caller != nil {
+        } else if mine {
             watch()
         }
         if let listener, !letter.question.outside || told?.ticket == letter.question.ticket { speak("Got it.", listener) }
@@ -402,7 +405,7 @@ final class Phone: Caller {
             try? await Task.sleep(for: .seconds(12))
             if !Task.isCancelled, dive.caller === self, dive.question == nil { send("On it.") }
             try? await Task.sleep(for: .seconds(600))
-            if !Task.isCancelled, dive.caller != nil { dive.stop() }
+            if !Task.isCancelled, mine { dive.stop() }
         }
     }
 

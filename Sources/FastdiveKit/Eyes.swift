@@ -370,9 +370,37 @@ public final class Eyes: @unchecked Sendable {
     /// for as long as no app starts or ends.
     private func shareable() async -> SCShareableContent? {
         if let (known, at) = lock.withLock({ content }), Date().timeIntervalSince(at) < 60 { return known }
-        guard let new = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return nil }
+        guard let new = await Self.content() else { return nil }
         lock.withLock { content = (new, Date()) }
         return new
+    }
+
+    /// macOS sometimes never answers. Then there is no picture this time, and the list has to do.
+    private static func content() async -> SCShareableContent? {
+        await withCheckedContinuation { then in
+            let once = Once(then)
+            Task.detached { once.end(try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)) }
+            Task.detached {
+                try? await Task.sleep(for: .seconds(2))
+                once.end(nil)
+            }
+        }
+    }
+
+    /// Takes the first answer, and no other.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var then: CheckedContinuation<SCShareableContent?, Never>?
+
+        init(_ then: CheckedContinuation<SCShareableContent?, Never>) { self.then = then }
+
+        func end(_ content: SCShareableContent?) {
+            let then = lock.withLock {
+                defer { self.then = nil }
+                return self.then
+            }
+            then?.resume(returning: content)
+        }
     }
 
     /// Call when an app starts or ends, or a display changes.

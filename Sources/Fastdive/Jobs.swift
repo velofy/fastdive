@@ -86,7 +86,7 @@ final class Jobs: Feature {
         all.append(job)
         next()
         var text = job.state == .waiting ? "“\(name)” waits, because \(Self.most) jobs run at once. It starts by itself." : "“\(name)” has started."
-        text += dive.caller == nil ? " Fastdive tells them when it is done, so say in a few words that it goes on in the background."
+        text += !dive.remote ? " Fastdive tells them when it is done, so say in a few words that it goes on in the background."
             : " They are not at the Mac and get no message when it is done, so tell them to ask you about it later."
         if !UserDefaults.standard.bool(forKey: "jobsTold") {
             UserDefaults.standard.set(true, forKey: "jobsTold")

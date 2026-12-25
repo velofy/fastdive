@@ -83,7 +83,8 @@ final class Away: Feature {
         rung.formIntersection(tickets)
         texts.removeAll { now.timeIntervalSince($0) > 60 * minute }
         calls.removeAll { now.timeIntervalSince($0) > 60 * minute }
-        for question in open {
+        // The practice of the tour is for somebody who looks at the screen.
+        for question in open where question.who != Script.practice {
             let began = since[question.ticket] ?? now
             since[question.ticket] = began
             guard after > 0, phone.state == .on, !(sleeps && isNight) else { continue }
@@ -91,10 +92,10 @@ final class Away: Feature {
                 call(about: letter)
             } else if !texted.contains(question.ticket), texts.count < Self.most.texts {
                 // What it asks for a request by text goes out by itself. Its own steps need a screen that is open.
-                if !question.outside, dive.caller != nil || phone.locked() { continue }
+                if !question.outside, dive.remote || phone.locked() { continue }
                 let wait = Double(after) * minute, waited = now.timeIntervalSince(began)
                 // Who has asked for something by text is not here.
-                let alone = phone.locked() || dive.caller != nil ? .infinity : min(idle(), now.timeIntervalSince(spoke))
+                let alone = phone.locked() || dive.remote ? .infinity : min(idle(), now.timeIntervalSince(spoke))
                 // Nobody has seen it, so it must not end before the text is out.
                 if alone >= waited { dive.hold(question, for: wait - waited + minute / 6) }
                 if min(alone, waited) >= wait { text(question) }

@@ -167,6 +167,12 @@ public enum Talk {
         return text.withUTF8 { Tour(rawValue: fd_tour($0.baseAddress, $0.count)) ?? .other }
     }
 
+    /// Whether the words put off what is about to start by itself.
+    public static func isLater(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_later($0.baseAddress, $0.count) }
+    }
+
     /// Whether the person wants Fastdive to be quiet.
     public static func isHush(_ text: String) -> Bool {
         var text = text

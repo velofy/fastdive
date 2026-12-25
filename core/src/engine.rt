@@ -121,6 +121,8 @@ pub struct Engine {
     /// Requests that were stopped, whose endings are still to come.
     owed: u32,
     asked: String,
+    /// The day and the time on the clock when it was asked.
+    now: String,
     /// The request waits for a session or a screen.
     waiting: bool,
     /// The request is only a guess: the person has paused, and may go on. Claude thinks about
@@ -187,6 +189,7 @@ impl Engine {
             active: false,
             owed: 0,
             asked: String::new(),
+            now: String::new(),
             waiting: false,
             held: false,
             kept: Vec::new(),
@@ -249,6 +252,9 @@ impl Engine {
             None => return,
         };
         let current = v.get("n").uint() == Some(self.serial);
+        if !v.get("now").is_null() {
+            self.now = String::from(v.get("now").str());
+        }
         match v.get("type").str() {
             "start" => self.spawn(),
             "closed" => self.closed(v.get("why").str()),
@@ -611,6 +617,9 @@ impl Engine {
         }
         if let Some(s) = self.screen.as_ref().filter(|s| s.displays > 1) {
             words.push_str(&format!("(There are {} displays. The front window is on number {} from the left, and that is where you work. look shows another one with screen.)\n", s.displays, s.display));
+        }
+        if !self.now.is_empty() {
+            words.push_str(&format!("It is {}.\n", self.now));
         }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
         // A guess may still be thrown away, and then the next request has to tell it again.

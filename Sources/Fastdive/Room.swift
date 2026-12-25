@@ -1,11 +1,40 @@
+import AppKit
 import AudioToolbox
 import CoreAudio
-import Foundation
+import IOKit.pwr_mgt
 
 /// Whether other voices than the person's may be in the room: a call, or a film on the speakers.
 enum Room {
     static var isShared: Bool {
-        isInCall || (speakersAreOpen && others.contains { get($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 })
+        isInCall || (speakersAreOpen && isPlaying)
+    }
+
+    /// Another app plays something.
+    private static var isPlaying: Bool { others.contains { get($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 } }
+
+    /// The person seems to show something to others: an app fills a screen and keeps it awake, and
+    /// nothing plays, or it would be a film.
+    @MainActor static var isPresenting: Bool {
+        guard keepsAwake, !isPlaying else { return false }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { window in
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds),
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t, NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { return false }
+            // Beside the camera a full screen starts a little lower.
+            return NSScreen.screens.contains { screen in
+                let full = Stage.flip(screen.frame)
+                return frame.width >= full.width && frame.maxY >= full.maxY && frame.minY <= full.minY + screen.safeAreaInsets.top + 2
+            }
+        }
+    }
+
+    /// Another app keeps the screen from going dark.
+    private static var keepsAwake: Bool {
+        var all: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess, let all = all?.takeRetainedValue() as? [Int: [[String: Any]]] else { return false }
+        return all.contains { pid, held in
+            pid != Int(getpid()) && held.contains { [kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep].contains($0[kIOPMAssertionTypeKey] as? String ?? "") }
+        }
     }
 
     /// Another app listens to the microphone, so other people may hear what is said here.
