@@ -204,6 +204,7 @@ struct KeyField: View {
                 Spacer(minLength: 0)
                 if let brain, let page = brain.page {
                     Link("Get a Key", destination: page)
+                        .controlSize(.small)
                         .reach([.space, .return]) { _ in openURL(page) }
                         .font(.system(size: 12, design: .rounded))
                         .accessibilityLabel("Get a key from \(brain.name)")
@@ -211,6 +212,7 @@ struct KeyField: View {
             }
             if let went = setup.went { Button("Think with \(went.name)") { setup.think(with: went) }.buttonStyle(MainButton()) }
         }
+        .buttonStyle(PanelButtons())
         .onAppear { typing = true }
         .onChange(of: setup.problem ?? setup.news) { if let word = setup.problem ?? setup.news { AccessibilityNotification.Announcement(word).post() } }
     }
@@ -261,6 +263,7 @@ struct AddressForm: View {
                             }
                             .labelsHidden()
                             .fixedSize()
+                            .tint(nil)
                             .reach([.upArrow, .downArrow]) { key in
                                 let to = (models.firstIndex { $0.id == setup.address.model } ?? 0) + (key == .upArrow ? -1 : 1)
                                 if models.indices.contains(to) { setup.choose(models[to]) }

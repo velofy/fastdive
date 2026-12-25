@@ -435,6 +435,39 @@ final class ThinksWithTests {
         #expect(setup.knowsAddress)
     }
 
+    /// It takes keys like the window that somebody works in.
+    private final class Front: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+    }
+
+    /// Tab gets to a company, and Space opens it. The field for its key has the keys then.
+    @Test func theKeysOpenACompanyAndPasteAKey() async throws {
+        let window = Front(contentRect: NSRect(x: 0, y: 0, width: 560, height: 1100), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: BrainPane(dive: dive, setup: setup))
+        #expect(await soon { setup.state(of: .codex) == .missing })
+        func press(_ code: UInt16, _ letters: String) async throws {
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code))
+            window.sendEvent(key)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        // The model, Codex, the Claude API and OpenAI. The one in use is no button.
+        window.makeFirstResponder(window.contentView)
+        // What Tab does: the model, Codex, the Claude API, OpenAI. The one in use is no button.
+        for _ in 0..<4 {
+            window.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        try await press(49, " ")
+        #expect(setup.looking == .openai && dive.brain == .code)
+        for letter in "sk-proj-1" { try await press(0, String(letter)) }
+        #expect(setup.key == "sk-proj-1")
+        try await press(36, "\r")
+        #expect(await soon { world.keys == [.openai: "sk-proj-1"] })
+        #expect(dive.brain == .code && setup.state(of: .openai) == .ready)
+    }
+
     /// A Mac with 13 inches has 900 points from top to bottom, less the menu bar and the Dock.
     @Test(arguments: Brain.allCases) func theSetupWindowFitsOnASmallScreen(_ brain: Brain) {
         if brain.isProgram { setup.think(with: brain) } else { setup.look(at: brain) }

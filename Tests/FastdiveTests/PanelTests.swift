@@ -201,7 +201,7 @@ final class PanelTests {
         let store = UserDefaults.standard
         (dive.always, dive.formal, dive.aloud, dive.careful, dive.show, dive.hearsYes, dive.narrow) = (false, true, false, true, true, false, true)
         Microphone.chosen = "gone"
-        for (key, value) in ["model.claude": "a", "voice.pace": "b", "voice.natural.off": "c", "other.host": "https://models.example"] { store.set(value, forKey: key) }
+        for (key, value) in ["model.claude": "a", "voice.pace": "b", "voice.natural.off": "c", "other.host": "https://models.example", "model.other": "d"] { store.set(value, forKey: key) }
         dive.brain = .codex
         login.on = true
         var voices = 0
@@ -211,7 +211,7 @@ final class PanelTests {
         #expect(store.string(forKey: "model.claude") == nil && store.string(forKey: "voice.pace") == nil)
         #expect(self.store.stringArray(forKey: "askApps") ?? [] == [] && self.store.stringArray(forKey: "askSites") ?? [] == [])
         // A key belongs to its address, and both stay.
-        #expect(store.string(forKey: "other.host") == "https://models.example" && store.string(forKey: "voice.natural.off") == "c")
+        #expect(store.string(forKey: "other.host") == "https://models.example" && store.string(forKey: "model.other") == "d" && store.string(forKey: "voice.natural.off") == "c")
         let routines = try #require(features.compactMap { $0 as? Routines }.first)
         #expect(routines.list.count == 2)
     }

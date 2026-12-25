@@ -57,7 +57,7 @@ struct BrainPictures {
         // The first one stays until the second one is drawn. What goes away closes what was open.
         var windows: [NSWindow] = []
         for dark in [false, true] {
-            let host = NSHostingView(rootView: view.frame(width: width).background(.background).tint(.fastdive).environment(\.controlActiveState, .key))
+            let host = NSHostingView(rootView: view.frame(width: width).background(.background).tint(name.hasPrefix("setup") ? nil : .fastdive).environment(\.controlActiveState, .key))
             let window = Front(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
