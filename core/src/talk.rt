@@ -168,6 +168,14 @@ pub fn answer(text: &str, grave: bool) -> Answer {
     }
 }
 
+/// Whether the words put off what is about to start by itself.
+pub fn is_later(text: &str) -> bool {
+    let words = name::words(text).join(" ");
+    let whole = matches!(words.as_str(), "later" | "maybe later" | "later please" | "do it later" | "in a minute" | "in a bit" | "hold on" | "hang on" | "one moment" | "skip" | "skip it" | "skip this" | "abhi nahi" | "abhi nahin"
+        | "abhi mat karo" | "baad mein" | "baad me" | "baad mein karo" | "baad me karo" | "thodi der baad" | "अभी नहीं" | "बाद में" | "बाद में करो" | "थोड़ी देर बाद");
+    whole || answer(text, false) == Answer::No
+}
+
 /// Whether the words switch focus mode on or off, where it does only what comes after its name.
 pub fn focus(text: &str) -> Option<bool> {
     let mut words = name::words(text);

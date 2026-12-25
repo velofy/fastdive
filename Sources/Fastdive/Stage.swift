@@ -57,7 +57,7 @@ final class Stage: NSObject {
     init(_ dive: Dive) {
         self.dive = dive
         super.init()
-        dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
+        dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting || !dive.words.isEmpty ? appear() : leave() }
         dive.onQuestion.append { [unowned self] in ask($0) }
         dive.ink.onChange = { [unowned self] in lay() }
         paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
@@ -74,12 +74,12 @@ final class Stage: NSObject {
     private func appear() {
         if dive.phase == .listening || link == nil { home = screen }
         // At rest it stays out of films and presentations.
-        companion.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, dive.resting ? .fullScreenNone : .fullScreenAuxiliary]
+        companion.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, dive.resting && dive.words.isEmpty ? .fullScreenNone : .fullScreenAuxiliary]
         link?.preferredFrameRateRange = Self.quick
         still = 0
         if link != nil { return }
         let screen = home
-        if !companion.isVisible || companion.alphaValue == 0 { place = dive.resting ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        if !companion.isVisible || companion.alphaValue == 0 { place = dive.phase == .idle ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
         speed = .zero
         side = .below
         let view = NSHostingView(rootView: content)

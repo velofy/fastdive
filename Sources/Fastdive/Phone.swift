@@ -114,7 +114,7 @@ final class Phone: Caller {
         jobs = []
         turn?.cancel()
         waited = 0
-        if dive.caller != nil { dive.stop() }
+        if mine { dive.stop() }
         call?.close()
         calls.stop()
         awake.map(ProcessInfo.processInfo.endActivity)
@@ -162,25 +162,28 @@ final class Phone: Caller {
             guard let trouble = await chert.send(text, to: phone, on: line, id: id) else { return }
             NSLog("Fastdive could not text: %@", trouble.words)
             // Nobody can answer a question that did not arrive.
-            if dive.caller != nil, dive.question != nil { dive.reply(false) }
+            if mine, dive.question != nil { dive.reply(false) }
         }
     }
 
     // MARK: Requests
+
+    /// It works for the person on the line, and not for a part of the app.
+    private var mine: Bool { dive.caller === self || dive.caller is Call }
 
     /// What somebody wants, by text or in a call.
     private func ask(_ text: String, call: Call?) {
         let caller: Caller = call ?? self
         if dive.caller != nil {
             if Name.objection(in: text) == .stop { return dive.stop() }
-            if let question = dive.question, let yes = Talk.answer(in: text) {
+            if mine, let question = dive.question, let yes = Talk.answer(in: text) {
                 // A voice can be copied, and others may call this line too. What is hard to undo
                 // takes a text from the person's own number.
                 if yes, question.grave, let call { return call.says("Reply yes to the text that I sent you.") }
                 return dive.reply(yes)
             }
             // Another wish instead of an answer.
-            if dive.question != nil { dive.reply(false) }
+            if mine, dive.question != nil { dive.reply(false) }
         } else if Name.objection(in: text) == .stop {
             return caller.ends("Nothing is running.")
         }

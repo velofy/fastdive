@@ -51,7 +51,7 @@ const VERBS: &[&str] = &[
 const PAIRS: &[(&str, &str)] = &[
     ("go", "to"), ("go", "back"), ("turn", "on"), ("turn", "off"), ("turn", "up"), ("turn", "down"), ("make", "a"), ("make", "an"), ("make", "the"), ("make", "this"),
     ("make", "it"), ("new", "tab"), ("new", "note"), ("new", "folder"), ("new", "window"), ("start", "a"), ("start", "the"), ("put", "this"), ("put", "the"),
-    ("put", "it"), ("how", "do"), ("how", "can"), ("how", "to"), ("where", "is"), ("where", "do"), ("where", "can"), ("explain", "this"),
+    ("put", "it"), ("remind", "me"), ("how", "do"), ("how", "can"), ("how", "to"), ("where", "is"), ("where", "do"), ("where", "can"), ("explain", "this"),
 ];
 /// Verbs that close a request in Hindi.
 const LAST: &[&str] = &[

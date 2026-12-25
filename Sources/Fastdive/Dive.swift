@@ -12,6 +12,12 @@ protocol Caller: AnyObject {
     func asks(_ question: String, _ detail: String, grave: Bool)
     /// The request is over.
     func ends(_ text: String)
+    /// The person is at the Mac, so a question is read aloud and answered there.
+    var here: Bool { get }
+}
+
+extension Caller {
+    var here: Bool { false }
 }
 
 /// Joins the parts: the engine decides, and this carries out its commands on the Mac.
@@ -45,7 +51,12 @@ final class Dive {
     }
 
     private(set) var link = Link.checking
-    private(set) var phase = Phase.idle { didSet { if phase != oldValue { onPhase?(phase) } } }
+    private(set) var phase = Phase.idle {
+        didSet {
+            if phase != .idle { warned(nil) }
+            if phase != oldValue { onPhase?(phase) }
+        }
+    }
     private(set) var mood = Face.Mood.calm
     /// What the mascot says, or what it hears.
     private(set) var words = ""
@@ -155,9 +166,12 @@ final class Dive {
     /// Nobody is there: the screen is locked or asleep.
     @ObservationIgnored private var locked = false
     @ObservationIgnored private var asleep = false
-    private var away: Bool { locked || asleep }
+    var away: Bool { locked || asleep }
+    /// Something starts by itself in a moment, unless the person puts it off. See `warn`.
+    @ObservationIgnored private var warning: (id: Int, reply: (Bool?) -> Void)?
     /// Who asked for what it does now, if that was not somebody at the Mac.
     @ObservationIgnored private(set) var caller: Caller?
+    private var remote: Bool { caller.map { !$0.here } ?? false }
     /// It is free for a request from elsewhere.
     @ObservationIgnored var onFree: (() -> Void)?
     /// Parts of the app that take a request themselves, without Claude. The first one that does says so.
@@ -192,6 +206,7 @@ final class Dive {
         }
         watch.onEscape = { [unowned self] in
             if question?.outside == true { return answer(nil) }
+            if warning != nil { return warned(false) }
             if phase == .listening { return leave() }
             stop()
             wipe()
@@ -465,6 +480,8 @@ final class Dive {
     private func heard(_ all: String) {
         let text = theirs(all)
         if text.isEmpty || (phase != .listening && Talk.nod(text) == .hum) { return }
+        // `ended` weighs it, because "not" can go on in many ways.
+        if warning != nil, phase != .listening, Talk.isLater(text) { return }
         // An answer counts only as a whole, so `ended` weighs it.
         if question != nil, phase != .listening { return }
         // It works for somebody else, so what is said at the Mac is for it only with its name.
@@ -510,19 +527,27 @@ final class Dive {
 
     private func request(_ text: String) -> [String: Any] {
         // Who is elsewhere cannot see what it would show.
-        ["text": text, "show": show && caller == nil, "careful": careful, "cut": cut ?? ""]
+        ["text": text, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
     }
+
+    /// The time as Claude reads it.
+    private static let clock = {
+        let clock = DateFormatter()
+        (clock.locale, clock.dateFormat) = (Locale(identifier: "en_US_POSIX"), "EEEE, yyyy-MM-dd, HH:mm")
+        return clock
+    }()
 
     private func ended(_ all: String) {
         voice.pause = Voice.short
         if question != nil, phase != .listening { return weigh(all) }
+        if warning != nil, phase != .listening, !formal, !isShared, Talk.isLater(theirs(all)) { return warned(false) }
         if mouth.busy, !interrupted(by: all) { return }
         let text = theirs(all)
         // The last words can come only now, when the recognizer is told to finish.
         if !text.isEmpty { heard(all) }
         guard phase == .listening else {
             mouth.held = false
-            if busy, !formal, caller == nil || Name.request(in: text) != nil, Name.objection(in: text) == .stop { return stop() }
+            if busy, !formal, !remote || Name.request(in: text) != nil, Name.objection(in: text) == .stop { return stop() }
             if busy, !formal, let on = Talk.focus(text) { return focus(on) }
             return teach(text)
         }
@@ -655,7 +680,7 @@ final class Dive {
         eyes.wake(front)
         Task {
             if asleep { await Awake.wake() }
-            await eyes.prepare()
+            if trial == nil { await eyes.prepare() }
             guard self.caller === caller else { return }
             // Somebody at the Mac was quicker.
             guard !busy, phase == .idle else { return release("Somebody is talking to Fastdive at your Mac. Ask me again in a minute.") }
@@ -682,7 +707,7 @@ final class Dive {
         (busy, begun, acting) = (true, false, false)
         asked = (text, Date())
         prefix = ""
-        note(.asked(text, remote: caller != nil))
+        note(.asked(text, remote: remote))
         mood = .thinking
         phase = .working
         if NSApp?.isActive == true { front?.activate() }
@@ -745,11 +770,13 @@ final class Dive {
         let working = busy
         quieten()
         engine.event("stop")
+        // A caller's request may not have begun yet.
+        if !working { release("Stopped.") }
         if !working, phase == .working { leave() }
     }
 
     /// Whether to say things aloud. In a call others would hear it.
-    private var speaks: Bool { trial == nil && caller == nil && aloud && Room.isAudible && !Room.isInCall }
+    private var speaks: Bool { trial == nil && !remote && aloud && Room.isAudible && !Room.isInCall }
 
     /// Wipes the drawings. The engine tells Claude, who cannot see it.
     func wipe() {
@@ -782,11 +809,11 @@ final class Dive {
     /// Puts a question on the screen, reads it aloud, and opens the ear for the answer.
     private func put(_ q: Question, aloud: String) {
         var q = q
-        q.named = formal || isShared || caller != nil
+        q.named = formal || isShared || remote
         questioned = Date()
         question = q
         watch.mode = .escape
-        guard caller == nil else { return }
+        guard !remote else { return }
         if trial == nil, hearsYes, Voice.allowed, !voice.open, !away { voice.start(names: ["Fastdive"] + names) }
         if speaks { mouth.say(aloud) }
     }
@@ -797,7 +824,7 @@ final class Dive {
         guard let q = question else { return }
         let text = theirs(all)
         let request = Name.request(in: text)
-        if caller != nil, request == nil { return mouth.held = false }
+        if remote, request == nil { return mouth.held = false }
         let said = request ?? text
         let answer = Talk.answer(said, grave: q.grave)
         if request != nil || !(formal || isShared), answer != .other, voice.began > questioned {
@@ -870,7 +897,7 @@ final class Dive {
 
     /// Shows the next question of another part, or tells what is new.
     private func next() {
-        guard phase == .idle, !busy, question == nil else { return }
+        guard phase == .idle, !busy, question == nil, warning == nil else { return }
         if let (id, ask, _) = asks.first {
             fading?.cancel()
             words = ""
@@ -890,7 +917,7 @@ final class Dive {
 
     /// Tells the person something that they did not ask for, when nothing else is going on.
     func announce(_ text: String) {
-        guard phase == .idle, !busy, question == nil, !mouth.busy, !text.isEmpty else {
+        guard phase == .idle, !busy, question == nil, warning == nil, !mouth.busy, !text.isEmpty else {
             if !text.isEmpty { news.append(text) }
             return
         }
@@ -903,8 +930,45 @@ final class Dive {
             while !Task.isCancelled, mouth.busy { try? await Task.sleep(for: .milliseconds(200)) }
             guard !Task.isCancelled, phase == .idle else { return }
             (words, mood) = ("", question == nil ? .calm : mood)
+            onPhase?(phase)
             next()
         }
+    }
+
+    /// Tells the person what starts by itself in a moment. They can put it off with "not now" or
+    /// Escape, and then the answer is false. It is nil when something else came up.
+    func warn(_ text: String, for seconds: Double) async -> Bool? {
+        guard phase == .idle, !busy, question == nil, warning == nil, !mouth.busy else { return nil }
+        fading?.cancel()
+        let how = trial == nil && !voice.open ? "Press Escape to wait." : formal || isShared ? "Say “Fastdive, not now” to wait." : "Say “not now” to wait."
+        (words, hinting, mood) = ("\(text) \(how)", false, .asking)
+        watch.mode = .escape
+        onPhase?(phase)
+        if speaks { mouth.say(words) }
+        count += 1
+        let id = count
+        return await withCheckedContinuation { then in
+            warning = (id, { then.resume(returning: $0) })
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                while warning?.id == id, mouth.busy { try? await Task.sleep(for: .milliseconds(200)) }
+                if warning?.id == id { warned(true) }
+            }
+        }
+    }
+
+    private func warned(_ go: Bool?) {
+        guard let (_, reply) = warning else { return }
+        warning = nil
+        words = ""
+        if go != nil {
+            quieten()
+            mood = .calm
+            watch.mode = quiet
+            onPhase?(phase)
+        }
+        reply(go)
+        if go == false { next() }
     }
 
     // MARK: The engine
@@ -1044,7 +1108,7 @@ final class Dive {
             // Nobody at the Mac asked, so nobody there will answer.
             watch.mode = quiet
             talking = .distantPast
-            fade(after: 1.5)
+            if remote { fade(after: 1.5) } else { leave() }
             return release(text.isEmpty ? "Done." : text)
         }
         guard mouth.busy else { return settle(text) }
@@ -1082,6 +1146,7 @@ final class Dive {
             guard !Task.isCancelled else { return }
             if phase == .idle {
                 words = ""
+                onPhase?(phase)
                 next()
             } else {
                 leave()

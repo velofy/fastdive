@@ -58,6 +58,8 @@ pub fn run() -> Vec<&'static str> {
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(answers_are_clear(), "answers are clear");
     check(focus_mode_is_heard(), "focus mode is heard");
+    check(later_is_heard(), "later is heard");
+    check(claude_knows_the_time(), "Claude knows the time");
     check(a_question_says_what_it_costs(), "a question says what it costs");
     check(talk_does_not_end_the_work(), "talk does not end the work");
     check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
@@ -744,7 +746,7 @@ fn a_checkbox_sends_nothing() -> bool {
 fn requests_sound_like_requests() -> bool {
     let yes = ["Open Notes and write milk", "please close this tab", "Can you add Mira from Delhi", "turn off dark mode", "Show me how to change the plan",
         "how do I export this", "yaar ye wala form fill kar do", "notes kholo", "is mail ka reply likho", "mujhe dikhao plan kaise change karte hain, dikhao",
-        "What is this error?", "what’s on my screen", "why is this page so slow", "What does this mean?", "ye error kya hai", "iska matlab kya hai", "what time is it"];
+        "What is this error?", "what’s on my screen", "why is this page so slow", "What does this mean?", "ye error kya hai", "iska matlab kya hai", "what time is it", "remind me in twenty minutes to call Paul"];
     let no = ["I think we should have lunch at noon", "what do you want to do", "yes that is what I do", "so how was your day", "check it out", "he said open the door",
         "can you", "open", "kya kar raha hai tu", "we will see", "",
         "what does he want", "why did you close that window", "what do you think", "what is this", "kya hua", "tumne ye file kyu bheji", "who is that", "how was that made", "what is the plan"];
@@ -772,6 +774,20 @@ fn answers_are_clear() -> bool {
         && all(&["", "okay", "right", "hmm", "yes that was a good film", "yes, but make it two", "yes or no", "yes no", "I said yes to them yesterday", "it is good", "no, the small one", "what does it cost", "go",
             "the order", "send", "do", "I am", "for you", "that", "yesterday", "the house"], true, Answer::Other)
         && all(&["okay", "sure", "ok do it", "theek hai", "yes"], false, Answer::Yes) && all(&["okay then what", "right there"], false, Answer::Other)
+}
+
+fn later_is_heard() -> bool {
+    ["Not now.", "not right now", "later", "No, wait", "stop", "hold on", "abhi nahi", "baad mein", "अभी नहीं"].iter().all(|s| talk::is_later(s))
+        && !["", "now", "yes", "okay", "open the mail", "not now but at six open the mail", "I will do that later today", "see you later"].iter().any(|s| talk::is_later(s))
+}
+
+fn claude_knows_the_time() -> bool {
+    let mut p = Play::new("remind me at six", ",\"now\":\"Friday, 2026-12-25, 14:05\"");
+    p.screen(NOTES, NODES);
+    let first = sent(&p).contains("It is Friday, 2026-12-25, 14:05.\nMode: do.");
+    let mut q = Play::new("what is this", "");
+    q.screen(NOTES, NODES);
+    first && !sent(&q).contains("It is ")
 }
 
 fn focus_mode_is_heard() -> bool {

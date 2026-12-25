@@ -155,6 +155,12 @@ pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Whether the words put off what is about to start by itself.
+#[no_mangle]
+pub unsafe extern "C" fn fd_later(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(talk::is_later)
+}
+
 /// Whether the person wants it to be quiet.
 #[no_mangle]
 pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {
