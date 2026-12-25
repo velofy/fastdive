@@ -58,7 +58,7 @@ final class Probe {
         case "peek":
             let part = c.part.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
             Task {
-                let sight = await eyes.peek(at: c.screen ?? 0, hide: c.hide ?? [], part: part)
+                let sight = await eyes.peek(at: c.screen ?? 0, app: Eyes.front, hide: c.hide ?? [], part: part)
                 log("saw display \(c.screen ?? 0), \((sight.picture?.count ?? 0) / 1024) KB")
                 engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
             }

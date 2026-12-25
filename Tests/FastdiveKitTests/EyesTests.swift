@@ -44,7 +44,7 @@ import Testing
     @Test func aDisplayThatIsNotThereTellsNothing() async {
         let eyes = Eyes(), before = eyes.display
         for number in [-1, 0, 99] {
-            let sight = await eyes.peek(at: number, hide: [], part: nil)
+            let sight = await eyes.peek(at: number, app: Eyes.front, hide: [], part: nil)
             #expect(sight.fields.isEmpty && sight.picture == nil)
         }
         #expect(eyes.display == before)

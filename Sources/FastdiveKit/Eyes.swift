@@ -23,10 +23,14 @@ public final class Eyes: @unchecked Sendable {
     /// The controls of the last list. The engine names them by their place in it.
     private var nodes: [AXUIElement] = []
     /// The numbers that controls keep while they exist.
-    private var numbers: [Control: Int] = [:]
+    private var numbers: [Cover.Control: Int] = [:]
     private var frame = CGDisplayBounds(CGMainDisplayID())
     private var woken: Set<pid_t> = []
-    private var content: (SCShareableContent, Date)?
+    /// What can be photographed, and the apps that were known then.
+    private var content: (SCShareableContent, Date, Set<pid_t>)?
+    /// The password fields of the last picture.
+    private var secrets: Set<Cover.Control> = []
+    private var alone = false
     /// What a look found, and the display and the controls that the engine then means.
     private struct Look: @unchecked Sendable {
         var sight: Sight
@@ -54,6 +58,12 @@ public final class Eyes: @unchecked Sendable {
         NSWorkspace.shared.frontmostApplication
     }
 
+    /// A picture shows only the windows of the app in front, and all else is grey.
+    public var narrow: Bool {
+        get { lock.withLock { alone } }
+        set { lock.withLock { alone = newValue } }
+    }
+
     /// Browsers and Electron apps describe their pages only when someone asks them to.
     public func wake(_ app: NSRunningApplication?) {
         guard let app, lock.withLock({ woken.insert(app.processIdentifier).inserted }) else { return }
@@ -72,8 +82,14 @@ public final class Eyes: @unchecked Sendable {
     /// Until then it changes nothing: the engine may still work with the controls of the last list.
     public func glance(app: NSRunningApplication?, hide: [String]) {
         guard let app else { return }
+        let at = Date()
         lock.withLock {
-            early = (app.processIdentifier, hide, Date(), Task.detached(priority: .userInitiated) { [self] in await look(app, hide, nil) })
+            early = (app.processIdentifier, hide, at, Task.detached(priority: .userInitiated) { [self] in await look(app, hide, nil) })
+        }
+        // Nobody asked after all, so nobody keeps it.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            lock.withLock { if early?.at == at { early = nil } }
         }
     }
 
@@ -109,15 +125,16 @@ public final class Eyes: @unchecked Sendable {
         let screen = Self.screen(under: window.flatMap(AX.frame))
         let frame = CGDisplayBounds(screen)
 
-        async let picture = photograph(screen, hide: hide, part: part)
-        var (fields, found) = read(element, window, on: frame)
-        let shot = await picture
+        let list = Task.detached(priority: .userInitiated) { [self] in read(element, window, on: frame) }
+        let shot = await photograph(screen, of: app, beside: window, hide: hide, part: part) { await list.value.secrets }
+        var (fields, found, _) = await list.value
         fields["app"] = app.localizedName ?? ""
         fields["bundle"] = id
         fields["pw"] = shot?.width ?? 0
         fields["locked"] = IsSecureEventInputEnabled()
         fields.merge(Self.place(of: screen)) { $1 }
         fields["tail"] = Self.tail(of: element, id)
+        fields["narrow"] = narrow
         let anchors = found.map { Anchor(thing: Thing($0.element), role: $0.role, name: $0.name, frame: $0.frame) }
         let seen = Seen(look: 0, pid: app.processIdentifier, window: window.map(Thing.init), title: fields["window"] as? String ?? "", spots: anchors)
         return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: found.map(\.element), seen: seen)
@@ -131,13 +148,6 @@ public final class Eyes: @unchecked Sendable {
         "AXVisibleChildren", kAXChildrenAttribute, "AXLoaded",
     ] as CFArray
 
-    /// The same control is an equal reference each time that macOS gives it.
-    private struct Control: Hashable {
-        let element: AXUIElement
-        static func == (a: Control, b: Control) -> Bool { CFEqual(a.element, b.element) }
-        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(element)) }
-    }
-
     private struct Node {
         var element: AXUIElement
         var role: String
@@ -150,7 +160,7 @@ public final class Eyes: @unchecked Sendable {
         var gone = false
     }
 
-    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> ([String: Any], [Node]) {
+    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> (fields: [String: Any], nodes: [Node], secrets: Cover.Places) {
         var found: [Node] = []
         var visits = 0
         var busy = false
@@ -164,7 +174,7 @@ public final class Eyes: @unchecked Sendable {
             let v = AX.many(element, Self.wanted)
             guard v.count == 15 else { return }
             let role = v[0] as? String ?? ""
-            let sub = v[1] as? String ?? ""
+            var sub = v[1] as? String ?? ""
             var frame = CGRect.null
             if let p = AX.point(v[5]), let s = AX.size(v[6]) { frame = CGRect(origin: p, size: s) }
             let sized = !frame.isNull && frame.width > 0 && frame.height > 0
@@ -175,10 +185,11 @@ public final class Eyes: @unchecked Sendable {
             let text = { (i: Int) in (v[i] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
             var value = String(text(4).prefix(400))
             if role == kAXCheckBoxRole || role == kAXRadioButtonRole { value = (v[4] as? Int ?? 0) == 0 ? "off" : "on" }
-            if sub == "AXSecureTextField" { value = "" }
             var name = text(2).isEmpty ? text(3) : text(2)
             if role == kAXStaticTextRole || role == "AXHeading" { (name, value) = (name.isEmpty ? value : name, "") }
             if name.isEmpty { name = text(9).isEmpty ? text(10) : text(9) }
+            sub = Cover.sub(role, sub, name)
+            if sub == Cover.secret { value = "" }
 
             let place = found.count
             if sized {
@@ -221,11 +232,15 @@ public final class Eyes: @unchecked Sendable {
             walk(child, display, 0)
         }
 
+        var secrets = Cover.Places()
+        for node in found where node.sub == Cover.secret { secrets[Cover.Control(element: node.element)] = node.frame }
+        // The list ends early in a long window. Its passwords may come after that.
+        if let window, visits >= Self.mostNodes || Date() >= deadline { secrets.merge(Cover.secrets(in: window, clip: display, until: Date() + 0.08)) { $1 } }
         found.removeAll(where: \.gone)
         let ids = lock.withLock {
             if numbers.count > 3000 { numbers = [:] }
             return found.map { node in
-                let control = Control(element: node.element)
+                let control = Cover.Control(element: node.element)
                 if numbers[control] == nil { numbers[control] = numbers.count + 1 }
                 return numbers[control]!
             }
@@ -239,7 +254,7 @@ public final class Eyes: @unchecked Sendable {
             },
         ]
         if let box { fields["box"] = [box.minX - display.minX, box.minY - display.minY, box.width, box.height] }
-        return (fields, found)
+        return (fields, found, secrets)
     }
 
     // MARK: Right now
@@ -309,7 +324,8 @@ public final class Eyes: @unchecked Sendable {
     }
 
     private static func named(_ element: AXUIElement) -> [String: Any] {
-        ["r": AX.text(element, kAXRoleAttribute), "s": AX.text(element, kAXSubroleAttribute), "n": AX.name(element)]
+        let role = AX.text(element, kAXRoleAttribute), name = AX.name(element)
+        return ["r": role, "s": Cover.sub(role, AX.text(element, kAXSubroleAttribute), name), "n": name]
     }
 
     /// The button around a label or a picture.
@@ -329,12 +345,14 @@ public final class Eyes: @unchecked Sendable {
 
     /// Takes a picture of the display with this number, counted from the left, and lists its windows.
     /// The list of controls stays the one of the front window. No fields mean that it is not there.
-    public func peek(at number: Int, hide: [String], part: CGRect?) async -> Sight {
+    public func peek(at number: Int, app: NSRunningApplication?, hide: [String], part: CGRect?) async -> Sight {
         let all = Self.displays()
         guard all.indices.contains(number - 1) else { return Sight(fields: [:]) }
         let screen = all[number - 1], frame = CGDisplayBounds(screen)
-        guard let shot = await photograph(screen, hide: hide, part: part.flatMap { Self.points($0, on: frame.size) }) else { return Sight(fields: [:]) }
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        // Password fields of all windows there are looked for, because none of them is in the list.
+        guard let app, let shot = await photograph(screen, of: app, beside: nil, hide: hide, part: part.flatMap { Self.points($0, on: frame.size) }, listed: { [:] }) else { return Sight(fields: [:]) }
+        var list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        if narrow { list.removeAll { $0[kCGWindowOwnerPID as String] as? pid_t != app.processIdentifier } }
         let windows = Self.windows(list, on: frame, hide: hide) { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
         return Sight(fields: ["display": number, "windows": windows], picture: shot.data)
     }
@@ -380,67 +398,99 @@ public final class Eyes: @unchecked Sendable {
 
     // MARK: The picture
 
-    private func photograph(_ screen: CGDirectDisplayID, hide: [String], part: CGRect?) async -> (data: Data, width: Int)? {
-        guard Rights.eyes, let content = await shareable(), let display = content.displays.first(where: { $0.displayID == screen }) else { return nil }
-        let own = ProcessInfo.processInfo.processIdentifier
-        let out = content.applications.filter { $0.processID == own || hide.contains($0.bundleIdentifier) }
-        let filter = SCContentFilter(display: display, excludingApplications: out, exceptingWindows: [])
-        let config = SCStreamConfiguration()
-        let size = part?.size ?? CGSize(width: display.width, height: display.height)
-        let room = Self.longest / max(size.width, size.height)
-        let scale = min(room, part == nil ? 1 : CGFloat(filter.pointPixelScale))
-        if let part { config.sourceRect = part }
-        config.width = Int(size.width * scale)
-        config.height = Int(size.height * scale)
-        config.showsCursor = false
-        config.colorSpaceName = CGColorSpace.sRGB
-        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else {
-            lock.withLock { self.content = nil }
-            return nil
+    /// The only way to a picture. Passwords are black in it. A field can move at any moment, so what
+    /// counts is where it was before the picture, in the list, and after it. `listed` are the password
+    /// fields that the list has found by the end, and `window` is the one that the list is about.
+    private func photograph(_ screen: CGDirectDisplayID, of app: NSRunningApplication, beside window: AXUIElement?, hide: [String], part: CGRect?,
+                            listed: () async -> Cover.Places) async -> (data: Data, width: Int)? {
+        let bounds = CGDisplayBounds(screen), narrow = narrow
+        async let beside = Cover.secrets(beside: window, of: app.processIdentifier, on: bounds, hide: hide, only: narrow)
+        var before = Cover.places(lock.withLock { secrets })
+        guard let first = await capture(screen, of: app, hide: hide, part: part, narrow: narrow) else { return nil }
+        // Most pictures have no password in them, so they need not wait for the list.
+        async let plain = Self.jpeg(first)
+        let found = await listed().merging(await beside) { $0.union($1) }
+        // Places in the list are always in pixels of the whole picture.
+        let width = part == nil ? first.width : Int(bounds.width * min(Self.longest / max(bounds.width, bounds.height), 1))
+        if found.isEmpty, before.isEmpty {
+            lock.withLock { secrets = [] }
+            return await plain.map { ($0, width) }
         }
+        var image = first
+        if !Set(found.keys).isSubset(of: before.keys) {
+            // Nobody knows where a new one was before this picture, so it takes another.
+            before.merge(Cover.places(found.keys)) { $0.union($1) }
+            guard let again = await capture(screen, of: app, hide: hide, part: part, narrow: narrow) else { return nil }
+            image = again
+        }
+        // One that is not in the list may have gone right after the picture, or be behind another app.
+        let gone = before.filter { found[$0.key] == nil && Cover.isOnTop($0.key, $0.value) }
+        let places = [found, before.filter { found[$0.key] != nil }, Cover.places(found.keys), gone].reduce(into: Cover.Places()) { $0.merge($1) { $0.union($1) } }
+        lock.withLock { secrets = Set(found.keys) }
+        let area = (part ?? CGRect(origin: .zero, size: bounds.size)).offsetBy(dx: bounds.minX, dy: bounds.minY)
+        return Cover.paint(image, of: area, over: Array(places.values)).flatMap(Self.jpeg).map { ($0, width) }
+    }
+
+    private func capture(_ screen: CGDirectDisplayID, of app: NSRunningApplication, hide: [String], part: CGRect?, narrow: Bool) async -> CGImage? {
+        let own = ProcessInfo.processInfo.processIdentifier, front = (pid: app.processIdentifier, name: app.localizedName ?? "")
+        for again in [true, false] {
+            guard Rights.eyes, let (content, known) = await shareable(), let display = content.displays.first(where: { $0.displayID == screen }) else { return nil }
+            let filter: SCContentFilter
+            if narrow {
+                let shown = content.applications.filter { Cover.belongs($0.bundleIdentifier, $0.applicationName, $0.processID, to: front) }
+                if shown.isEmpty {
+                    forget()
+                    continue
+                }
+                filter = SCContentFilter(display: display, including: shown, exceptingWindows: [])
+            } else {
+                let out = content.applications.filter { $0.processID == own || hide.contains($0.bundleIdentifier) || (Cover.popsUp($0.bundleIdentifier) && $0.processID != front.pid) }
+                filter = SCContentFilter(display: display, excludingApplications: out, exceptingWindows: [])
+            }
+            let config = SCStreamConfiguration()
+            // Always said, or a picture of one app alone starts at its window, and nothing is where the list says.
+            config.sourceRect = part ?? CGRect(x: 0, y: 0, width: display.width, height: display.height)
+            let size = config.sourceRect.size
+            let room = Self.longest / max(size.width, size.height)
+            let scale = min(room, part == nil ? 1 : CGFloat(filter.pointPixelScale))
+            config.width = Int(size.width * scale)
+            config.height = Int(size.height * scale)
+            config.showsCursor = false
+            config.colorSpaceName = CGColorSpace.sRGB
+            config.backgroundColor = Cover.grey
+            let image = await Self.within(3) { try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
+            // An app that has its first window since then may be one that no picture shows.
+            if image != nil, !again || Cover.Pane.apps.isSubset(of: known) { return image }
+            forget()
+        }
+        return nil
+    }
+
+    /// The part of macOS that takes pictures sometimes never answers, and a request must not wait for that.
+    static func within<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async -> T?) async -> T? {
+        let (answers, to) = AsyncStream.makeStream(of: T?.self)
+        let tasks = [Task { _ = to.yield(await work()) }, Task { try? await Task.sleep(for: .seconds(seconds)); to.yield(nil) }]
+        defer { tasks.forEach { $0.cancel() } }
+        for await answer in answers { return answer }
+        return nil
+    }
+
+    static func jpeg(_ image: CGImage) -> Data? {
         let data = NSMutableData()
         guard let to = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: Self.quality] as CFDictionary)
-        guard CGImageDestinationFinalize(to) else { return nil }
-        // Places in the list are always in pixels of the whole picture.
-        return (data as Data, part == nil ? image.width : Int(CGFloat(display.width) * min(Self.longest / CGFloat(max(display.width, display.height)), 1)))
+        return CGImageDestinationFinalize(to) ? data as Data : nil
     }
 
     /// The displays and apps that can be photographed. The list is slow to get, so it is kept
     /// for as long as no app starts or ends.
-    private func shareable() async -> SCShareableContent? {
-        if let (known, at) = lock.withLock({ content }), Date().timeIntervalSince(at) < 60 { return known }
-        guard let new = await Self.content() else { return nil }
-        lock.withLock { content = (new, Date()) }
-        return new
-    }
-
-    /// macOS sometimes never answers. Then there is no picture this time, and the list has to do.
-    private static func content() async -> SCShareableContent? {
-        await withCheckedContinuation { then in
-            let once = Once(then)
-            Task.detached { once.end(try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)) }
-            Task.detached {
-                try? await Task.sleep(for: .seconds(2))
-                once.end(nil)
-            }
-        }
-    }
-
-    /// Takes the first answer, and no other.
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock()
-        private var then: CheckedContinuation<SCShareableContent?, Never>?
-
-        init(_ then: CheckedContinuation<SCShareableContent?, Never>) { self.then = then }
-
-        func end(_ content: SCShareableContent?) {
-            let then = lock.withLock {
-                defer { self.then = nil }
-                return self.then
-            }
-            then?.resume(returning: content)
-        }
+    private func shareable() async -> (SCShareableContent, Set<pid_t>)? {
+        if let (known, at, apps) = lock.withLock({ content }), Date().timeIntervalSince(at) < 60 { return (known, apps) }
+        let apps = Cover.Pane.apps
+        guard let new = await Self.within(3, { try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) }) else { return nil }
+        let known = apps.union(new.applications.map(\.processID))
+        lock.withLock { content = (new, Date(), known) }
+        return (new, known)
     }
 
     /// Call when an app starts or ends, or a display changes.

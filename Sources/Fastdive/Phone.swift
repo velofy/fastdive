@@ -208,6 +208,9 @@ final class Phone: Caller {
         say(text)
     }
 
+    /// Something that the person asked for earlier has come, such as a reminder.
+    func bring(news text: String) { if state == .on { send(text) } }
+
     /// Words about a question that went out.
     private func say(_ text: String) { Task { await post(text) } }
 

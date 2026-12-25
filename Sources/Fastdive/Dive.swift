@@ -48,6 +48,9 @@ final class Dive {
         var named = false
         /// It comes from `ask`, and not from the engine.
         var outside = false
+        enum How: String, Codable { case click, voice, text }
+        /// Which way the answer came, once there is one.
+        var how: How?
     }
 
     /// A question of another part of the app, such as for a coding agent.
@@ -109,6 +112,13 @@ final class Dive {
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     /// Whether a spoken yes counts, and not only a click.
     var hearsYes = UserDefaults.standard.object(forKey: "hearsYes") as? Bool ?? true { didSet { UserDefaults.standard.set(hearsYes, forKey: "hearsYes") } }
+    /// Whether a picture shows only the app in front.
+    var narrow = UserDefaults.standard.bool(forKey: "narrow") {
+        didSet {
+            UserDefaults.standard.set(narrow, forKey: "narrow")
+            eyes.narrow = narrow
+        }
+    }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
@@ -135,6 +145,8 @@ final class Dive {
         case done(String, ok: Bool)
     }
     @ObservationIgnored var onNote: [(Note) -> Void] = []
+    /// The step that the last note tells of, with all that it types.
+    @ObservationIgnored private(set) var latest: Command?
     @ObservationIgnored var onSetup: (() -> Void)?
 
     let voice = Voice()
@@ -220,6 +232,7 @@ final class Dive {
     init(trial: Trial? = nil) {
         self.trial = trial
         mouth = Mouth(voice.echo)
+        eyes.narrow = narrow
         engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
         watch.onStop = { [unowned self] in
@@ -795,7 +808,7 @@ final class Dive {
         if phase == .listening { leave() }
         engine.event("start")
         session?.wake()
-        eyes.wake(front)
+        if trial == nil { eyes.wake(front) }
         Task {
             if asleep { await Awake.wake() }
             if trial == nil { await eyes.prepare() }
@@ -913,9 +926,11 @@ final class Dive {
         onSetup?()
     }
 
-    func reply(_ yes: Bool) {
-        guard let q = question else { return }
-        if q.outside { return answer(yes) }
+    /// Without a way, the answer comes from whoever asked for the work.
+    func reply(_ yes: Bool, by how: Question.How? = nil) {
+        guard var q = question else { return }
+        q.how = how ?? (caller == nil ? .click : .text)
+        if q.outside { return answer(yes, by: q.how) }
         question = nil
         note(.answered(q, yes))
         quieten()
@@ -949,7 +964,7 @@ final class Dive {
         if request != nil || !(formal || isShared), answer != .other, voice.began > questioned {
             if answer == .no || hearsYes {
                 quieten()
-                return reply(answer == .yes)
+                return reply(answer == .yes, by: .voice)
             }
         }
         mouth.held = false
@@ -1007,10 +1022,12 @@ final class Dive {
     func reply(_ yes: Bool, to q: Question, from caller: Caller) -> Bool {
         if q.outside {
             if question?.outside == true, question?.n == q.n {
-                answer(yes)
+                answer(yes, by: .text)
                 return true
             }
             guard let i = asks.firstIndex(where: { $0.id == q.n }) else { return false }
+            var q = q
+            q.how = .text
             note(.answered(q, yes))
             asks.remove(at: i).reply(yes)
             return true
@@ -1032,9 +1049,10 @@ final class Dive {
     }
 
     /// Answers the question of another part that is on the screen.
-    private func answer(_ yes: Bool?) {
-        guard let q = question, q.outside, let i = asks.firstIndex(where: { $0.id == q.n }) else { return }
+    private func answer(_ yes: Bool?, by how: Question.How? = nil) {
+        guard var q = question, q.outside, let i = asks.firstIndex(where: { $0.id == q.n }) else { return }
         question = nil
+        q.how = how
         note(.answered(q, yes))
         quieten()
         watch.mode = quiet
@@ -1220,8 +1238,9 @@ final class Dive {
             see(c)
         case "peek":
             if let trial { return engine.event("peeked", trial.other.merging(["n": c.n ?? 0]) { $1 }, picture: Data("other".utf8)) }
+            let app = front
             Task.detached(priority: .userInitiated) { [eyes, engine] in
-                let sight = await eyes.peek(at: c.screen ?? 0, hide: c.hide ?? [], part: Self.part(c))
+                let sight = await eyes.peek(at: c.screen ?? 0, app: app, hide: c.hide ?? [], part: Self.part(c))
                 await MainActor.run { engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
             }
         case "where":
@@ -1234,6 +1253,9 @@ final class Dive {
             }
         case "step":
             step(c)
+        case "refused":
+            latest = nil
+            note(.step(c.label ?? "", app: front?.localizedName ?? "", why: c.why ?? ""))
         case "ask":
             let (title, detail, about, grave) = (c.title ?? "", c.detail ?? "", c.about ?? "", c.grave ?? false)
             put(Question(n: c.n ?? 0, title: title, detail: detail, about: about, grave: grave), aloud: Self.spoken(title, about.isEmpty ? detail : about))
@@ -1293,6 +1315,7 @@ final class Dive {
             watch.moving = true
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
+            latest = c
             note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }

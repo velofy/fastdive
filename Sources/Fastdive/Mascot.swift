@@ -131,8 +131,8 @@ struct QuestionView: View {
             }
             .multilineTextAlignment(.center)
             HStack(spacing: 10) {
-                button("Don’t", filled: false) { dive.reply(false) }
-                button("Yes, go ahead", filled: true) { dive.reply(true) }
+                button("Don’t", filled: false) { dive.reply(false, by: .click) }
+                button("Yes, go ahead", filled: true) { dive.reply(true, by: .click) }
             }
             if dive.hearsYes, Voice.allowed {
                 Text(question.named ? "Or say “Fastdive, yes” or “Fastdive, no”" : "Or just say yes or no")

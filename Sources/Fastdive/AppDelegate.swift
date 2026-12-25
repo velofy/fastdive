@@ -13,9 +13,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
     /// They stand in the menu in this order.
-    private lazy var features: [Feature] = [
-        Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), Routines(dive), Jobs(dive), Helpers(dive), Away(dive, phone), History(dive),
-    ]
+    private lazy var features: [Feature] = {
+        let routines = Routines(dive), history = History(dive)
+        // What somebody asked for by text or in a call goes back to them, wherever they are by then.
+        routines.onNews = { [phone] text, remote in if remote { phone.bring(news: text) } }
+        phone.recent = { [unowned history] in history.recent(3) }
+        return [
+            Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, Jobs(dive), Helpers(dive), Away(dive, phone), history,
+        ]
+    }()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         stage = Stage(dive)
@@ -86,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             setupWindow = w
         }
         setup.open()
+        // The tour comes right after this, and should have its voice by then.
+        fetch()
         setupWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -117,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func phoneOn() { phone.wanted.toggle() }
 
     /// This app has no menu bar, but Command-V in a text field works only with such a menu.
-    private func editing() -> NSMenu {
+    func editing() -> NSMenu {
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -158,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
         add(menu, "Take a Spoken Yes", #selector(hearsYes), on: dive.hearsYes)
+        menu.addItem(MenuLine("Show It Only the App in Front", on: dive.narrow) { [dive] in dive.narrow.toggle() })
         menu.addItem(.separator())
         features.forEach { $0.add(to: menu) }
         menu.addItem(.separator())
