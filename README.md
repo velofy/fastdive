@@ -19,6 +19,7 @@
   <img alt="Runs on macOS 26 or later" src="https://img.shields.io/badge/macOS-26_or_later-18181A?logo=apple&logoColor=white">
   <img alt="Written in Swift" src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white">
   <a href="docs/HOW-IT-WORKS.md#the-proof"><img alt="Engine proved with Rattle" src="https://img.shields.io/badge/engine-proved_with_Rattle-18181A"></a>
+  <a href="#choose-what-it-thinks-with"><img alt="Thinks with your plan, your key or your own model" src="https://img.shields.io/badge/thinks_with-your_plan%2C_key_or_model-18181A"></a>
   <a href="#imessage-and-facetime-with-chert"><img alt="iMessage and FaceTime line with Chert" src="https://img.shields.io/badge/iMessage_%26_FaceTime-with_Chert-34C759?logo=imessage&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181A"></a>
 </p>
@@ -37,7 +38,7 @@
   <img alt="Fastdive fills in a form after one spoken sentence: it types a name and a city, picks a plan, ticks a box and saves" src="docs/images/run.webp" width="760">
 </p>
 
-Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code you already have.
+Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code or Codex you already have, with a key of your own, or with a model on your Mac.
 
 **Away from your Mac?** Host Fastdive on a line from [Chert](https://chert.dev/), then text it on iMessage or call it on FaceTime. [How that works](#imessage-and-facetime-with-chert)
 
@@ -61,7 +62,7 @@ brew install --cask velofy/tap/fastdive
 
 Then:
 
-1. **Connect it.** Fastdive finds your Claude Code by itself. If it isn't there, the setup window has a button that installs it and one to sign in.
+1. **Connect it.** Fastdive finds your Claude Code by itself. In the setup window you can also take Codex, paste a key or give an address. If a program isn't there yet, one button installs it and one signs you in.
 2. **Allow three things** in the setup window. After Screen Recording, reopen Fastdive.
 
 | Permission | What for |
@@ -110,6 +111,14 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Highlight the dates and number the steps" | marks the words themselves, with a highlighter, numbers, ticks, stars or brackets. Drawings stay on what they point at when you scroll or move the window. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
 
+**Change it by saying so**
+
+| Say | And it |
+| --- | --- |
+| "Use a female voice", "use a male voice", "another voice" | changes its voice, and answers with the new one. |
+| "Fastdive, think with Codex" | switches to that one, and says where your words go from now on. Names of companies work too. |
+| "Open the control panel" | shows everything there is to set. |
+
 **Approve without a click**
 
 | Say | And it |
@@ -123,7 +132,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 
 | Say | And it |
 | --- | --- |
-| "In the background, compare the three cheapest flights to Goa in March" | researches it, tells you when it's done and hands you a page with its sources. |
+| "In the background, compare the three cheapest flights to Goa in March" | researches it, tells you when it's done and hands you a page with its sources. Needs Claude Code or Codex on the Mac. |
 | "How is the research going?", "stop it", "read it to me" | tells you how far it is, ends it, or tells you what it found. |
 | "Fastdive, every weekday at nine, open my calendar and tell me what's first" | reads that back, and does it by itself after your yes. |
 | "Remind me in twenty minutes to call Paul" | tells you then. |
@@ -162,7 +171,7 @@ Chert is a separate paid service with a free 24-hour trial. To set it up:
 
 1. Get a shared line in the [Chert app](https://app.chert.dev) and verify your phone.
 2. Make a project key on its Developer page.
-3. In Fastdive's menu, choose **Set Up a Phone Line…** and paste the project ID, the key and your number. Now you can text it.
+3. In Fastdive's control panel, open **Phone Line**, click **Set Up…** and paste the project ID, the key and your number. Now you can text it.
 4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24. If it should also call you, make the key with facetime:write and facetime:read.
 
 - **Only your number can text it.** Everybody you verify on the line can call it, so verify only yourself.
@@ -181,7 +190,7 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
 | | Free | Pro, planned | Max, planned |
 | --- | --- | --- | --- |
 | **Price** | $0 | $20 a month, or $16 a month billed yearly | $100 a month, or $80 a month billed yearly |
-| **The AI** | Your Claude Code or your own key | Included, no key | Included, with five times as much use |
+| **The AI** | Your own plan, key or model | Included, no key | Included, with five times as much use |
 | **Faster answers**, from faster servers | | Yes | Yes |
 | **A memory** of people, files and how you like things done | | Yes | Yes |
 | **Work in the cloud**, also while your Mac sleeps | | | Yes |
@@ -191,37 +200,66 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
 
 ## Choose what it thinks with
 
-<p>
-  <img alt="Claude Code, the default" src="https://img.shields.io/badge/Claude_Code-the_default-D97757?logo=claude&logoColor=white">
-  <img alt="Claude API, with your key" src="https://img.shields.io/badge/Claude_API-your_key-D97757?logo=claude&logoColor=white">
-  <img alt="Google Gemini, with your key" src="https://img.shields.io/badge/Google_Gemini-your_key-4285F4?logo=googlegemini&logoColor=white">
-  <img alt="OpenAI, with your key" src="https://img.shields.io/badge/OpenAI-your_key-18181A">
-</p>
+| Thinks with | What you need | Your words and the screen go to |
+| --- | --- | --- |
+| **Claude Code** | A Claude plan | Anthropic |
+| **Codex** | A ChatGPT plan | OpenAI |
+| **The API of a company** | A key from one of the [companies below](#keys) | That company |
+| **A model on your Mac** | [Ollama](https://docs.ollama.com/) or [LM Studio](https://lmstudio.ai/docs/) with a model in it | Nowhere. They stay on your Mac. |
+| **Any other address** that takes OpenAI's Chat Completions | The address, and a key if it wants one | That address |
 
-Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the others, paste a key in the setup window. Fastdive sees whose key it is and connects to that one. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
+Choose under **Thinks With** in the control panel, or say "Fastdive, think with Codex". It switches only when you say so. To look at a company there changes nothing.
+
+**The model.** Pick another one in the same place. The short list has some that suit Fastdive, stronger, faster or cheaper. **More Models…** shows all that the company offers you. Claude Code has no such list. A new one counts from your next request. A stronger one costs more, or uses up your plan sooner. With Claude Code, Fable can cost extra on top of your plan, and nobody asks you first.
+
+**Without pictures.** Some models can't see. They get the names of the controls in words. That's enough to press and type in most apps, but not to tell you what is in a photo or a chart, and not to draw on it.
+
+**On your Mac.** Fastdive finds Ollama and LM Studio when they run. Set the context length of Ollama to 32k or more in its settings, or it reads only a part of what Fastdive tells it. A model with "cloud" in its name runs at Ollama, not on your Mac.
+
+**How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
+
+<a id="keys"></a>
+### Keys
+
+Paste a key, and Fastdive asks its company whether it works, for free. Then it's kept in your login keychain and goes only to that company. **Remove Key** deletes it. You pay the company for what you use.
+
+| Company | Starts with | What it does with your words |
+| --- | --- | --- |
+| [Anthropic](https://platform.claude.com/keys/api-keys) | Sonnet 5.6 | [Deletes them within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data). Trains on them [only if you allow it](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). |
+| [OpenAI](https://platform.openai.com/settings/organization/api-keys) | GPT-6.1 Terra | [Keeps them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data). Trains on them only if you allow it. |
+| [Google](https://aistudio.google.com/apikey) | Gemini Helium | With a free key, it may use them, and people there may read them. |
+| [DeepSeek](https://platform.deepseek.com/api_keys) | DeepSeek Flash | [Keeps them in China](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html), and may train on them unless you object. |
+| [Together AI](https://api.together.ai/settings/projects/~current/api-keys) | Kimi K3 | [Doesn't keep them](https://docs.together.ai/docs/administration/zero-data-retention) for new accounts. Trains on them only if you allow it. |
+| [Groq](https://console.groq.com/keys) | Qwen3.8 27B | [Doesn't keep them](https://console.groq.com/docs/your-data), except for up to 30 days to look into a fault or misuse. A free key is too small for this work. |
+| [Mistral](https://console.mistral.ai/api-keys) | Mistral Small 4 | [Keeps them for 30 days](https://legal.mistral.ai/terms/privacy-policy), and [may train on them](https://help.mistral.ai/en/articles/347617) unless you turn that off. |
+| [xAI](https://console.x.ai/team/default/api-keys) | Grok 4.3 | [Keeps them for 30 days](https://docs.grok.com/developers/faq/security). Trains on them only if you allow it. |
+| [OpenRouter](https://openrouter.ai/keys) | GPT-6.1 Terra | [Passes them on](https://openrouter.ai/docs/guides/privacy/data-collection) to a company that runs the model. Fastdive asks for one that doesn't collect them. |
+| [Fireworks](https://app.fireworks.ai/settings/users/api-keys) | DeepSeek V4.1 Flash | [Doesn't keep them](https://docs.fireworks.ai/guides/security_compliance/data_handling) unless you allow it. |
+| [Cerebras](https://cloud.cerebras.ai) | Qwen3.8 27B | [Doesn't keep them](https://www.cerebras.ai/privacy-policy). |
+
+That's what their own pages said in December 2026. A name leads to where you make a key.
 
 ## Choose its voice
 
-Fastdive speaks with one natural voice in every language. It runs on your Mac, for free and without a key, and it can say Hindi and English in one sentence. Fastdive gets it by itself after setup: once, 122 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. Until it's there, you can read the answers.
+Female or male: one click under **Voice** in the control panel, or say "use a female voice". There are five of each, and a button beside each one lets you hear it.
 
-There are five male voices and five female ones. To pick another one, or to stop or remove the download, open **Setup** and click **Choose** next to **Speaks with**.
+This voice is natural, runs on your Mac, for free and without a key, and is the same speaker in every language. It can say Hindi and English in one sentence. Fastdive gets it by itself after setup: once, 122 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. Until it's there, you can read the answers. You can stop or remove the download in the same place.
 
 The model is [Supertonic 3](https://huggingface.co/FluidInference/supertonic-3-coreml) by Supertone. It learned 31 languages: Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. With the sounds of Hindi, it also says Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam, with an accent. It can't speak Chinese, Thai, Hebrew or Urdu yet, so you read those answers. Its [licence](https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE) has rules for its use. For example, you may not use it to pretend to be somebody else.
 
-You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
+You can also take a voice from Google, ElevenLabs or OpenAI there and paste a key. Google and ElevenLabs say which of their voices are female and which are male. OpenAI doesn't, so listen and pick one. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
 
 ## The menu
+
+What you need while you work is in the menu bar. What you set once is in the [control panel](#the-control-panel).
 
 | Item | What it does |
 | --- | --- |
 | Always Listen | Keeps the ear open. When it's off, press or hold **Control-Option-D** and talk. |
 | Focus Mode | For rooms with other people. Then everything needs its name, also "stop" and "yes". |
 | Speak Its Answers | Turns the voice off or on. It's silent by itself during calls and while the sound is muted. |
-| Microphone | Picks one. **Automatic** prefers the one in your Mac. |
-| Only Show Me How | It points, and you press. |
-| Ask Before Every Action | It asks before each step, not only the risky ones. |
-| Take a Spoken Yes | Lets you answer its questions aloud. When it's off, only a click says yes. |
-| Show It Only the App in Front | Everything else in the picture that it gets is grey. |
+| Thinks With | Switches to another one. |
+| Answer My Phone Line | Turns your line on or off, once you have one. |
 | Show Me Around | Plays the tour. While it runs, you can skip a part or end it here. |
 | What's New | Is there after an update, until you have seen it. |
 | Take Dictation | Writes what you say where the cursor is. |
@@ -234,7 +272,25 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | When I'm Away | Texts you a question that nobody answers at the Mac, after 1, 2 or 5 minutes, or never. Not at night, unless you want that. It can also call you if you miss the text. |
 | What It Did… | Shows every request with its steps, its questions and your answers. |
 | Keep a History | When it's off, nothing new is kept. **Clear**, in the window, deletes what is there. |
-| Answer My Phone Line | Turns your line on or off, once you have one. |
+
+## The control panel
+
+One window with everything there is to set. Open it from the menu, or say "open the control panel". In the menu and in Fastdive's own windows, **Command-comma** opens it too.
+
+| Section | What's in it |
+| --- | --- |
+| Thinks With | The programs, companies and addresses, your keys, and the model. |
+| Voice | Female or male, each voice to hear, and whether it speaks its answers. |
+| Listening | Always Listen, Focus Mode, and which microphone it uses. **Automatic** prefers the one in your Mac. |
+| Safety | **Ask Before Every Action**, not only the risky ones. **Only Show Me How**: it points, and you press. **Take a Spoken Yes**: when it's off, only a click says yes. **Show It Only the App in Front**: everything else in the picture that it gets is grey. The apps and sites where it always asks. |
+| Features | What's in the menu too: dictation, routines, background jobs, coding agents, the history and the tour. |
+| Phone Line | Your line from Chert. |
+| Permissions | What macOS lets it do. |
+| General | Opens it at login, starts over, or puts all settings back to how they came. Your keys, history, routines, phone line and coding agents stay. |
+
+It works with VoiceOver and with the keyboard: Command-1 to Command-8 change the section, Tab goes on to the next control, and Escape closes the window.
+
+Only your own hand works in it. Fastdive can't click or type in its own windows, so no page and no model can turn off a question or change where the picture of your screen goes.
 
 ## If something doesn't work
 
@@ -242,15 +298,20 @@ The first line of the menu says what state Fastdive is in.
 
 | What you see | What to do |
 | --- | --- |
-| It doesn't hear you | Look for the orange dot in the menu bar. If it's missing, turn on **Always Listen**. If it's there, choose another **Microphone** in the menu. Some headsets send no sound. |
+| It doesn't hear you | Look for the orange dot in the menu bar. If it's missing, turn on **Always Listen**. If it's there, choose another microphone in the control panel, under **Listening**. Some headsets send no sound. |
 | It hears you but doesn't answer | Say "Fastdive" first. It ignores what doesn't sound like a request, and wants its name while a film or a call is on. |
-| "Needs your permission" | Open **Setup** and allow what's missing. After Screen Recording, reopen Fastdive. |
+| "Needs your permission" | Open the control panel, go to **Permissions** and allow what's missing. After Screen Recording, reopen Fastdive. |
 | A permission is on, but it still asks | Remove Fastdive from that list in System Settings with the minus button, then allow it again. |
-| "Claude Code is signed out" | Run `claude auth login` in Terminal. |
+| "Claude Code is signed out", or Codex | Open **Thinks With** in the control panel and click **Sign In**. In Terminal, `claude auth login` or `codex login` does the same. |
+| It "needs a key" or "does not accept the key" | Paste a new one under **Thinks With**. Look there too whether the key has credit left. |
+| A company doesn't offer the model | Pick another one under **Thinks With**. Companies end old models now and then. |
+| It works, but doesn't see what's in a picture | Your model can't. Pick one without "no pictures" next to its name. |
+| A model on your Mac doesn't answer | Look whether Ollama or LM Studio runs and has the model. Small ones often can't do what Fastdive asks. Try a larger one. |
+| A background job doesn't start | It needs Claude Code or Codex on the Mac, signed in, whatever Fastdive thinks with. |
 | It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
-| It doesn't answer your line | Open **Phone Line…** in the menu. It says what's wrong. Check that the Mac is unlocked. |
+| It doesn't answer your line | Open **Phone Line** in the control panel. It says what's wrong. Check that the Mac is unlocked. |
 | Its voice sounds flat | [Choose another one](#choose-its-voice). |
-| Another voice than the one you chose speaks | Open **Setup**. It says what's wrong under **Speaks with**. |
+| It doesn't speak with the voice you chose | Open **Voice** in the control panel. It says what's wrong. |
 
 Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say what the first line of the menu shows.
 
@@ -269,16 +330,17 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 ## Where things go
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. A sentence that sounds like a request goes to what you think with first, together with the screen, and is dropped there if it was meant for somebody else. **Focus Mode** stops that: then only its name counts.
-- **Your screen** goes to what you chose to think with, when you ask and after each step: a picture of the display with the front window, at most 1280 pixels on its longer side, and the names of the controls in that window. If it looks at another display, that picture and the names of its windows go too. It never looks while you ask for nothing. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
+- **Your screen** goes to what you chose to think with, when you ask and after each step: a picture of the display with the front window, at most 1280 pixels on its longer side, and the names of the controls in that window. If it looks at another display, that picture and the names of its windows go too. It never looks while you ask for nothing. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it. With a model on your Mac, it stays there.
 - **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. When you're away, that includes its questions, with the exact command or button. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
 - **Its history** stays in one file on this Mac, for up to 30 days: what you asked, what it did and what you answered. What looks like a password, a card number, a code or a key is masked. You can clear it or turn it off.
 - **Pictures** of your screen are never written to disk, unless you ask it to keep a drawing.
-- **Background jobs** need Claude Code and use your Claude plan. Each one can only search the web, read pages and write in its own folder in Documents/Fastdive. The websites it opens see your IP address. Jobs end when you quit Fastdive, and their documents stay.
+- **A key** is in your login keychain, and goes only to its own company. An address of your own has to begin with https, unless it's on your Mac or in your local network.
+- **Background jobs** are done by Claude Code or Codex, with your own plan there. If Fastdive thinks with another company, it asks you once before the first task goes to Anthropic or OpenAI. A job can only search the web, read pages and hand in its document, which goes to its own folder in Documents/Fastdive. The websites that Claude Code opens see your IP address. Codex searches at OpenAI. Jobs end when you quit Fastdive, and their documents stay.
 - **Coding agents** ask through a socket on your Mac that only your own account can open. To switch this on, Fastdive adds its hooks to the settings of Claude Code or Codex, and keeps a copy of the file. To switch it off, it takes them out again. What they ask is put into words on your Mac, without a model. What you think with hears of your agents only when you ask about them. A question that comes while you're away is in the text to you.
 - **Your routines and reminders** are in a file on your Mac that other accounts can't read. Remove one and it's gone from there. The apps and sites where it always asks are kept in its settings.
-- **Velofy gets nothing.** With a phone line, Fastdive also keeps the IDs of the texts it has read. Claude Code runs with its session files off.
+- **Velofy gets nothing.** With a phone line, Fastdive also keeps the IDs of the texts it has read. Claude Code runs with its session files off. Codex keeps nothing of these talks on your Mac either.
 
 ## Build it
 
@@ -300,4 +362,4 @@ tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a c
   </picture></a>
 </p>
 
-<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Co-founder: <a href="https://anishfyi.com/">Anish Kr Singh</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI, ElevenLabs or Apple. Their names and logos belong to them.</p>
+<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Co-founder: <a href="https://anishfyi.com/">Anish Kr Singh</a>. Apache License 2.0.<br>Not affiliated with Apple, Anthropic, OpenAI, Google, ElevenLabs or any other company named here. Their names and logos belong to them.</p>
