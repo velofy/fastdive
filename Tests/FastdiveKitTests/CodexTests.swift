@@ -390,6 +390,12 @@ struct CodexTests {
             return 0;
         }
         if (!strcmp(with[1], "debug")) { puts("{\"models\":[{\"slug\":\"gpt-other\",\"tool_mode\":\"code_mode_only\"}]}"); return 0; }
+        // As since 0.180: it does not start with a setting that it does not know, and tells of one at a time.
+        for (int i = 1; i < n; i++) for (int k = 0; k < 2; k++) {
+            const char *gone = k ? "notify" : "features.goals";
+            if (!strncmp(with[i], gone, strlen(gone)) && with[i][strlen(gone)] == '=') { fprintf(stderr, "Error: unknown configuration field `%s` for -c/--config.\n", gone); return 1; }
+        }
+        if (!strcmp(with[1], "features")) return 0;
         // Its own list of models is among the settings, and has the model with none of Codex's tools.
         char models[4096] = "";
         for (int i = 1; i < n; i++) if (!strncmp(with[i], "model_catalog_json=\"", 20)) {

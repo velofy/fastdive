@@ -147,10 +147,10 @@ public enum Codex {
         return Dictionary(uniqueKeysWithValues: names.map { ($0, "") })
     }
 
-    private static func run(_ path: String, _ arguments: [String]) -> (status: Int32, out: String) {
+    private static func run(_ path: String, _ arguments: [String], errors: Bool = false) -> (status: Int32, out: String) {
         guard let program = program(path) else { return (-1, "") }
         let line = locked(program)
-        return ClaudeCode.run(line[0], line.dropFirst() + arguments, adding: quiet, timeout: 10)
+        return ClaudeCode.run(line[0], line.dropFirst() + arguments, adding: quiet, errors: errors, timeout: 10)
     }
 
     // MARK: Its settings
@@ -163,8 +163,7 @@ public enum Codex {
     guardian_approval mentions_v2 worktrees
     """.split(separator: " ").map { "features.\($0)=false" }
 
-    /// For this one run. Nothing of it goes into the person's own settings, and a name that Codex
-    /// does not know any more does no harm.
+    /// For this one run. Nothing of it goes into the person's own settings.
     /// https://learn.chatgpt.com/docs/config-file/config-reference
     private static let settings = off + [
         #"web_search="disabled""#, "notify=[]", #"developer_instructions="""#, "project_doc_max_bytes=0",
@@ -175,6 +174,28 @@ public enum Codex {
         #"otel.exporter="none""#, #"otel.trace_exporter="none""#, #"otel.metrics_exporter="none""#, "otel.log_user_prompt=false",
         #"model_reasoning_effort="low""#,
     ]
+
+    /// The names that a Codex does not know, for each one that was asked.
+    private static let strange = OSAllocatedUnfairLock<[String: Set<String>]>(initialState: [:])
+
+    /// Leaves out what this Codex does not know any more, because since 0.180 it does not start with
+    /// such a name. It tells one at a time. What macOS does not let it do stays as it is.
+    private static func known(_ settings: [String], to path: String, _ program: String) -> [String] {
+        func name(_ setting: String) -> String { String(setting.prefix { $0 != "=" }) }
+        let date = try? FileManager.default.attributesOfItem(atPath: program)[.modificationDate] as? Date
+        let one = "\(program) \(date?.timeIntervalSince1970 ?? 0)"
+        if let names = strange.withLock({ $0[one] }) { return settings.filter { !names.contains(name($0)) } }
+        var (left, names) = (settings, Set<String>())
+        while true {
+            let told = run(path, ["features", "list"] + left.flatMap { ["-c", $0] }, errors: true).out
+            guard let start = told.range(of: "unknown configuration field `")?.upperBound, let end = told[start...].firstIndex(of: "`"),
+                  left.contains(where: { name($0) == told[start..<end] }) else { break }
+            names.insert(String(told[start..<end]))
+            left.removeAll { names.contains(name($0)) }
+        }
+        strange.withLock { [names] in $0[one] = names }
+        return left
+    }
 
     /// Codex's own entry for this model, without the tools that come with it. With them, the model
     /// would write programs that call Fastdive's tools, and could change files.
@@ -225,6 +246,12 @@ public enum Codex {
                     return nil
                 }
                 settings.append("model_catalog_json=\"\(file.path)\"")
+            }
+            settings = Codex.known(settings, to: path, program)
+            // Without its own list, the model would get the tools of Codex.
+            guard model == nil || settings.contains(where: { $0.hasPrefix("model_catalog_json=") }) else {
+                try? files.removeItem(at: folder)
+                return nil
             }
             line = Codex.locked(program, state: place) + ["app-server"] + settings.flatMap { ["-c", $0] }
             environment = Codex.quiet.merging(["TMPDIR": place]) { $1 }

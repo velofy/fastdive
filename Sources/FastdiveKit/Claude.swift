@@ -40,7 +40,7 @@ public enum ClaudeCode {
         return env.merging(more) { $1 }
     }
 
-    static func run(_ path: String, _ arguments: [String], adding more: [String: String] = [:], timeout: Double) -> (status: Int32, out: String) {
+    static func run(_ path: String, _ arguments: [String], adding more: [String: String] = [:], errors: Bool = false, timeout: Double) -> (status: Int32, out: String) {
         let p = Process()
         let out = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
@@ -48,7 +48,7 @@ public enum ClaudeCode {
         p.environment = environment(for: path, adding: more)
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
+        p.standardError = errors ? out as Any : FileHandle.nullDevice
         guard (try? p.run()) != nil else { return (-1, "") }
         let guardian = DispatchWorkItem { p.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: guardian)
