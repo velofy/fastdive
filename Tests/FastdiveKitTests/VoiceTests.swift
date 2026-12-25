@@ -213,6 +213,13 @@ struct VoiceTests {
         #expect(await Tongue.openai.test("with a space") == "OpenAI does not accept this key.")
     }
 
+    /// A key to think with, pasted where the key for the voice goes. It is told before anything is sent.
+    @Test func aKeyOfAnotherCompanyStaysHere() async {
+        for (key, brain) in [("sk-ant-1", Brain.claude), ("gsk_1", .groq), ("xai-1", .xai), ("sk-or-v1-1", .openrouter)] {
+            for tongue in [Tongue.openai, .google, .elevenlabs] { #expect(await tongue.test(key) == "This is a key for \(brain.name), so it only goes there.") }
+        }
+    }
+
     @Test func aKeyTellsWhoseVoiceItIsFor() {
         #expect(Tongue.whose("sk-proj-abc") == .openai)
         #expect(Tongue.whose("AIzaabc") == .google)
