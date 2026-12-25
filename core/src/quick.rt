@@ -701,6 +701,90 @@ pub fn is_wipe(ask: &str) -> bool {
     false
 }
 
+/// What the person wants with the drawings, other than to wipe them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Wish {
+    No,
+    /// "Keep the drawing." There is no doubt what to keep.
+    Drawing,
+    /// "Keep this." What that is depends on what is on the screen.
+    This,
+    /// "Save it." Mostly that is the document in front.
+    It,
+    /// "Copy the drawing."
+    Copy,
+    /// "Show me what I kept."
+    Kept,
+}
+
+const DRAWN: &[&str] = &[
+    "drawing", "drawings", "the drawing", "the drawings", "this drawing", "that drawing", "these drawings", "those drawings", "your drawing", "your drawings", "all the drawings", "all your drawings",
+    "the scribble", "the scribbles", "your scribble", "your scribbles", "your sketch", "the ink", "your ink", "what you drew", "what you just drew", "what you ve drawn", "what you have drawn",
+    "ye drawing", "yeh drawing", "ye wali drawing", "is drawing ko", "iss drawing ko", "drawing ko", "drawings ko", "jo banaya", "jo draw kiya",
+    "ड्रॉइंग", "ड्राइंग", "ये ड्रॉइंग", "यह ड्रॉइंग", "ये ड्राइंग", "यह ड्राइंग", "ड्रॉइंग को", "ड्राइंग को", "इस ड्रॉइंग को", "इस ड्राइंग को",
+];
+const KEPT: &[&str] = &[
+    "what did i keep", "what have i kept", "what i kept", "what i ve kept", "everything i kept", "all i kept", "my kept drawings", "the kept drawings", "kept drawings", "my kept drawing",
+    "the drawings i kept", "the drawings i ve kept", "drawings i kept", "the drawing i kept", "my kept pictures", "the pictures i kept", "maine kya rakha", "maine kya rakha hai", "maine kya rakha tha",
+    "jo rakha", "jo rakha hai", "jo maine rakha", "jo maine rakha hai", "jo maine rakha tha", "rakhi hui drawings", "मैंने क्या रखा", "मैंने क्या रखा है", "जो रखा है", "जो मैंने रखा", "जो मैंने रखा है", "जो मैंने रखा था",
+];
+
+/// Whether the words are about keeping a drawing. All of them have to be, or they are for Claude.
+pub fn wish(ask: &str) -> Wish {
+    let mut words = name::words(ask);
+    words.retain(|w| !matches!(w.as_str(), "please" | "now" | "just" | "ok" | "okay" | "yaar" | "bhai" | "zara" | "also" | "too" | "me"));
+    let all = words.join(" ");
+    let mut plain = all.as_str();
+    for start in ["can you ", "could you ", "will you ", "would you "].iter() {
+        plain = plain.strip_prefix(*start).unwrap_or(plain);
+    }
+    for end in [" for", " for later", " in my pictures", " to my pictures", " as a picture", " as an image", " to the clipboard", " to my clipboard"].iter() {
+        plain = plain.strip_suffix(*end).unwrap_or(plain);
+    }
+    if KEPT.contains(&plain) {
+        return Wish::Kept;
+    }
+    let which = |what: &str, bare: Wish| {
+        let what = what.trim();
+        let what = what.strip_prefix("a picture of ").unwrap_or(what);
+        if DRAWN.contains(&what) {
+            Wish::Drawing
+        } else if matches!(what, "this" | "that" | "it" | "these" | "those" | "isko" | "ise" | "isse" | "ye" | "yeh" | "इसे" | "इसको" | "ये" | "यह") {
+            bare
+        } else {
+            Wish::No
+        }
+    };
+    // In Hindi the verb comes last.
+    for verb in ["rakh lo", "rakh do", "rakho", "rakh lena", "रख लो", "रख दो", "रखो", "रख लेना"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return which(what, Wish::This);
+        }
+    }
+    for verb in ["save karo", "save kardo", "save kar do", "save kar lo", "सेव करो", "सेव कर दो", "सेव कर लो"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return which(what, Wish::It);
+        }
+    }
+    for verb in ["copy karo", "copy kardo", "copy kar do", "copy kar lo", "कॉपी करो", "कॉपी कर दो", "कॉपी कर लो"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return if which(what, Wish::No) == Wish::Drawing { Wish::Copy } else { Wish::No };
+        }
+    }
+    for verb in ["dikhao", "dikha do", "दिखाओ", "दिखा दो"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return if KEPT.contains(&what.trim()) { Wish::Kept } else { Wish::No };
+        }
+    }
+    match plain.split_once(' ') {
+        Some(("keep", what)) => which(what, Wish::This),
+        Some(("save", what)) => which(what, Wish::It),
+        Some(("copy", what)) if which(what, Wish::No) == Wish::Drawing => Wish::Copy,
+        Some((verb, what)) if matches!(verb, "show" | "open" | "see") && KEPT.contains(&what) => Wish::Kept,
+        _ => Wish::No,
+    }
+}
+
 /// Words that mean stop, in the languages that the guard knows.
 pub fn is_stop(ask: &str) -> bool {
     // "Okay stop", "stop now please", "stop stop stop".

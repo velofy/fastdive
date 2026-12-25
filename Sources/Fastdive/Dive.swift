@@ -178,7 +178,7 @@ final class Dive {
     /// The words that may be all of the request.
     @ObservationIgnored private var enough = ""
     /// The apps that the engine wants left out of every picture. Before it says so, nothing is looked at.
-    @ObservationIgnored private var hide: [String]?
+    @ObservationIgnored private(set) var hide: [String]?
     /// When it began to wait for words, and what it said while it waits.
     @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
     /// Nobody is there: the screen is locked or asleep.
@@ -236,6 +236,9 @@ final class Dive {
             wipe()
         }
         watch.onDid = { [unowned self] in engine.event("did") }
+        if trial == nil { ink.ties.desktop = RealDesktop(eyes) }
+        ink.ties.onSeen = { [unowned self] _ in if phase == .idle, question == nil { watch.mode = quiet } }
+        ink.ties.onGone = { [unowned self] gone in ink.drawings.allSatisfy { gone.contains($0.id) } ? wipe() : ink.drop(gone) }
         // Somebody speaks, so it listens. A film does not stop it.
         voice.onStart = { [unowned self] in
             guard mouth.busy, !isShared else { return }
@@ -480,7 +483,7 @@ final class Dive {
         // People talk while it works, to each other and to themselves. None of that is for it, but
         // for the rest of a sentence that it took for a whole one.
         if busy { return more && !isShared }
-        if !ink.isEmpty, Name.wipes(text) { return true }
+        if !ink.isEmpty, Name.wipes(text) || !isShared && [.drawing, .copy].contains(Name.wish(text)) { return true }
         // People also talk about what they see.
         if guide != nil { return Name.asks(text) && !isShared }
         // Anything goes while the two are talking, unless others can be heard too. Else it has to
@@ -903,7 +906,7 @@ final class Dive {
     }
 
     /// Escape wipes the drawings, so it counts for as long as there are any.
-    private var quiet: Watch.Mode { ink.isEmpty && guide == nil ? .off : .escape }
+    private var quiet: Watch.Mode { (ink.isEmpty || !ink.ties.seen) && guide == nil ? .off : .escape }
 
     func setUp() {
         if phase == .listening { leave() }

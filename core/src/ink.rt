@@ -154,6 +154,14 @@ pub fn draw(v: &Value, screen: &Screen) -> Result<Object, String> {
         other => return Err(format!("there is no kind called \"{}\"", words::clip(other, 30))),
     }
 
+    // What it is about. The app keeps it there when that moves.
+    let on = match kind {
+        "arrow" => to.or(from),
+        "write" if side.is_empty() => None,
+        "write" => from,
+        "path" | "lines" => Some(area),
+        _ => from.map(|a| whole(a, to)),
+    };
     let size = match v.get("size").num() {
         Some(s) if s > 0.0 => (s / screen.scale).max(13.0).min(220.0),
         _ if kind == "write" => 28.0,
@@ -174,6 +182,10 @@ pub fn draw(v: &Value, screen: &Screen) -> Result<Object, String> {
         .with("h", Value::Num(area.h))
         .with("size", Value::Num(size))
         .with("keep", if side.is_empty() || side == "in" || text.trim().is_empty() { Value::Null } else { near(area, screen) })
+        .with("on", match on {
+            Some(a) => Value::List([a.x, a.y, a.w, a.h].iter().map(|n| Value::Num(*n)).collect()),
+            None => Value::Null,
+        })
         .text("color", color))
 }
 
