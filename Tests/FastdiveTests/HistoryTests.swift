@@ -55,6 +55,7 @@ final class HistoryTests {
 
     private final class Friend: Caller {
         var ended: [String] = []
+        let here = true
         func says(_ text: String) {}
         func asks(_ question: String, _ detail: String, grave: Bool) {}
         func ends(_ text: String) { ended.append(text) }

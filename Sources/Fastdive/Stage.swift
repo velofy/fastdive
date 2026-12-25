@@ -190,7 +190,7 @@ final class Stage: NSObject {
             speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
             place.x += speed.x * dt
             place.y += speed.y * dt
-            let still = dive.caret != nil && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let still = (dive.caret != nil || dive.guide != nil) && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if still || hypot(to.x - place.x, to.y - place.y) < 0.1 && hypot(speed.x, speed.y) < 1 { (place, speed) = (to, .zero) }
         }
         // The words need room.

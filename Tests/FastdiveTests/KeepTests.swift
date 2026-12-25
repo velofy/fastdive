@@ -27,7 +27,8 @@ final class KeepTests {
         keep.folder = folder
         keep.board = board
         keep.open = { [unowned self] in opened.append($0) }
-        keep.offer = { [unowned self] _, _, open in clicks.append(open) }
+        // The picture is offered after its file is there, and a test may be over by then.
+        keep.offer = { [weak self] _, _, open in self?.clicks.append(open) }
         keep.typed = { [unowned self] in typed }
         keep.shoot = { [unowned self] _, _ in
             shots += 1
