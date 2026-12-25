@@ -201,7 +201,7 @@ final class Dive {
     /// The person showed that they are done, so an open sentence is over too.
     @ObservationIgnored private var sure = false
     /// They said its name or pressed its key, so the words are for it.
-    @ObservationIgnored private var called = false
+    @ObservationIgnored private(set) var called = false
     /// The first words sounded like a request. The recognizer can still change them, so all of them
     /// have to.
     @ObservationIgnored private var doubted = false
@@ -227,6 +227,8 @@ final class Dive {
     @ObservationIgnored var onFree: (() -> Void)?
     /// Parts of the app that take a request themselves, without Claude. The first one that does says so.
     @ObservationIgnored var takers: [(String) -> Bool] = []
+    /// One of them still works on the request, so the engine knows nothing of it.
+    @ObservationIgnored private var taken = false
     /// Parts of the app that do the work of a tool. They get its input as JSON.
     @ObservationIgnored var tools: [String: (Data) async -> (ok: Bool, text: String)] = [:]
     /// While somebody dictates, all that is said goes there.
@@ -873,7 +875,8 @@ final class Dive {
         mood = .thinking
         phase = .working
         if NSApp?.isActive == true { front?.activate() }
-        if caller == nil, takers.contains(where: { $0(text) }) {
+        taken = caller == nil && takers.contains { $0(text) }
+        if taken {
             // The engine may have begun to think about it.
             engine.event("stop", ["talk": paused])
             guessed = false
@@ -927,11 +930,21 @@ final class Dive {
         }
     }
 
+    /// Thinks with something else, because the person at the Mac said so. That ends all other work, and
+    /// these words are the answer.
+    func think(with new: Brain, saying text: String) {
+        note(.done(text, ok: true))
+        busy = false
+        brain = new
+        announce(text)
+    }
+
     func stop() {
         paused = false
         let working = busy
         quieten()
         engine.event("stop")
+        if busy, taken { end("Stopped.", .calm) }
         // A caller's request may not have begun yet.
         if !working { release("Stopped.") }
         if !working, phase == .working { leave() }

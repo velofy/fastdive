@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         phone.recent = { [unowned history] in history.recent(3) }
         return [
             Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, Jobs(dive), helpers, away, history,
+            SpokenSettings(dive) { [unowned self] in controls.show($0) },
         ]
     }()
 

@@ -227,4 +227,58 @@ struct VoiceTests {
             #expect(tongue.goes.contains(tongue.name) && tongue.goes.contains("You pay") && tongue.page != nil)
         }
     }
+
+    // MARK: Female and male
+
+    @Test func everyCompanyThatSaysItHasBoth() {
+        let labels = Tongue.labels
+        defer { Tongue.labels = labels }
+        Tongue.labels = [:]
+        for tongue in Tongue.allCases where tongue != .openai {
+            let all = tongue.voices.map { tongue.gender(of: $0.id) }
+            #expect(!all.contains(nil) && all.contains(.female) && all.contains(.male), "\(tongue)")
+        }
+        // The names say it too, and they come from those who made the voices.
+        for voice in Tongue.natural.voices { #expect(voice.name.hasPrefix(Tongue.natural.gender(of: voice.id)!.name)) }
+        #expect(Tongue.google.voices.filter { Tongue.google.gender(of: $0.id) == .female }.map(\.id) == ["Sulafat", "Vindemiatrix", "Achernar", "Callirrhoe", "Aoede", "Despina", "Gacrux", "Kore"])
+        // OpenAI says nothing about it, so neither does Fastdive.
+        #expect(Tongue.openai.voices.allSatisfy { Tongue.openai.gender(of: $0.id) == nil } && Tongue.openai.voice(.female) == nil)
+        for tongue in Tongue.allCases { #expect(tongue.gender(of: "nobody") == nil) }
+    }
+
+    @Test func aVoiceHasANameAndACharacter() {
+        #expect(Tongue.natural.parts(of: "Male, clear and confident") == ("Clear and confident", ""))
+        #expect(Tongue.google.parts(of: "Sulafat, warm") == ("Sulafat", "Warm") && Tongue.openai.parts(of: "Marin") == ("Marin", ""))
+    }
+
+    @Test func elevenLabsTellsHowVoicesSound() async throws {
+        let labels = Tongue.labels
+        defer { Tongue.labels = labels }
+        let mock = try await Mock()
+        mock.page("voice_type=non-default", #"{"voices":[{"voice_id":"a","name":"Grandma","labels":{"gender":"female"}},{"voice_id":"b","name":"Robot","labels":{"gender":"neutral"}},{"voice_id":"c","name":"Old","labels":{}}]}"#)
+        mock.page("voice_ids=\(Tongue.elevenlabs.voices.last!.id)", #"{"voices":[{"voice_id":"6WwXjDDEMyNmFG95zycZ","name":"Eldrin","labels":{"gender":"female"}}]}"#)
+        #expect(await Tongue.elevenlabs.saved(key: "k", host: mock.url).map(\.name) == ["Grandma", "Robot", "Old"])
+        #expect(["a", "b", "c"].map(Tongue.elevenlabs.gender) == [.female, nil, nil])
+        // What it says about the voice itself counts more than what Fastdive knows.
+        #expect(Tongue.elevenlabs.gender(of: "6WwXjDDEMyNmFG95zycZ") == .female && Tongue.elevenlabs.gender(of: "OZ0L6eISlOejga3XjDFt") == .female)
+        #expect(mock.all.count == 2 && mock.all.allSatisfy { $0.headers["xi-api-key"] == "k" })
+        // Without an answer, it keeps what it knew.
+        #expect(await Tongue.elevenlabs.saved(key: "k", host: URL(string: "http://127.0.0.1:1")!).isEmpty && Tongue.elevenlabs.gender(of: "a") == .female)
+    }
+
+    /// Who has a voice already keeps it, and so does who never chose.
+    @Test func anUpdateChangesNobodysVoice() {
+        let keys = ["voice"] + Tongue.allCases.flatMap { t in ["voice.\(t.rawValue)", "voice.\(t.rawValue).female", "voice.\(t.rawValue).male"] }
+        let before = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in before { value.map { UserDefaults.standard.set($0, forKey: key) } ?? UserDefaults.standard.removeObject(forKey: key) } }
+        keys.forEach(UserDefaults.standard.removeObject)
+        #expect(Tongue.chosen == .natural && Tongue.allCases.map(\.voice) == ["M1", "marin", "Sulafat", "OZ0L6eISlOejga3XjDFt"])
+        #expect(Tongue.natural.voice(.male) == "M1" && Tongue.natural.voice(.female) == "F2")
+        UserDefaults.standard.set("M5", forKey: "voice.natural")
+        UserDefaults.standard.set("my own", forKey: "voice.elevenlabs")
+        #expect(Tongue.natural.voice == "M5" && Tongue.elevenlabs.voice == "my own")
+        // The one from before the update is there again after a look at the other side.
+        Tongue.natural.voice = Tongue.natural.voice(.female)!
+        #expect(Tongue.natural.voice == "F2" && Tongue.natural.voice(.male) == "M5")
+    }
 }
