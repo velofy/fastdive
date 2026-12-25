@@ -1,7 +1,10 @@
 import Foundation
 
 /// How a voice sounds.
-public enum Gender: String, CaseIterable, Sendable { case female, male }
+public enum Gender: String, CaseIterable, Sendable {
+    case female, male
+    public var name: String { self == .female ? "Female" : "Male" }
+}
 
 /// What Fastdive speaks with. The person chooses.
 public enum Tongue: String, CaseIterable, Sendable {
@@ -76,12 +79,61 @@ public enum Tongue: String, CaseIterable, Sendable {
             // An older Fastdive had other natural voices.
             return picked.flatMap { id in self == .natural && !voices.contains { $0.id == id } ? nil : id } ?? voices[0].id
         }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: "voice.\(rawValue)") }
+        nonmutating set {
+            // Each side keeps its last voice, also the one that nobody picked.
+            for id in [voice, newValue] { gender(of: id).map { UserDefaults.standard.set(id, forKey: "voice.\(rawValue).\($0)") } }
+            UserDefaults.standard.set(newValue, forKey: "voice.\(rawValue)")
+        }
     }
 
-    /// Whether a voice sounds like a man or a woman, when that is known.
+    /// The voice of that kind that the person had last, or the first one. Nil when the company
+    /// doesn’t say how its voices sound.
+    public func voice(_ gender: Gender) -> String? {
+        let last = UserDefaults.standard.string(forKey: "voice.\(rawValue).\(gender)")
+        return last.flatMap { self.gender(of: $0) == gender ? $0 : nil } ?? voices.first { self.gender(of: $0.id) == gender }?.id
+    }
+
+    /// The person picked a voice of this company once.
+    public var isPicked: Bool { UserDefaults.standard.string(forKey: "voice.\(rawValue)") != nil }
+
+    /// A voice in two parts: what to call it, and its character in a word or two.
+    public func parts(of name: String) -> (name: String, more: String) {
+        let cut = name.split(separator: ", ", maxSplits: 1).map(String.init)
+        guard self != .openai, cut.count == 2 else { return (name, "") }
+        let more = cut[1].prefix(1).uppercased() + cut[1].dropFirst()
+        // The natural ones have no names.
+        return self == .natural ? (more, "") : (cut[0], more)
+    }
+
+    /// Whether a voice sounds like a woman or a man, as its company says. Nil when it doesn’t, as
+    /// OpenAI, or when a voice is neither.
     public func gender(of id: String) -> Gender? {
-        self == .natural ? id.hasPrefix("F") ? .female : .male : nil
+        switch self {
+        case .natural: id.hasPrefix("F") ? .female : id.hasPrefix("M") ? .male : nil
+        case .openai: nil
+        case .google: Self.googles[id]
+        // What ElevenLabs says about the voice itself counts more.
+        case .elevenlabs: Self.labels[id].map(Gender.init) ?? Self.elevens[id]
+        }
+    }
+
+    /// https://docs.cloud.google.com/text-to-speech/docs/gemini-tts#voice_options
+    private static let googles: [String: Gender] = [
+        "Sulafat": .female, "Achird": .male, "Vindemiatrix": .female, "Achernar": .female, "Umbriel": .male, "Callirrhoe": .female, "Aoede": .female, "Zubenelgenubi": .male,
+        "Algieba": .male, "Despina": .female, "Gacrux": .female, "Puck": .male, "Charon": .male, "Kore": .female,
+    ]
+
+    /// The page with these voices doesn’t say it. But it names the older voice that each one follows,
+    /// and those have a label: https://api.elevenlabs.io/v1/voices
+    private static let elevens: [String: Gender] = [
+        "OZ0L6eISlOejga3XjDFt": .female, "gOupLcAkjEnguROwi4oS": .male, "QtY3JBOUKEB5xzrRfOKc": .female, "l7kNoIfnJKPg7779LI2t": .male,
+        "g7LVvkPWALzPxOQbF6OE": .female, "AaOhDHYJ1XLZk74lXhdE": .male, "FrS6cKLB1wg4WYgPa9GW": .male, "6WwXjDDEMyNmFG95zycZ": .male,
+    ]
+
+    /// How the voices at ElevenLabs sound, by the labels that `saved` found.
+    static var labels: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "voice.labels") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "voice.labels") }
     }
 
     // MARK: Keys
@@ -113,9 +165,10 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// The entry that has a key, if there is one.
     public var entry: String? { entries.first(where: Keychain.own.has) }
 
-    /// The voice, or nil when its key is missing.
+    /// The voice, or nil when its key is missing. A sample can be of another one.
     @MainActor
-    public func speaker() async -> Speaker? {
+    public func speaker(_ sample: String? = nil) async -> Speaker? {
+        let voice = sample ?? voice
         if self == .natural { return NaturalSpeaker(.own, voice: voice) }
         guard let entry, let key = await Task.detached(operation: { Keychain.own.read(entry) }).value else { return nil }
         switch self {
@@ -138,13 +191,23 @@ public enum Tongue: String, CaseIterable, Sendable {
         return trouble?.words(name)
     }
 
-    /// The voices that the person made or saved at ElevenLabs.
+    /// The voices that the person made or saved at ElevenLabs. It also keeps how all of them sound.
     @MainActor
     public func saved() async -> [(id: String, name: String)] {
         guard self == .elevenlabs, let entry, let key = await Task.detached(operation: { Keychain.own.read(entry) }).value else { return [] }
-        let (body, _) = await ask("v2/voices?page_size=100&voice_type=non-default", key: key)
+        return await saved(key: key)
+    }
+
+    /// https://elevenlabs.io/docs/api-reference/voices/search
+    @MainActor
+    func saved(key: String, host: URL? = nil) async -> [(id: String, name: String)] {
         let known = voices.map(\.id)
-        return body["voices"].items.map { ($0["voice_id"].string, $0["name"].string) }.filter { !known.contains($0.0) }
+        async let own = ask("v2/voices?page_size=100&voice_type=non-default", key: key, host: host)
+        async let ours = ask("v2/voices?page_size=100&" + known.map { "voice_ids=\($0)" }.joined(separator: "&"), key: key, host: host)
+        let (mine, all) = await (own.body["voices"].items, ours.body["voices"].items)
+        let found = (mine + all).map { ($0["voice_id"].string, $0["labels"]["gender"].string) }.filter { !$0.1.isEmpty }
+        if !found.isEmpty { Self.labels = Dictionary(found) { $1 } }
+        return mine.map { ($0["voice_id"].string, $0["name"].string) }.filter { !known.contains($0.0) }
     }
 
     @MainActor
