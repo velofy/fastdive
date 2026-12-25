@@ -41,7 +41,7 @@ The engine speaks the lines of Claude Code and no other language. Every session 
 - **Anthropic, OpenAI and Google** each have an API of their own, and a file of their own.
 - **All others** take the Chat Completions of OpenAI, more or less. `Chat.swift` is the one client for them. `Company.swift` is the table of what differs: where requests go, how a model is told to think little, how many pictures it takes, and whether a tool may answer with one.
 
-Every model is told to think as little as it can, because an answer has to feel instant. A picture goes only to a model that can see. Any other gets the numbered list of the controls, takes each control by its number, never guesses a place, and says so when it can't see something.
+The models in the short lists are told to think little or not at all, because an answer has to feel instant. One that you pick from the long list of a company may think more. A picture goes only to a model that can see. Any other gets the numbered list of the controls, takes each control by its number, never guesses a place, and says so when it can't see something.
 
 A key is checked with a free question to its own company before it's kept. Many keys tell by their first letters whose they are, and Fastdive sends such a key to nobody else. An address of your own needs https outside your own network. A new address drops the key of the old one.
 
