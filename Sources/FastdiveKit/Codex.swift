@@ -348,6 +348,8 @@ final class CodexSession: Session {
     private let path: String
     private let model: String
     private let refused: () -> Void
+    /// How long it may take to start, in seconds.
+    var patience = 30.0
     private let played: Session?
     private let network = NWPathMonitor()
     /// Whether this Mac has a network at all.
@@ -448,6 +450,10 @@ final class CodexSession: Session {
         server.onCall = { [weak self] in self?.wanted($0, $1, $2) }
         server.onClose = { [weak self] in self?.end("Codex stopped by itself. Please ask again.") }
         server.open()
+        // One that says nothing would be "Connecting…" for ever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self, weak server] in
+            if let self, let server, self.server === server, now.thread == nil { end("Codex does not start. Please install it again.") }
+        }
         server.ask("config/read", ["includeLayers": false]) { [weak self, weak server] answer in
             guard let self, self.server === server, server != nil else { return }
             guard case .object = answer["result"]["config"] else { return end("Codex does not tell its settings.") }

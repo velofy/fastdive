@@ -24,6 +24,8 @@ private final class Played: Session {
     private(set) var starts = 0
     /// What it only answers with an error.
     var unknown = ""
+    /// It runs and never says anything.
+    var deaf = false
     private var turn = 0
     private var work: Task<Void, Never>?
 
@@ -41,6 +43,7 @@ private final class Played: Session {
 
     func send(_ line: Data) {
         let line = JSON(line)!, id = line["id"], method = line["method"].string, params = line["params"]
+        if deaf { return }
         if method.isEmpty { return answers[String(decoding: id.data, as: UTF8.self)] = line }
         asked.append((method, params))
         switch method {
@@ -290,7 +293,14 @@ struct CodexTests {
         let old = Played()
         old.unknown = "thread/start"
         let gone = Play { CodexSession(path: "/nowhere/codex", model: "gpt-6.1-terra", refused: $0) }
-        for play in [play(old), gone] {
+        let silent = Played()
+        silent.deaf = true
+        let hangs = Play {
+            let session = CodexSession(path: "", model: "gpt-6.1-terra", refused: $0, played: silent)
+            session.patience = 0.2
+            return session
+        }
+        for play in [play(old), gone, hangs] {
             #expect(await play.until { play.times("offline") == 1 })
             try await Task.sleep(for: .milliseconds(100))
             #expect(play.times("spawn") == 3 && play.times("ready") == 0 && play.times("offline") == 1)
