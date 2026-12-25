@@ -10,6 +10,7 @@ The site for [Fastdive](https://github.com/velofy/fastdive). Static HTML, CSS an
 - `scenes.js` holds what happens further down, when it comes into view.
 - `assets/run.mp4` is one take of the app at real speed on our own test form. `assets/show.mp4` is drawn by the app's own ink code (`Ink.swift`) over a picture of our own savings chart. The stills are from the app too.
 - In "Bring your own AI" (`.minds`), the names are buttons. What stands under them comes from each button: `data-need`, `data-to` and `data-with`, the model that one starts with. When the app gets another usual model in `Company.swift` or `Models.swift`, change it here too.
+- `assets/panel.webp` is the app's own control panel, drawn by its test `everySectionIsDrawn` with `FASTDIVE_PANEL=<folder>`. Draw it again when the Voice section changes.
 - `assets/voice-female.m4a` and `assets/voice-male.m4a` are the app's own voices F2 and M1, made by the app's own code (`Supertonic.swift`). `scenes.js` shows the words that they say.
 - The first panel changes its colour with the mood of the mascot: petrol at rest, ochre when it listens, green when it thinks, aubergine when it is happy.
 - Without JavaScript, or for people who prefer less motion, everything is there and nothing moves by itself.

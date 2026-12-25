@@ -159,6 +159,7 @@ html:not(.js) .needs-js { display: none !important; }
 .minds dl div { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-field-rule); }
 .minds dt { font-size: var(--text-sm); color: var(--color-field-muted); }
 .minds dd { min-height: 1.35em; font-size: var(--text-title); font-weight: 550; line-height: 1.35; letter-spacing: -0.015em; color: var(--color-field); text-wrap: balance; }
+.minds .window { width: min(100%, 48.75rem); height: auto; margin-inline: auto; border-radius: 0.8rem; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 2rem 4rem -1.5rem rgb(0 0 0 / 0.55); }
 .set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .set > div { display: grid; align-content: start; gap: var(--space-xs); }
 .set p { max-width: 40ch; color: var(--color-field-muted); }
