@@ -110,7 +110,9 @@ public enum Brain: String, CaseIterable, Sendable {
                 Codex.lose()
                 refused()
             }
-        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
+        // Without its address there is nothing to start. That error names what it could not find, so the
+        // key is not in there.
+        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: "/\(name)")
         }
     }
 
@@ -135,7 +137,8 @@ public enum Brain: String, CaseIterable, Sendable {
         guard let provider else { return nil }
         guard !key.isEmpty, Self.isPlain(key) else { return Trouble.key.words(provider.name) }
         // A key goes only to its own company.
-        if let owner = Self.whose(key), owner != self { return "This is a key for \(owner.name), so it only goes there." }
+        let owner = Self.whose(key)
+        if let name = owner?.name ?? Tongue.whose(key)?.name, owner != self { return "This is a key for \(name), so it only goes there." }
         let usual = models.first.flatMap { $0.id == pick ? nil : self.provider($0.id) }
         return await provider.trouble(with: key, or: usual)?.words(provider.name)
     }

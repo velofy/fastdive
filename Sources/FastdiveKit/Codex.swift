@@ -114,10 +114,19 @@ public enum Codex {
     }
 
     /// Where Codex keeps what is the person's.
-    static var home: String {
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"] ?? "\(NSHomeDirectory())/.codex"
-        return whole(home) ?? home
-    }
+    static var home: String { whole(Box.home.path) ?? Box.home.path }
+
+    /// macOS has many helpers that do things for a program: they open an app, write its settings, or
+    /// press keys. They would do it outside the lock. So it reaches only those that it needs for a
+    /// safe connection, for its sign-in, and for the rules that a company has for Codex.
+    static let alone = """
+        (deny appleevent-send lsopen job-creation signal process-info* user-preference* mach-register mach-lookup)
+        (allow signal process-info* (target same-sandbox))
+        (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+        (allow user-preference-read (preference-domain "com.openai.codex"))
+        (allow mach-lookup \(["com.apple.trustd", "com.apple.trustd.agent", "com.apple.SecurityServer", "com.apple.SystemConfiguration.configd", "com.apple.cfprefsd.agent",
+                              "com.apple.cfprefsd.daemon", "com.apple.system.opendirectoryd.libinfo"].map { "(global-name \"\($0)\")" }.joined(separator: " ")))
+        """
 
     /// Starts the program so that it can do no more than it must. The first thing is what to run.
     static func locked(_ program: String, home: String = home, state: String? = nil) -> [String] {
@@ -133,6 +142,7 @@ public enum Codex {
         (allow default)
         (deny process-exec*)
         (allow process-exec* \(list("literal", [program])))
+        \(alone)
         (deny file-read* \(list("subpath", words + words.compactMap(whole))))
         (deny file-write*)
         (allow file-write* \(list("subpath", ["/dev", "\(NSHomeDirectory())/Library/Keychains"] + [state].compactMap { $0 })))

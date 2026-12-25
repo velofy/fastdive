@@ -22,8 +22,19 @@ public enum Elsewhere {
     public static func keep(_ address: URL, model: Model, key: String = "") -> Bool {
         host = address
         Brain.other.choose(model)
-        return key.isEmpty || Brain.whose(key) == nil && Keychain.own.save(key, as: Brain.other.rawValue)
+        return key.isEmpty || Brain.whose(key) == nil && hold(key)
     }
+
+    /// Keeps the key together with its address. Any program can write the setting that has the address,
+    /// and with another one there, the key must not follow.
+    @discardableResult
+    static func hold(_ key: String, in defaults: UserDefaults = .standard, keys: Keychain = .own) -> Bool {
+        host(in: defaults).map { keys.save("\($0.absoluteString) \(key)", as: Brain.other.rawValue) } ?? false
+    }
+
+    /// The key that is kept for this address, if it is the one in use. macOS may ask the person first,
+    /// so this is not for the main thread.
+    public static func key(for address: URL) -> String { means().map { key(in: $0, for: address) } ?? "" }
 
     /// Forgets the address, its key and its model.
     public static func forget() {
@@ -46,7 +57,7 @@ public enum Elsewhere {
     /// while, and this way it can't meet an address that came later.
     static func means(in defaults: UserDefaults = .standard, keys: Keychain = .own) -> String? {
         while let host = host(in: defaults) {
-            let key = keys.read(Brain.other.rawValue) ?? ""
+            let key = key(in: keys.read(Brain.other.rawValue) ?? "", for: host)
             // It can change while macOS asks the person about the key.
             if host == self.host(in: defaults) { return "\(host.absoluteString) \(key)" }
         }
@@ -113,6 +124,9 @@ public enum Elsewhere {
 
     private static func place(_ address: URL) -> Place { place(address.host() ?? "") }
 
+    /// On this Mac or in the person's own network.
+    static func isNear(_ address: URL) -> Bool { place(address) != .far }
+
     // MARK: What the person reads
 
     /// Where the words go now.
@@ -124,7 +138,7 @@ public enum Elsewhere {
         let what = "Your words" + (sees ? " and a picture of the screen" : "")
         guard let address else { return "\(what) go to the address that you give. With a model on this Mac, nothing leaves it." }
         // https://docs.ollama.com/cloud
-        if isOllama(address), isAway(model) { return "\(what) go to the servers of Ollama on the internet, because this model runs there." }
+        if isOllama(address), isNear(address), isAway(model) { return "\(what) go to the servers of Ollama on the internet, because this model runs there." }
         let name = name(address)
         switch place(address) {
         case .mac where isOllama(address): return "\(what) go to Ollama on this Mac, and nothing leaves it."
@@ -155,13 +169,12 @@ public enum Elsewhere {
 
     static var company: Company? {
         guard let host else { return nil }
-        let isNear = place(host) != .far
         return Company(
             name: name(host), host: host, path: "chat/completions", about: "models", page: nil, models: [], goes: goes,
             // The others would not know it, or call it by another name.
             // https://docs.ollama.com/api/openai-compatibility
             calm: isOllama(host) ? ["": ["reasoning_effort": "none"]] : [:],
-            most: ("max_tokens", 8000), patience: isNear ? 180 : 60)
+            most: ("max_tokens", 8000), patience: isNear(host) ? 180 : 60)
     }
 
     // MARK: To find it
@@ -185,10 +198,10 @@ public enum Elsewhere {
 
     @MainActor
     static func near(_ all: [(name: String, address: URL)]) async -> [Program] {
-        let channel = Channel()
-        defer { channel.close() }
         var found: [Program] = []
         for one in all {
+            let channel = Channel(to: one.address)
+            defer { channel.close() }
             let models = one.name == "Ollama" ? await ollama(one.address, "", channel) : await studio(one.address, "", channel)
             if let models { found.append(Program(name: one.name, address: one.address, models: models)) }
         }
@@ -204,7 +217,7 @@ public enum Elsewhere {
         let name = name(address)
         if let owner = Brain.whose(key) { return ([], "This is a key for \(owner.name), so it only goes there.") }
         guard Brain.isPlain(key) else { return ([], Trouble.key.words(name)) }
-        let channel = Channel()
+        let channel = Channel(to: address)
         defer { channel.close() }
         // These two tell more about their models in their own words.
         if place(address) != .far {
@@ -237,6 +250,9 @@ public enum Elsewhere {
         var models: [Model] = []
         for one in list["models"].items.prefix(100) {
             let name = one["name"].string
+            // One can run on the servers of Ollama under any name. Only a name that says so is taken, as
+            // `goes` would promise that nothing leaves this Mac.
+            guard one["remote_host"].string.isEmpty || isAway(name) else { continue }
             let more = JSON(await send(whole(address, "/api/show"), key, channel, body: ["model": .text(name)]).body) ?? .null
             let can = more["capabilities"].items.map(\.string)
             if can.contains("tools") { models.append(Model(name, name, sees: can.contains("vision"))) }

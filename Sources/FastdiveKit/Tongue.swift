@@ -184,7 +184,8 @@ public enum Tongue: String, CaseIterable, Sendable {
     public func test(_ key: String) async -> String? {
         // Every key is plain letters. Anything else was copied by mistake, and stays here.
         guard !key.isEmpty, key.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7F }) else { return Trouble.key.words(name) }
-        if let owner = Brain.whose(key), Self.whose(key) != self { return "This is a key for \(owner.name), so it only goes there." }
+        // A key goes only to its own company.
+        if let owner = Brain.whose(key)?.name ?? Self.whose(key)?.name, Self.whose(key) != self { return "This is a key for \(owner), so it only goes there." }
         let about = self == .elevenlabs ? "v1/models" : self == .google ? GoogleSpeaker.about : "v1/models/\(OpenAISpeaker.model)"
         let trouble = await ask(about, key: key).trouble
         // A key of ElevenLabs can be for speech alone, and then it may not even ask this.

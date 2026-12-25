@@ -165,7 +165,7 @@ extension Provider {
     /// Asks something that costs nothing.
     @MainActor
     func ask(_ url: URL, key: String) async -> Channel.Answer {
-        let channel = Channel()
+        let channel = Channel(to: url)
         defer { channel.close() }
         return await withCheckedContinuation { done in channel.send(request(url, key: key)) { done.resume(returning: $0) } }
     }

@@ -352,7 +352,8 @@ struct CodexTests {
     /// Whole runs with a small program that plays Codex, so that macOS really holds it.
     @Test func itIsLockedInAndLeavesNothing() async throws {
         let files = FileManager.default
-        let all = files.temporaryDirectory.appending(path: "codex-test-\(UUID().uuidString)")
+        // Signs that mean something in the rules of macOS don't open them.
+        let all = files.temporaryDirectory.appending(path: "codex-test \"é\" (it's) [a+b] \\ $x.*-\(UUID().uuidString)")
         let (package, home) = (all.appending(path: "codex"), all.appending(path: "home"))
         let inside = all.appending(path: "codex-darwin-arm64/vendor/aarch64-apple-darwin/bin")
         defer { try? files.removeItem(at: all) }
@@ -364,7 +365,7 @@ struct CodexTests {
         #expect(Codex.program(script.path) == nil)
         try "Say banana.".write(to: home.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
         try Self.source.write(to: all.appending(path: "codex.c"), atomically: true, encoding: .utf8)
-        #expect(ClaudeCode.run("/usr/bin/cc", ["-o", program.path, all.appending(path: "codex.c").path], timeout: 60).status == 0)
+        #expect(ClaudeCode.run("/usr/bin/cc", ["-framework", "CoreFoundation", "-o", program.path, all.appending(path: "codex.c").path], timeout: 60).status == 0)
         let real = try #require(Codex.program(script.path))
         #expect(real.hasSuffix("/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"))
 
@@ -374,6 +375,18 @@ struct CodexTests {
         let line = Codex.locked(real, home: "\(place)/home", state: state)
         let told = ClaudeCode.run(line[0], line.dropFirst() + ["try", "\(place)/home", state], timeout: 10).out
         #expect(told == "start no\nread no\nwrite home no\nwrite else no\nwrite sign-in yes\nwrite own yes\n")
+        // Nothing that macOS would do for it outside the lock.
+        let other = Process(), planted = "co.velofy.fastdive-test-\(UUID().uuidString)"
+        (other.executableURL, other.arguments, other.environment) = (URL(filePath: real), ["wait"], ["SECRET": "PLANTED"])
+        try other.run()
+        defer { other.terminate(); ClaudeCode.run("/usr/bin/defaults", ["delete", planted], timeout: 5) }
+        let around = ["around", planted, "\(other.processIdentifier)"]
+        func settings() -> Bool { ClaudeCode.run("/usr/bin/defaults", ["read", planted, "a"], timeout: 5).status == 0 }
+        #expect(ClaudeCode.run(real, around + ["\(place)/home", state], timeout: 10).out == "helpers yes\nothers yes\nmove yes\ncaches yes\n" && settings())
+        try files.removeItem(atPath: "\(place)/home/rules")
+        ClaudeCode.run("/usr/bin/defaults", ["delete", planted], timeout: 5)
+        let shut = "helpers no\nothers no\nmove no\ncaches no\n"
+        #expect(ClaudeCode.run(line[0], line.dropFirst() + around + ["\(place)/home", state], timeout: 10).out == shut && !settings())
 
         // A whole talk through the pipes.
         func rooms() -> [String] { (try? files.contentsOfDirectory(atPath: Codex.Room.all.path)) ?? [] }
@@ -388,6 +401,9 @@ struct CodexTests {
         let signedIn = URL(filePath: "\(place)/home"), box = Box(program: URL(filePath: real), home: signedIn)
         defer { box.close() }
         let start = try box.open(prompt: "p", task: "t")
+        // The same in the box, up to the name of the program.
+        let inBox = start.prefix(through: try #require(start.firstIndex(of: real))) + around + ["\(place)/home", box.room.path]
+        #expect(ClaudeCode.run("/bin/sh", Array(inBox), timeout: 10).out == shut && !settings())
         #expect(!start.contains { $0.hasPrefix("features.goals=") || $0.hasPrefix("notify=") } && start.contains("web_search=\"indexed\"") && start.contains("features.shell_tool=false"))
         #expect(Box.obstacle(script.path, home: signedIn) == nil)
         try Data().write(to: URL(filePath: "\(real)-has-no-search"))
@@ -396,11 +412,15 @@ struct CodexTests {
     }
 
     private static let source = #"""
+    #include <CoreFoundation/CoreFoundation.h>
     #include <fcntl.h>
+    #include <signal.h>
     #include <spawn.h>
     #include <stdio.h>
     #include <stdlib.h>
     #include <string.h>
+    #include <sys/stat.h>
+    #include <sys/sysctl.h>
     #include <sys/wait.h>
     #include <unistd.h>
 
@@ -409,6 +429,16 @@ struct CodexTests {
         char path[4096];
         snprintf(path, sizeof path, "%s/%s", folder, name);
         return open(path, O_CREAT | O_WRONLY, 0600) >= 0;
+    }
+
+    /// 0 when macOS lets this program do it.
+    extern int sandbox_check(pid_t, const char *, int, ...);
+
+    static int others(int pid) {
+        int what[] = {CTL_KERN, KERN_PROCARGS2, pid};
+        size_t size = 1 << 20;
+        char *all = calloc(1, size);
+        return kill(pid, 0) == 0 || (sysctl(what, 3, all, &size, 0, 0) == 0 && memmem(all, size, "PLANTED", 7));
     }
 
     int main(int n, char **with) {
@@ -425,6 +455,24 @@ struct CodexTests {
             tells("write else", writes("/private/tmp", "codex-test-file"));
             tells("write sign-in", writes(with[2], ".auth-new") && writes(with[2], "auth.json"));
             tells("write own", writes(with[3], "log"));
+            return 0;
+        }
+        if (!strcmp(with[1], "wait")) return sleep(20);
+        if (!strcmp(with[1], "around")) {
+            CFStringRef app = CFStringCreateWithCString(0, with[2], kCFStringEncodingUTF8);
+            const int name = 2;
+            tells("helpers", !sandbox_check(getpid(), "lsopen", 0) || !sandbox_check(getpid(), "mach-lookup", name, "com.apple.pasteboard.1") || !sandbox_check(getpid(), "mach-lookup", name, "com.apple.windowserver.active"));
+            CFPreferencesSetAppValue(CFSTR("a"), CFSTR("b"), app);
+            CFPreferencesAppSynchronize(app);
+            tells("others", others(atoi(with[3])));
+            char from[4096];
+            snprintf(from, sizeof from, "%s/rules", with[5]);
+            snprintf(path, sizeof path, "%s/rules", with[4]);
+            mkdir(from, 0700);
+            tells("move", rename(from, path) == 0);
+            snprintf(path, sizeof path, "/Library/Caches/%s", with[2]);
+            tells("caches", open(path, O_CREAT | O_WRONLY, 0600) >= 0);
+            unlink(path);
             return 0;
         }
         if (!strcmp(with[1], "debug")) { puts("{\"models\":[{\"slug\":\"gpt-other\",\"tool_mode\":\"code_mode_only\"}]}"); return 0; }
