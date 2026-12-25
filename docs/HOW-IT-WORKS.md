@@ -1,23 +1,28 @@
 # How Fastdive works
 
 ```
-you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6)
+you speak ─► Voice ─► engine ─► a model (one warm session, Claude Code unless you choose another)
                         ▲  │            │
              Eyes ──────┘  └─► Hands ◄──┘ steps, while they are still being written
 ```
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
+| Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to the model, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
+<<<<<<< HEAD
 | Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Own (keeps those hands out of Fastdive's own windows and menu), Watch (your takeover), and the session: Claude Code, or the API of Claude, Gemini or OpenAI. |
 | App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
+=======
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), the voices, and the session: Claude Code, Codex, or an API. See [What it thinks with](#what-it-thinks-with). |
+| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup, and the control panel with one file for each section. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
+>>>>>>> br-docs
 | Hook | `Sources/fastdive-hook` | A small program that Claude Code or Codex runs when it needs your okay. It brings the question to Fastdive and the answer back. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
 
 ## Why it's fast
 
-Nothing waits for its turn.
+Nothing waits for its turn. The times here are from Claude Code with Sonnet 5.6. Others can be slower or faster.
 
 - Claude Code is already running when you speak.
 - The voice runs on the Neural Engine, and makes a whole sentence at once. In our tests, the sound was there 50 to 140 ms after the words, in every language, and about a fifth of a second later when the voice had to be loaded into memory first. It speaks while Claude still writes.
@@ -32,13 +37,41 @@ Nothing waits for its turn.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 
+## What it thinks with
+
+The engine speaks the lines of Claude Code and no other language. Every session takes those lines and answers with them, so the engine doesn't notice which one it is. The rules about asking, drawing and stopping are in the engine, so they're the same for all.
+
+- **Claude Code** runs on your Mac, with Fastdive's tools and none of its own.
+- **Codex** runs as `codex app-server`, in the same way. Its settings turn off all that it can do by itself, such as commands and files. macOS holds it to that: it can start no other program, and write nothing but its own sign-in and a folder that goes when it ends. The talk is kept nowhere. Codex hands over a step only when all of it is written, so its first one comes a little later.
+- **Anthropic, OpenAI and Google** each have an API of their own, and a file of their own.
+- **All others** take the Chat Completions of OpenAI, more or less. `Chat.swift` is the one client for them. `Company.swift` is the table of what differs: where requests go, how a model is told to think little, how many pictures it takes, and whether a tool may answer with one.
+
+Every model is told to think as little as it can, because an answer has to feel instant. A picture goes only to a model that can see. Any other gets the numbered list of the controls, takes each control by its number, never guesses a place, and says so when it can't see something.
+
+A key is checked with a free question to its own company before it's kept. Many keys tell by their first letters whose they are, and Fastdive sends such a key to nobody else. An address of your own needs https outside your own network. A new address drops the key of the old one.
+
+## Settings by voice
+
+"Use a female voice", "think with Codex" and "open the control panel" need no model. `SpokenSettings.swift` takes them only when they are all that was said, so "the female voice in this song is great" changes nothing. It knows them in English, in Hindi and in a mix of both. What it thinks with changes only after its name, and not during a call or a film. Nobody on the phone line can do it, and no page and no model can get there.
+
+Fastdive's own hand can't press anything in its own windows (`Own.swift`). Otherwise a page could tell a model to turn the questions off, or to send the screen somewhere else.
+
+## Background jobs
+
+A job is a Claude Code or a Codex of its own. It doesn't matter what Fastdive thinks with. Pages can hold words that try to give it orders, so a fence keeps the Mac safe, and not its good sense.
+
+- **Claude Code** can search the web, read pages, and write Markdown in the one folder of the job.
+- **Codex** has only the web search, which runs at OpenAI. macOS shuts it in as well (`Box.swift`): it can start no other program, read nothing of yours but its own sign-in, and write only its own files. So it says its document, and Fastdive writes it down. If it tries a command, the job ends.
+
+If the job would go to another company than the one that Fastdive thinks with, Fastdive asks you first, once.
+
 ## Who it listens to
 
-Words without its name have to sound like a request, from the first word to the last. For about ten seconds after an answer the two of you are talking, so anything may be a request. Those that do go to Claude with a note that nobody said the name. If they were for somebody else, Claude answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history.
+Words without its name have to sound like a request, from the first word to the last. For about ten seconds after an answer the two of you are talking, so anything may be a request. Those that do go to the model with a note that nobody said the name. If they were for somebody else, it answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history.
 
 While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
 
-A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either. When one question takes the place of another, the new one takes no yes for about a second, because that yes can still be meant for the first. The question says what the step itself says, such as the command or the button, and only then what Claude thinks it does.
+A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either. When one question takes the place of another, the new one takes no yes for about a second, because that yes can still be meant for the first. The question says what the step itself says, such as the command or the button, and only then what the model thinks it does.
 
 ## Coding agents
 
