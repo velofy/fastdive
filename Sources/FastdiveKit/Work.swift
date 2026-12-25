@@ -188,8 +188,9 @@ public final class Work {
         // Another version may not know the flags of the fence, and without the fence no job runs.
         if who == .codex {
             if complaint.contains("unexpected argument") || complaint.contains("invalid value") { return "This version of Codex does not know what keeps a job safe. Run “codex update” in Terminal." }
-            // What it says when it fails can also be code.
-            return complaint.isEmpty || complaint.contains("{") ? "Codex stopped." : String(complaint.prefix(200))
+            // It always warns of something that the box keeps from it, and what went wrong can be code.
+            let trouble = complaint.split(separator: "\n").filter { !$0.lowercased().hasPrefix("warning") }.joined(separator: " ")
+            return trouble.isEmpty || trouble.contains("{") ? "Codex stopped." : String(trouble.prefix(200))
         }
         if complaint.contains("unknown option") { return "Your Claude Code is too old for this. Run “claude update” in Terminal." }
         return complaint.isEmpty ? "Claude Code stopped." : String(complaint.prefix(200))

@@ -69,6 +69,7 @@ struct Box {
     /// Makes the room and answers with what starts Codex in it, for /bin/sh. The task goes in through
     /// a file, because everybody on this Mac can see the words that a program is started with.
     func open(prompt: String, task: String) throws -> [String] {
+        Self.sweep()
         try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try prompt.write(to: room.appending(path: "prompt"), atomically: true, encoding: .utf8)
         try task.write(to: room.appending(path: "task"), atomically: true, encoding: .utf8)
@@ -86,6 +87,15 @@ struct Box {
     func close() {
         try? FileManager.default.removeItem(at: room)
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [room] in try? FileManager.default.removeItem(at: room) }
+    }
+
+    /// Clears away what an app that was killed had to leave.
+    private static func sweep() {
+        let files = FileManager.default, all = try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
+        for room in all ?? [] where room.lastPathComponent.hasPrefix("fastdive-job-") {
+            let last = try? room.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let last, last < Date() - 86400 { try? files.removeItem(at: room) }
+        }
     }
 
     /// The folder of the version, if it has one: the program finds its other half through that.

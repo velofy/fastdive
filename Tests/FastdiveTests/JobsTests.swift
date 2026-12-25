@@ -27,7 +27,9 @@ final class JobsTests {
         ["jobsTold", "jobsTold.codex"].forEach { UserDefaults.standard.set(true, forKey: $0) }
     }
 
-    deinit {
+    isolated deinit {
+        // A job that still goes would leave its room.
+        kept?.all.forEach { kept?.stop($0) }
         try? FileManager.default.removeItem(at: place)
         Self.forget()
     }
@@ -415,7 +417,7 @@ final class JobsTests {
         (#"echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit."}}'; exec sleep 30"#, "You have hit your usage limit."),
         (#"printf '%s\n' '{"type":"turn.failed","error":{"message":"{\"detail\":\"no\"}"}}'; exec sleep 30"#, "Codex stopped."),
         ("echo \"error: unexpected argument '--ignore-user-config' found\" >&2; exit 2", "This version of Codex does not know what keeps a job safe. Run “codex update” in Terminal."),
-        ("exit 1", "Codex stopped."),
+        ("echo 'WARNING: proceeding, even though: Operation not permitted' >&2; exit 1", "Codex stopped."),
     ])
     func aProblemOfCodexIsTold(_ script: String, _ words: String) async throws {
         dive.brain = .codex
