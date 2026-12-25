@@ -98,6 +98,7 @@ struct Chat: Provider {
         ]
         body = body.with(company.most.name, .init(integerLiteral: company.most.tokens))
         if company.keepsTalk { body = body.with("prompt_cache_key", .text(talk)) }
+        if let first = company.askToKeep, model.hasPrefix(first) { body = body.with("cache_control", ["type": "ephemeral"]) }
         for more in [company.more, company.calm[model] ?? company.calm[""] ?? [:]] {
             if case .object(let all) = more { all.forEach { body = body.with($0.key, $0.value) } }
         }
@@ -299,7 +300,9 @@ private final class ChatReader: Reader {
         case "error": return [.ends(.odd(why))]
         default: break
         }
-        let heard = give { _ in true }
+        // A call that was cut off at the longest answer never runs.
+        let isCut = why == "length" || why == "model_length"
+        let heard = give { !isCut || JSON(Data($0.utf8)) != nil }
         if thinking != .never {
             let own = details.isEmpty ? thoughts.map { (key: $0.key, value: JSON.text($0.value)) } : [(key: "reasoning_details", value: .list(details))]
             if !own.isEmpty { round.said.append(.object(own)) }
@@ -307,8 +310,8 @@ private final class ChatReader: Reader {
         if !round.text.isEmpty || !round.calls.isEmpty {
             var answer: JSON = ["role": "assistant", "content": round.text.isEmpty ? .null : .text(round.text)]
             if !round.calls.isEmpty {
-                // Each goes back as it was written, and what is not whole does not go back.
-                answer = answer.with("tool_calls", .list(calls.map { call in
+                // Each goes back as it was written, unless that is no JSON.
+                answer = answer.with("tool_calls", .list(calls.filter(\.given).map { call in
                     ["id": .text(call.id), "type": "function",
                      "function": ["name": .text(call.name), "arguments": .text(JSON(Data(call.input.utf8)) == nil ? "{}" : call.input)]]
                 }))

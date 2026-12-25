@@ -118,7 +118,8 @@ public enum Elsewhere {
     /// Where the words go now.
     public static var goes: String { goes(to: host, model: Brain.other.pick, sees: host == nil || sees) }
 
-    /// Where the words would go, for a model at this address.
+    /// Where the words would go, for a model at this address. The sentence with " go to " says all
+    /// that counts, because only that one is spoken.
     public static func goes(to address: URL?, model: String, sees: Bool) -> String {
         let what = "Your words" + (sees ? " and a picture of the screen" : "")
         guard let address else { return "\(what) go to the address that you give. With a model on this Mac, nothing leaves it." }
@@ -126,9 +127,9 @@ public enum Elsewhere {
         if isOllama(address), isAway(model) { return "\(what) go to the servers of Ollama on the internet, because this model runs there." }
         let name = name(address)
         switch place(address) {
-        case .mac where isOllama(address): return "\(what) go to Ollama on this Mac. Nothing leaves this Mac."
-        case .mac: return "\(what) go to \(name) on this Mac. Nothing leaves this Mac, unless that program passes it on."
-        case .near where address.scheme == "http": return "\(what) go to \(name) in your own network. Without https, others in that network could read along."
+        case .mac where isOllama(address): return "\(what) go to Ollama on this Mac, and nothing leaves it."
+        case .mac: return "\(what) go to \(name) on this Mac, and nothing leaves it unless that program passes it on."
+        case .near where address.scheme == "http": return "\(what) go to \(name) in your own network, and others there could read along without https."
         case .near: return "\(what) go to \(name) in your own network."
         case .far: return "\(what) go to \(name), the address that you gave."
         }

@@ -107,6 +107,12 @@ struct ChatTests {
         #expect(system.hasPrefix("Hello.") && system.contains("pixels of the picture") && !system.contains("can't see"))
     }
 
+    /// Claude reads the same again for less only when asked, also through OpenRouter.
+    @Test func onlyClaudeIsAskedToKeepWhatItRead() {
+        func asks(_ company: Company, _ model: String) -> Bool { Chat(company, model: model).body(system: "", tools: [], turns: [])["cache_control"]["type"].string == "ephemeral" }
+        #expect(asks(.openrouter, "anthropic/claude-sonnet-5.6") && asks(.openrouter, "anthropic/new") && !asks(.openrouter, "openai/gpt-6.1-terra") && !asks(.together, "anthropic/new"))
+    }
+
     /// A company takes only so many pictures. The newest are what counts.
     @Test func onlyTheNewestPicturesGo() async throws {
         let mock = try await Mock()
@@ -161,6 +167,16 @@ struct ChatTests {
             #expect(calls.map { $0["name"].string } == ["act", "look"] && calls[0]["arguments"].string == click.input)
             #expect(mock.requests[1].body["messages"].items.filter { $0["role"].string == "tool" }.count == 2)
         }
+    }
+
+    /// The longest answer can end in the middle of a call. That one must not run.
+    @Test func aCallThatIsCutOffDoesNotRun() async throws {
+        let steps = [.head(200)] + side.call("act", click.input, at: 0) + side.opens("look", at: 1) + side.grows(#"{"part":[1"#, at: 1) + [side.ends("length")]
+        let mock = try await Mock(steps, side.says("One."))
+        let play = Play(chat(.groq, mock))
+        #expect(await play.finish("click and look")?.text == "One." && play.times("step") == 1)
+        let sent = mock.requests[1].body["messages"].items
+        #expect(sent[2]["tool_calls"].items.map { $0["function"]["name"].string } == ["act"] && sent.filter { $0["role"].string == "tool" }.count == 1)
     }
 
     /// The first call runs as soon as the next one begins.
