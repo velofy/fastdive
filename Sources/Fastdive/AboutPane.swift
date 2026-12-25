@@ -34,7 +34,7 @@ struct AboutPane: View {
             PanelSwitch("Open at Login", login.waits ? "macOS wants your okay first. Allow Fastdive under Login Items." : login.problem ?? "It is there when you turn on your Mac.", on: $login.on)
             if login.waits { PanelRow("Login Items", "In System Settings.") { Button("Open…") { SMAppService.openSystemSettingsLoginItems() } } }
         }
-        PanelGroup("Start Anew") {
+        PanelGroup {
             PanelRow("Start Over", "It forgets this conversation. All else stays.") { Button("Start Over") { dive.forget() } }
             PanelRow("Reset the Settings", "Every switch and choice goes back to how it came.") { Button("Reset…") { login.asks = true } }
         }

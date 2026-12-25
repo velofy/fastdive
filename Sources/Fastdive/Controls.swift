@@ -142,6 +142,13 @@ final class ControlsWindow: NSWindow {
     /// Escape, when nothing in the window wants it.
     override func cancelOperation(_ sender: Any?) { performClose(nil) }
 
+    /// Tab can go to a control below the edge, and SwiftUI does not follow it there.
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        guard super.makeFirstResponder(responder) else { return false }
+        if Keys.own.move, let view = responder as? NSView { view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -30)) }
+        return true
+    }
+
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .keyDown where [kVK_Tab, kVK_UpArrow, kVK_DownArrow].contains(Int(event.keyCode)): Keys.own.move = true
@@ -205,7 +212,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Mascot(dive: dive, height: 30, look: look)
+                Mascot(dive: dive, height: 30, look: look).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Fastdive").font(.system(size: 13, weight: .semibold, design: .rounded))
                     Text(dive.status).font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)

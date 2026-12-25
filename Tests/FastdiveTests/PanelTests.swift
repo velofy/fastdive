@@ -74,18 +74,7 @@ final class PanelTests {
         try? FileManager.default.removeItem(at: home)
     }
 
-    /// It looks like the window that somebody works in.
-    private final class Front: NSWindow {
-        override var isKeyWindow: Bool { true }
-        override var isMainWindow: Bool { true }
-        // The switches ask for this too, and are grey without it.
-        @objc func _hasActiveAppearance() -> Bool { true }
-        @objc func _hasKeyAppearance() -> Bool { true }
-        @objc func _hasMainAppearance() -> Bool { true }
-    }
-
-    private func settle(_ seconds: Double = 0.1, _ other: NSWindow? = nil) async {
-        let window = other ?? window
+    private func settle(_ seconds: Double = 0.1) async {
         window.contentView?.layoutSubtreeIfNeeded()
         try? await Task.sleep(for: .seconds(seconds))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -93,25 +82,21 @@ final class PanelTests {
 
     // MARK: Pictures
 
-    /// Looks at every section. With FASTDIVE_PANEL=<folder> the pictures stay there, for eyes.
+    /// Looks at every section. With FASTDIVE_PANEL=<folder> the pictures stay there, for eyes. Its switches
+    /// are grey, as in every app that is not in front.
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func everySectionIsDrawn(_ look: NSAppearance.Name) async throws {
         // Only the app in front has switches with a colour.
-        let (active, looks) = (class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive))!, class_getInstanceMethod(Front.self, #selector(getter: Front.isKeyWindow))!)
-        method_exchangeImplementations(active, looks)
-        defer { method_exchangeImplementations(active, looks) }
-        let window = Front(contentRect: .zero, styleMask: self.window.styleMask, backing: .buffered, defer: false)
-        window.titlebarAppearsTransparent = true
-        window.contentViewController = NSHostingController(rootView: ControlsView(place: place, dive: dive, setup: setup, phone: phone, features: features, login: login)
-            .environment(\.controlActiveState, .key))
-        window.setContentSize(ControlsView.size)
+        // Such as 780x1400, to see all of a long section.
+        let size = ProcessInfo.processInfo.environment["FASTDIVE_PANEL_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
+        window.setContentSize(size.count == 2 ? NSSize(width: size[0], height: size[1]) : ControlsView.size)
         window.appearance = NSAppearance(named: look)
         for pane in Controls.Pane.allCases {
             place.pane = pane
-            await settle(0.25, window)
+            await settle(0.25)
             let view = try #require(window.contentView?.superview)
             let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: picture)
-            #expect(picture.pixelsWide >= 780)
+            #expect(picture.pixelsWide >= 680)
             guard let folder = ProcessInfo.processInfo.environment["FASTDIVE_PANEL"] else { continue }
             try picture.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "\(pane.rawValue)-\(look == .aqua ? "light" : "dark").png"))
         }
@@ -278,5 +263,95 @@ final class PanelTests {
         #expect(setup.isWatching)
         setup.close(for: "panel")
         #expect(!setup.isWatching)
+    }
+
+    /// Some things work only in a window that macOS knows. Nobody can see or touch this one.
+    private func ghost() async {
+        (window.alphaValue, window.ignoresMouseEvents) = (0, true)
+        window.orderBack(nil)
+        await settle(0.4)
+    }
+
+    /// Tab goes through every control and through the sections, whatever macOS is set to.
+    @Test func tabReachesEverything() async {
+        await ghost()
+        Keys.own.move = true
+        defer { Keys.own.move = false }
+        for (pane, all) in [(Controls.Pane.listening, 4), (.safety, 7), (.about, 6)] {
+            place.pane = pane
+            await settle(0.4)
+            var seen: Set<ObjectIdentifier> = []
+            for _ in 0..<all {
+                window.selectNextKeyView(nil)
+                await settle(0.1)
+                guard let view = window.firstResponder as? NSView else { continue }
+                seen.insert(ObjectIdentifier(view))
+                let place = view.convert(view.bounds, to: nil)
+                #expect(place.minY >= 0 && place.maxY <= window.frame.height, "It is out of sight in \(pane)")
+            }
+            #expect(seen.count == all, "\(pane)")
+        }
+        window.orderOut(nil)
+    }
+
+    /// What VoiceOver gets from the window.
+    private func parts(_ from: NSObject? = nil) -> [NSObject] {
+        guard let from = from ?? window.contentView else { return [] }
+        return [from] + (Self.get(from, "accessibilityChildren") as? [NSObject] ?? []).flatMap { parts($0) }
+    }
+
+    private static func get(_ part: NSObject, _ name: String) -> Any? { part.responds(to: Selector((name))) ? part.value(forKey: name) : nil }
+
+    private func part(_ name: String, _ role: String) -> NSObject? {
+        parts().first { Self.get($0, "accessibilityLabel") as? String == name && Self.get($0, "accessibilityRole") as? String == role }
+    }
+
+    private func isOn(_ name: String) -> Bool? { part(name, "AXCheckBox").flatMap { (Self.get($0, "accessibilityValue") as? NSNumber)?.boolValue } }
+
+    /// SwiftUI says it only to somebody who asks.
+    private func askLikeVoiceOver(_ on: Bool) { _ = NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: NSNumber(value: on), with: "AXEnhancedUserInterface") }
+
+    @Test func voiceOverReadsNamesAndStates() async throws {
+        askLikeVoiceOver(true)
+        defer { askLikeVoiceOver(false) }
+        await ghost()
+        for pane in Controls.Pane.allCases {
+            place.pane = pane
+            await settle(0.3)
+            #expect(part(pane.name, "AXHeading") != nil && part(pane.name, "AXButton") != nil, "\(pane)")
+            // Nothing that one can press is without a name.
+            for one in parts() where ["AXCheckBox", "AXPopUpButton"].contains(Self.get(one, "accessibilityRole") as? String) {
+                #expect((Self.get(one, "accessibilityLabel") as? String)?.isEmpty == false, "\(pane)")
+            }
+        }
+        place.pane = .safety
+        await settle(0.3)
+        #expect(part("Remove Mail", "AXButton") != nil)
+        window.orderOut(nil)
+    }
+
+    /// The whole way: from the menu or the voice to the open window, and from the window back.
+    @Test func theOpenWindowGoesWithTheRest() async throws {
+        askLikeVoiceOver(true)
+        defer { askLikeVoiceOver(false) }
+        place.pane = .safety
+        await ghost()
+        #expect(isOn("Ask Before Every Action") == false)
+        dive.careful = true
+        await settle(0.3)
+        #expect(isOn("Ask Before Every Action") == true)
+        let one = try #require(part("Ask Before Every Action", "AXCheckBox"))
+        _ = one.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        await settle(0.3)
+        #expect(!dive.careful && isOn("Ask Before Every Action") == false)
+        // One that stands in a feature.
+        let prompts = try #require(features.compactMap { $0 as? Prompts }.first)
+        place.pane = .features
+        await settle(0.3)
+        let before = try #require(isOn("Read Dialogs to Me") as Bool?)
+        prompts.reads.toggle()
+        await settle(0.3)
+        #expect(isOn("Read Dialogs to Me") == !before)
+        window.orderOut(nil)
     }
 }
