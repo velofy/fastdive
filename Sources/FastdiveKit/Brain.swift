@@ -26,7 +26,8 @@ public enum Brain: String, CaseIterable, Sendable {
     /// It is a program on this Mac that the person signs in to, and takes no key.
     public var isProgram: Bool { self == .code || self == .codex }
 
-    /// Where the words and the picture of the screen go.
+    /// Where the words and the picture of the screen go. One sentence has " go to " in it, and
+    /// Fastdive speaks that one when somebody chooses another brain by voice.
     public var goes: String {
         switch self {
         case .code: "Your words and a picture of the screen go to Anthropic, through your own Claude account."
@@ -35,7 +36,7 @@ public enum Brain: String, CaseIterable, Sendable {
         case .gemini: "New, and not tried much yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
         case .openai: "New, and not tried much yet. Your words and a picture of the screen go to OpenAI, with your own key. You pay OpenAI for what you use."
         case .other: Elsewhere.goes
-        default: company.map { "New, and not tried much yet. Your words\(sees ? " and a picture of the screen" : "") go to \($0.name), with your own key. You pay \($0.name) for what you use. \($0.goes)" } ?? ""
+        default: company.map { "New, and not tried much yet. Your words\(sees ? " and a picture of the screen" : "") go to \($0.name)\($0.onward), with your own key. You pay \($0.name) for what you use. \($0.goes)" } ?? ""
         }
     }
 
@@ -100,12 +101,15 @@ public enum Brain: String, CaseIterable, Sendable {
         return (key == nil ? .missing : .ready, key)
     }
 
-    /// `refused` is called when a key turns out to be no good.
+    /// `refused` is called when a key, or a sign-in, turns out to be no good.
     @MainActor
     public func session(with means: String, refused: @escaping () -> Void) -> Session {
         switch self {
         case .code: ClaudeSession(path: means, model: pick)
-        case .codex: CodexSession(path: means, model: pick)
+        case .codex: CodexSession(path: means, model: pick) {
+                Codex.lose()
+                refused()
+            }
         default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
         }
     }
