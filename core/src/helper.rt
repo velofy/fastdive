@@ -256,33 +256,29 @@ fn host(address: &str) -> Option<String> {
 
 // Programs
 
-const TESTS: &str = "run the tests";
-const BUILD: &str = "build the project";
-const CHECK: &str = "check the code";
-const DISCARD: &str = "throw away changes to files";
 
 /// Commands that one line can describe: the words, what they do, whether that is grave, and whether
 /// no word after them can make it anything else.
 const KNOWN: &[(&str, &str, bool, bool)] = &[
-    ("npm test", TESTS, false, false),
-    ("jest", TESTS, false, false),
-    ("vitest run", TESTS, false, false),
-    ("pytest", TESTS, false, false),
-    ("python -m pytest", TESTS, false, false),
-    ("python3 -m pytest", TESTS, false, false),
-    ("cargo test", TESTS, false, false),
-    ("go test ./...", TESTS, false, false),
-    ("swift test", TESTS, false, false),
-    ("npm build", BUILD, false, false),
-    ("cargo build", BUILD, false, false),
-    ("go build ./...", BUILD, false, false),
-    ("swift build", BUILD, false, false),
-    ("npm lint", CHECK, false, false),
-    ("npm typecheck", CHECK, false, false),
-    ("tsc", CHECK, false, false),
-    ("tsc --noEmit", CHECK, false, false),
-    ("cargo check", CHECK, false, false),
-    ("cargo clippy", CHECK, false, false),
+    ("npm test", "run the tests", false, false),
+    ("jest", "run the tests", false, false),
+    ("vitest run", "run the tests", false, false),
+    ("pytest", "run the tests", false, false),
+    ("python -m pytest", "run the tests", false, false),
+    ("python3 -m pytest", "run the tests", false, false),
+    ("cargo test", "run the tests", false, false),
+    ("go test ./...", "run the tests", false, false),
+    ("swift test", "run the tests", false, false),
+    ("npm build", "build the project", false, false),
+    ("cargo build", "build the project", false, false),
+    ("go build ./...", "build the project", false, false),
+    ("swift build", "build the project", false, false),
+    ("npm lint", "check the code", false, false),
+    ("npm typecheck", "check the code", false, false),
+    ("tsc", "check the code", false, false),
+    ("tsc --noEmit", "check the code", false, false),
+    ("cargo check", "check the code", false, false),
+    ("cargo clippy", "check the code", false, false),
     ("npm start", "start the project", false, false),
     ("npm dev", "start the project", false, false),
     ("npm format", "tidy up the code", false, false),
@@ -303,9 +299,9 @@ const KNOWN: &[(&str, &str, bool, bool)] = &[
     ("git stash clear", "throw away changes that were set aside", true, true),
     ("git reset --hard HEAD", "throw away all changes that aren’t committed", true, true),
     ("git reset --hard", "go to another version and throw away all changes that aren’t committed", true, true),
-    ("git restore", DISCARD, true, true),
-    ("git checkout --", DISCARD, true, true),
-    ("git checkout .", DISCARD, true, true),
+    ("git restore", "throw away changes to files", true, true),
+    ("git checkout --", "throw away changes to files", true, true),
+    ("git checkout .", "throw away changes to files", true, true),
     ("git clean", "delete files that git doesn’t know", true, true),
     ("git branch -D", "delete a branch", true, true),
     ("git branch -d", "delete a branch", true, true),
