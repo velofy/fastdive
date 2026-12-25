@@ -12,6 +12,13 @@ public final class Hands: @unchecked Sendable {
     private var turn = 0
     public let apps = Apps()
 
+    /// Whether a click at a place, or a key without one, would go to a window of Fastdive itself. Only the
+    /// person sets something there. See `Own`.
+    var isOwn: @MainActor (CGPoint?) -> Bool = { $0.map(Own.isHit) ?? Own.hasKeys }
+
+    /// Where its events go. A test keeps them.
+    var post: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+
     public init() {
         source?.localEventsSuppressionInterval = 0
     }
@@ -50,9 +57,30 @@ public final class Hands: @unchecked Sendable {
         }
     }
 
+    /// Stops before it does something in a window of Fastdive itself.
+    private func leaveOwn(_ place: CGPoint?, _ check: () throws -> Void) throws {
+        let isOwn = isOwn
+        // The app that the person works in may be on its way to the front.
+        for _ in 0..<20 {
+            if !DispatchQueue.main.sync(execute: { MainActor.assumeIsolated { isOwn(place) } }) { return }
+            try check()
+            pause(0.025)
+        }
+        throw Failure(why: "a window of Fastdive itself is there, and only the person can use that. Ask them to close or move it")
+    }
+
     private func perform(_ step: Command, _ display: CGRect, _ front: NSRunningApplication?, _ check: () throws -> Void) throws {
         let shift = { (p: CGPoint) in CGPoint(x: p.x + display.minX, y: p.y + display.minY) }
         let point = step.point.map(shift)
+        switch step.verb {
+        case "click", "double_click", "right_click", "choose": if let point { try leaveOwn(point, check) }
+        // What it lets go there would land in a field.
+        case "drag": for place in [point, step.end.map(shift)] { if let place { try leaveOwn(place, check) } }
+        // The click before it brings the keys to where they belong.
+        case "type": try leaveOwn(point, check)
+        case "key": if step.key.flatMap(Sound.init) == nil { try leaveOwn(nil, check) }
+        default: break
+        }
         switch step.verb {
         case "click", "double_click", "right_click":
             guard let point else { throw Failure(why: "it has no place") }
@@ -253,7 +281,7 @@ public final class Hands: @unchecked Sendable {
     private func send(_ e: CGEvent, _ flags: CGEventFlags) {
         e.flags = flags
         e.setIntegerValueField(.eventSourceUserData, value: Self.tag)
-        e.post(tap: .cghidEventTap)
+        post(e)
     }
 
     private func pause(_ seconds: Double) { usleep(UInt32(seconds * 1_000_000)) }
