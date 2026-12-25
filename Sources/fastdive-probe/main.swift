@@ -5,7 +5,8 @@
 //   fastdive-probe ask "words"     one whole request on this Mac: it moves the pointer
 //   fastdive-probe show "words"    the same in the mode that only points
 //   fastdive-probe speed "words"   times requests to Claude Code on a Mac that is only played,
-//                                  or to Codex with `speed codex "words"`
+//                                  or to Codex with `speed codex "words"`. The
+//                                  path of a Codex works too, to try another version
 //   fastdive-probe icons <folder>  the app icon and the menu bar glyph
 //   fastdive-probe window          a window to try things on, which prints what happens in it
 //   fastdive-probe dialog <kind>   a dialog that nobody sees, for the tests. See Dialogs.swift
@@ -254,8 +255,8 @@ case "eyes":
 case "ask" where words.count > 1, "show" where words.count > 1:
     MainActor.assumeIsolated { probe.ask(words[1], show: words[0] == "show") }
 case "speed" where words.count > 1:
-    let brain: Brain = words[1] == "codex" ? .codex : .code
-    guard let path = (brain == .codex ? Codex.check() : ClaudeCode.check()).means else { exit(1) }
+    let brain: Brain = words[1] == "codex" || words[1].hasPrefix("/") ? .codex : .code
+    guard let path = words[1].hasPrefix("/") ? words[1] : (brain == .codex ? Codex.check() : ClaudeCode.check()).means else { exit(1) }
     speed = MainActor.assumeIsolated { Speed(brain, means: path, asks: Array(words.dropFirst(brain == .codex ? 2 : 1))) }
     MainActor.assumeIsolated { speed!.start() }
 default:
