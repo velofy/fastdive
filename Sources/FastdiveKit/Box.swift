@@ -146,26 +146,27 @@ struct Box {
     // MARK: The box of macOS
 
     /// The last rule that fits is the one that counts. Codex renews its sign-in now and then, and
-    /// writes it beside the old one first. If it could not, the person would be signed out.
+    /// writes it beside the old one first. If it could not, the person would be signed out. Next to
+    /// that it writes nothing: a folder that it moved there could hold orders for the person's own Codex.
     private var rules: String {
-        """
+        let own = "(kept \"(\\\\.?auth[^/]*|installation_id|models_cache[^/]*|version\\\\.json)\")"
+        return """
         (version 1)
         (allow default)
         (define (kept names) (regex (string-append "^" (regex-quote (param "CODEX")) "/" names "$")))
 
         (deny process-exec*)
         (allow process-exec* (literal (param "PROGRAM")) (literal (param "HOST"))\(programs.map { " (literal \"\($0)\")" }.joined()))
-        (deny appleevent-send)
+        \(Codex.alone)
 
         (deny network*)
         (allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))
         (deny network-outbound (remote ip "localhost:*"))
 
-        (deny file-read-data file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath (param "HOME")))
-        (allow file-read-data (subpath (param "PACK")))
-        (allow file-read-data (kept "(\\\\.?auth[^/]*|installation_id|models_cache[^/]*|version\\\\.json)"))
-        (allow file-write* (kept "[^/]*"))
-        (deny file-write* (kept "(AGENTS[^/]*|hooks\\\\.json|[^/]*\\\\.(toml|jsonl|md))"))
+        (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/opt") (subpath "/usr/local") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath (param "HOME")))
+        (allow file-read-data (subpath (param "PACK")) \(own))
+        (deny file-write*)
+        (allow file-write* (literal "/dev/null") \(own))
         (allow file-read-data file-write* (subpath (param "ROOM"))\(folders.map { " (subpath \"\($0)\")" }.joined()))
         """
     }

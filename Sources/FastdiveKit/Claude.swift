@@ -57,6 +57,7 @@ public enum ClaudeCode {
         return line
     }
 
+    @discardableResult
     static func run(_ path: String, _ arguments: [String], adding more: [String: String] = [:], errors: Bool = false, timeout: Double) -> (status: Int32, out: String) {
         let p = Process()
         let out = Pipe()
