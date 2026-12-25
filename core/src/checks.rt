@@ -12,7 +12,7 @@ use crate::name;
 use crate::quick;
 use crate::screen::Screen;
 use crate::step::{self, Keys, Verb};
-use crate::talk::{self, Nod};
+use crate::talk::{self, Answer, Nod};
 use crate::wire::Reader;
 use crate::words;
 
@@ -56,6 +56,15 @@ pub fn run() -> Vec<&'static str> {
     check(a_new_sign_in_needs_a_new_session(), "a new sign-in needs a new session");
     check(sending_asks_first(), "sending asks first");
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
+    check(answers_are_clear(), "answers are clear");
+    check(focus_mode_is_heard(), "focus mode is heard");
+    check(a_question_says_what_it_costs(), "a question says what it costs");
+    check(talk_does_not_end_the_work(), "talk does not end the work");
+    check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
+    check(nothing_said_goes_on(), "nothing said goes on");
+    check(stop_forgets_the_work(), "stop forgets the work");
+    check(a_guess_keeps_the_work(), "a guess keeps the work");
+    check(tools_of_the_app_answer(), "tools of the app answer");
     check(numbers_last(), "numbers last");
     check(a_risky_choice_asks(), "a risky choice asks");
     check(a_plain_save_is_never_a_question(), "a plain save is never a question");
@@ -753,6 +762,132 @@ fn the_name_is_heard() -> bool {
         && is("Fastdive", "") && is("so I said yes. Fast dive, stop", "stop") && is("fast dive no wait, Fastdive ouvre l’été", "ouvre l’été")
         && is("Hey fast five open Mail", "open Mail") && is("Hey, fast die, save it", "save it") && quiet("not that fast, guy") && quiet("we need a fast drive home") && quiet("a deep dive into the plan")
         && quiet("the first five people") && quiet("not so fast") && quiet("") && quiet("…")
+}
+
+fn answers_are_clear() -> bool {
+    let all = |list: &[&str], grave: bool, to: Answer| list.iter().all(|s| talk::answer(s, grave) == to);
+    all(&["Yes.", "yes, go ahead", "Yeah, do it", "yes please", "Go ahead.", "approve", "Approved!", "confirm it", "pay", "haan kar do", "haan", "हाँ, कर दो", "yes yes", "oui", "place the order", "okay, yes"], true, Answer::Yes)
+        && all(&["No.", "nope", "don't", "don’t do it", "no, cancel it", "wait", "nahi", "mat karo", "rehne do nahi", "stop", "not now", "नहीं", "leave it, no"], true, Answer::No)
+        // They are for somebody else, or say more than an answer.
+        && all(&["", "okay", "right", "hmm", "yes that was a good film", "yes, but make it two", "yes or no", "yes no", "I said yes to them yesterday", "it is good", "no, the small one", "what does it cost", "go",
+            "the order", "send", "do", "I am", "for you", "that", "yesterday", "the house"], true, Answer::Other)
+        && all(&["okay", "sure", "ok do it", "theek hai", "yes"], false, Answer::Yes) && all(&["okay then what", "right there"], false, Answer::Other)
+}
+
+fn focus_mode_is_heard() -> bool {
+    let all = |list: &[&str], to: Option<bool>| list.iter().all(|s| talk::focus(s) == to);
+    all(&["Focus mode.", "focus mode on", "turn on focus mode", "go into focus mode please", "Switch to focus mode", "focus mode chalu karo"], Some(true))
+        && all(&["focus mode off", "Turn off focus mode.", "exit focus mode", "back to normal mode", "focus mode band karo", "stop focus mode"], Some(false))
+        && all(&["", "what is focus mode", "I need to focus", "the camera has a focus mode button", "open focus mode settings"], None)
+}
+
+/// A request at work, with one step done.
+fn at_work(ask: &str) -> Play {
+    let mut p = Play::new(ask, "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"milk\"}]}");
+    p.here(NOTES, "");
+    p.ok();
+    p
+}
+
+/// The words of the last request to Claude.
+fn sent(p: &Play) -> String {
+    for v in p.lines.iter().rev() {
+        for part in v.get("message").get("content").list().iter() {
+            if part.get("type").str() == "text" {
+                return String::from(part.get("text").str());
+            }
+        }
+    }
+    String::new()
+}
+
+fn a_question_says_what_it_costs() -> bool {
+    let mut p = Play::new("order it", "");
+    p.screen(NOTES, "[{\"r\":\"AXButton\",\"n\":\"Place Order\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}]");
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1,\"risky\":true,\"about\":\"pays 499 rupees to Amazon\"}]}");
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Place Order\"}");
+    let q = p.newest("ask");
+    let asks = q.get("title").str() == "Pay or order?" && q.get("detail").str() == "Place Order" && q.get("about").str() == "pays 499 rupees to Amazon";
+    p.answer(true);
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Place Order\"}");
+    asks && p.times("ask") == 1 && p.times("step") == 1
+}
+
+fn talk_does_not_end_the_work() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    let quiet = p.times("done") == 0 && p.times("halt") == 1;
+    p.event("{\"type\":\"ask\",\"text\":\"add bread to it\"}");
+    p.screen(NOTES, NODES);
+    let said = sent(&p);
+    p.ends("");
+    p.ends("Both are there.");
+    let once = p.last("done") && p.newest("done").get("text").str() == "Both are there.";
+    // The next one is a request of its own.
+    p.event("{\"type\":\"ask\",\"text\":\"tell me a joke\"}");
+    p.screen(NOTES, NODES);
+    quiet && once && said.contains("still working on \"write a list\"") && said.contains("Request: add bread to it") && !sent(&p).contains("still working")
+}
+
+fn a_plain_request_in_between_ends_nothing() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.event("{\"type\":\"ask\",\"text\":\"volume up\"}");
+    p.ok();
+    let on = p.times("done") == 0 && p.last("see");
+    p.screen(NOTES, NODES);
+    let said = sent(&p);
+    on && said.contains("Request: write a list") && said.contains("at this request already")
+}
+
+fn nothing_said_goes_on() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.event("{\"type\":\"resume\"}");
+    p.screen(NOTES, NODES);
+    let goes = sent(&p).contains("Request: write a list");
+    p.ends("");
+    p.ends("Done.");
+    let before = p.lines.len();
+    p.event("{\"type\":\"resume\"}");
+    goes && p.last("done") && p.lines.len() == before
+}
+
+fn stop_forgets_the_work() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.event("{\"type\":\"ask\",\"text\":\"stop\"}");
+    let stopped = p.last("stopped");
+    p.event("{\"type\":\"resume\"}");
+    stopped && p.last("stopped")
+}
+
+fn a_guess_keeps_the_work() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.ends("");
+    p.event("{\"type\":\"guess\",\"text\":\"make the title\"}");
+    p.screen(NOTES, NODES);
+    let first = sent(&p).contains("still working");
+    // They go on, so the guess was wrong.
+    p.event("{\"type\":\"ask\",\"text\":\"make the title red\"}");
+    p.screen(NOTES, NODES);
+    let said = sent(&p);
+    first && said.contains("still working on \"write a list\"") && said.contains("Request: make the title red")
+}
+
+fn tools_of_the_app_answer() -> bool {
+    let mut p = Play::new("what are my agents doing", "");
+    p.screen(NOTES, NODES);
+    p.call("routine", "{\"do\":\"add\",\"name\":\"Inbox\",\"time\":\"09:00\"}");
+    let c = p.newest("tool");
+    let asks = p.last("tool") && c.get("name").str() == "routine" && c.get("text").str().contains("\"time\":\"09:00\"");
+    let n = p.n();
+    p.event(&format!("{{\"type\":\"tool\",\"n\":{},\"ok\":true,\"text\":\"It runs every day at nine.\"}}", n));
+    let (text, failed) = p.result();
+    asks && text == "It runs every day at nine." && !failed
 }
 
 /// Claude may use a number from an earlier list, as long as the control is still there.

@@ -15,7 +15,7 @@ public struct Command: Decodable, Sendable {
     public let verb, label, text, key: String?
     public let cmd, ctrl, opt, shift, replace: Bool?
     public let amount: Double?
-    public let title, detail: String?
+    public let title, detail, about, name: String?
     public let grave: Bool?
     public let lines, keep: [[Double]]?
     public let side, color: String?
@@ -123,6 +123,20 @@ public enum Talk {
     public static func nod(_ text: String) -> Nod {
         var text = text
         return text.withUTF8 { Nod(rawValue: fd_nods($0.baseAddress, $0.count)) ?? .none }
+    }
+
+    public enum Answer: Int32 { case other, no, yes }
+
+    /// What the words answer to a question that waits. A grave one takes a clear yes.
+    public static func answer(_ text: String, grave: Bool) -> Answer {
+        var text = text
+        return text.withUTF8 { Answer(rawValue: fd_answers($0.baseAddress, $0.count, grave)) ?? .other }
+    }
+
+    /// Whether the words switch focus mode on or off.
+    public static func focus(_ text: String) -> Bool? {
+        var text = text
+        return text.withUTF8 { [1: true, 2: false][fd_focus($0.baseAddress, $0.count)] }
     }
 
     /// Whether the person wants Fastdive to be quiet.

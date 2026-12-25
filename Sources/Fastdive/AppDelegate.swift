@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var setupWindow: NSWindow?
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
+    /// They stand in the menu in this order.
+    private lazy var features: [Feature] = [
+        Tour(dive), Dictation(dive), Prompts(dive), Keep(dive), Routines(dive), Jobs(dive), Helpers(dive), Away(dive, phone), History(dive),
+    ]
 
     func applicationDidFinishLaunching(_ note: Notification) {
         stage = Stage(dive)
@@ -30,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         status.menu?.delegate = self
 
         HotKey.register(down: { [unowned self] in dive.press() }, up: { [unowned self] in dive.release() })
+        _ = features
         dive.connect()
         phone.open()
         if !(Rights.hands && Rights.eyes && Voice.allowed) {
@@ -38,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         fetch()
         if !startedAtLogin { dive.listen() }
+        features.forEach { $0.begin() }
     }
 
     /// Gets the natural voice if it is wanted and not here.
@@ -70,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 NSApp.hide(nil)
                 fetch()
                 dive.listen()
+                features.forEach { $0.begin() }
             })
             // The window grows and shrinks with the field for a key.
             view.sizingOptions = .preferredContentSize
@@ -126,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state = switch dive.link {
-        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
+        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Focus mode: listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
         case .checking, .starting: "Connecting to \(dive.brain.name)…"
         case .missing: dive.brain == .code ? "Claude Code is not installed" : "\(dive.brain.name) needs a key"
         case .signedOut: dive.brain == .code ? "Claude Code is signed out" : "\(dive.brain.name) does not accept the key"
@@ -141,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Start Over", #selector(forget))
         menu.addItem(.separator())
         add(menu, "Always Listen", #selector(always), on: dive.always)
-        if dive.always { add(menu, "Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
+        if dive.always { add(menu, "Focus Mode: Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
         add(menu, "Speak Its Answers", #selector(aloud), on: dive.aloud)
         menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
         menu.addItem(withTitle: "Thinks With", action: nil, keyEquivalent: "").submenu = brains()
@@ -150,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
+        add(menu, "Take a Spoken Yes", #selector(hearsYes), on: dive.hearsYes)
+        menu.addItem(.separator())
+        features.forEach { $0.add(to: menu) }
+        menu.addItem(.separator())
         add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         add(menu, "Setup…", #selector(openSetup))
         menu.addItem(.separator())
@@ -205,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func forget() { dive.forget() }
     @objc private func showMe() { dive.show.toggle() }
     @objc private func careful() { dive.careful.toggle() }
+    @objc private func hearsYes() { dive.hearsYes.toggle() }
     @objc private func openSetup() { dive.setUp() }
 
     @objc private func login() {

@@ -48,6 +48,8 @@ pub struct Step {
     pub replace: bool,
     /// Claude itself says that this step cannot be taken back.
     pub risky: bool,
+    /// What a risky step does, in Claude's words. The person reads it beside the name of the control.
+    pub about: String,
 }
 
 impl Step {
@@ -67,6 +69,7 @@ impl Step {
             amount: v.get("amount").num().unwrap_or(0.0),
             replace: v.get("replace").is_true(),
             risky: v.get("risky").is_true(),
+            about: words::clip(v.get("about").str(), 120),
         };
         step.check()?;
         Ok(step)
@@ -83,6 +86,7 @@ impl Step {
             amount: 0.0,
             replace: false,
             risky: false,
+            about: String::new(),
         }
     }
 

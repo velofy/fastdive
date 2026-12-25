@@ -119,6 +119,68 @@ pub fn nod(text: &str) -> Nod {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Answer {
+    /// Something else, so the question still waits.
+    Other,
+    No,
+    Yes,
+}
+
+/// Words that say yes by themselves.
+const YES: &[&str] = &[
+    "yes", "yeah", "yep", "yup", "approve", "approved", "confirm", "confirmed", "allow", "proceed", "haan", "haa", "han", "हाँ", "हां", "ja", "oui", "sí", "si", "sim", "はい", "네", "是",
+];
+/// They do too, but people also say them to each other all day. So they are not enough for what is hard to undo.
+const FINE: &[&str] = &["ok", "okay", "sure", "fine", "alright", "right", "theek", "thik", "accha", "achha", "acha", "ठीक", "अच्छा"];
+/// Whole answers without one of those words.
+const GO: &[&str] = &[
+    "go ahead", "go for it", "do it", "do that", "send it", "pay it", "pay now", "pay", "place it", "place the order", "order it", "buy it", "delete it", "run it", "press it", "kar do", "karo", "kardo",
+    "haan ji", "bhej do", "bhejo", "कर दो", "करो", "भेज दो",
+];
+const NO: &[&str] = &[
+    "no", "nope", "nah", "don", "dont", "not", "never", "cancel", "stop", "wait", "deny", "denied", "decline", "reject", "nahi", "nahin", "mat", "ruko", "नहीं", "मत", "रुको", "nein", "non", "いいえ", "아니요", "不",
+];
+/// Words that may stand beside a yes or a no without changing it.
+const BESIDE: &[&str] = &[
+    "please", "now", "then", "just", "go", "ahead", "do", "it", "this", "that", "t", "the", "i", "am", "m", "sure", "send", "pay", "order", "buy", "delete", "run", "press", "click", "place", "for", "thanks", "thank", "you",
+    "way", "yet", "leave", "definitely", "absolutely", "of", "course", "karo", "kar", "kardo", "karna", "de", "dijiye", "bhej", "bhejo", "hai", "ji", "bhai", "yaar", "rehne", "है", "जी", "कर", "करो", "दो", "भेज",
+];
+
+/// What the words answer to a question that waits for a yes or a no. All of them have to belong to
+/// the answer: "yes, that was a good film" is for somebody else. A `grave` question is about
+/// something that is hard to undo, and takes a clear yes.
+pub fn answer(text: &str, grave: bool) -> Answer {
+    let words = name::words(text);
+    let is = |list: &[&str], w: &String| list.contains(&w.as_str());
+    if words.is_empty() || words.len() > 6 {
+        return Answer::Other;
+    }
+    let known = words.iter().all(|w| is(YES, w) || is(NO, w) || is(FINE, w) || is(BESIDE, w));
+    let yes = words.iter().any(|w| is(YES, w)) || GO.contains(&words.join(" ").as_str());
+    if words.iter().any(|w| is(NO, w)) {
+        // "Yes, no" is neither.
+        if known && !yes { Answer::No } else { Answer::Other }
+    } else if known && (yes || !grave && words.iter().any(|w| is(FINE, w))) {
+        Answer::Yes
+    } else {
+        Answer::Other
+    }
+}
+
+/// Whether the words switch focus mode on or off, where it does only what comes after its name.
+pub fn focus(text: &str) -> Option<bool> {
+    let mut words = name::words(text);
+    words.retain(|w| !matches!(w.as_str(), "please" | "the" | "now" | "ok" | "okay" | "go" | "to" | "into" | "in" | "yaar" | "bhai" | "switch" | "turn" | "put" | "me" | "let" | "s" | "your" | "my"));
+    match words.join(" ").as_str() {
+        "focus mode" | "focus mode on" | "on focus mode" | "start focus mode" | "enable focus mode" | "focus mode start" | "focus mode chalu karo" | "focus mode on karo" | "focus mode kar do" | "focus mode karo"
+        | "focus mode lagao" | "focus mode me jao" | "focus mode mein jao" => Some(true),
+        "focus mode off" | "off focus mode" | "stop focus mode" | "end focus mode" | "exit focus mode" | "leave focus mode" | "disable focus mode" | "no focus mode" | "focus mode band karo" | "focus mode band kar do"
+        | "focus mode off karo" | "focus mode hatao" | "normal mode" | "back normal mode" => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether the person wants quiet. While it speaks, one word at the end is enough, because the
 /// microphone may have caught some of its own voice before it.
 pub fn is_hush(text: &str) -> bool {

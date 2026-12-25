@@ -16,6 +16,9 @@ public final class Watch: @unchecked Sendable {
 
     public init() {}
 
+    /// A test looks at no events of the Mac.
+    public var deaf = false
+
     public var mode: Mode {
         get { lock.withLock { current } }
         set {
@@ -23,7 +26,7 @@ public final class Watch: @unchecked Sendable {
                 current = newValue
                 pushed = 0
             }
-            if tap == nil, newValue != .off { install() }
+            if tap == nil, newValue != .off, !deaf { install() }
             if let tap { CGEvent.tapEnable(tap: tap, enable: newValue != .off) }
         }
     }

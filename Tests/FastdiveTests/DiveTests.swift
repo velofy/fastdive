@@ -1,0 +1,191 @@
+@testable import Fastdive
+import FastdiveKit
+import Foundation
+import Testing
+
+/// Whole conversations with a Mac that is only played. See `Trial`.
+@MainActor
+@Suite(.serialized)
+struct DiveTests {
+    private let mac = Trial()
+    private let dive: Dive
+
+    init() {
+        dive = Dive(trial: mac)
+        (dive.formal, dive.hearsYes, dive.careful, dive.show, dive.always) = (false, true, false, false, true)
+        dive.connect()
+    }
+
+    private func soon(_ seconds: Double = 2, _ so: () -> Bool) async -> Bool {
+        let last = Date() + seconds
+        while !so() {
+            if Date() > last { return false }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return true
+    }
+
+    /// Somebody says this, a few words at a time as the recognizer writes it, and is quiet.
+    private func hear(_ text: String) {
+        dive.voice.began = Date()
+        let words = text.split(separator: " ")
+        for i in words.indices { dive.voice.onWords?(words[...i].joined(separator: " ")) }
+        dive.voice.onEnd?(text)
+    }
+
+    /// A job with a step that is still running.
+    private func work() async {
+        mac.slow = true
+        hear("Fastdive, write a list")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.calls("act", #"{"steps":[{"do":"click","id":1}]}"#)
+        #expect(await soon { mac.steps == ["Click New Note"] })
+    }
+
+    /// A question about a payment.
+    private func order() async {
+        hear("Fastdive, order it")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.calls("act", #"{"steps":[{"do":"click","id":2,"risky":true,"about":"pays 499 rupees to Amazon"}]}"#)
+        #expect(await soon { dive.question != nil })
+    }
+
+    @Test(arguments: ["so are we going for lunch", "no I told him yesterday", "wait what did she say", "actually that is a good idea", "stop by the shop on your way", "open the door please", "hmm", "yes I know", "can you send me that later"])
+    func talkDoesNotStopTheWork(_ text: String) async {
+        await work()
+        hear(text)
+        #expect(dive.phase == .working && dive.words == "Click New Note")
+        mac.go()
+        #expect(await soon { mac.sent.last?["type"] as? String == "control_response" })
+    }
+
+    @Test(arguments: ["Stop.", "ruko", "Fastdive, stop"])
+    func stopStops(_ text: String) async {
+        await work()
+        hear(text)
+        #expect(dive.words == "Stopped.")
+    }
+
+    @Test func inFocusModeStopNeedsTheName() async {
+        dive.formal = true
+        await work()
+        hear("stop")
+        #expect(dive.phase == .working)
+        hear("Fastdive stop")
+        #expect(dive.words == "Stopped.")
+    }
+
+    @Test func theNameGetsThroughAndTheWorkIsKept() async {
+        await work()
+        hear("Fastdive, add bread to it")
+        #expect(await soon { mac.requests.count == 2 })
+        #expect(mac.requests[1].contains(#"still working on "write a list""#) && mac.requests[1].hasSuffix("Request: add bread to it"))
+    }
+
+    @Test func onlyTheNameChangesNothing() async {
+        await work()
+        dive.voice.began = Date()
+        dive.voice.onWords?("Fastdive")
+        #expect(dive.phase == .listening)
+        dive.voice.onEnd?("Fastdive")
+        // Nobody says more.
+        dive.stop()
+        #expect(dive.phase != .listening || dive.hinting)
+    }
+
+    @Test func focusModeBySayingSo() async {
+        await work()
+        hear("focus mode")
+        #expect(dive.formal && dive.phase == .working)
+        hear("focus mode off")
+        #expect(dive.formal)
+        hear("Fastdive, focus mode off")
+        #expect(!dive.formal)
+    }
+
+    @Test func inFocusModeOnlyTheNameCounts() async {
+        dive.formal = true
+        hear("open Safari and go to the news")
+        #expect(dive.phase == .idle && mac.requests.isEmpty && mac.steps.isEmpty)
+        hear("Fastdive, open Safari")
+        #expect(await soon { mac.steps == ["Open Safari"] })
+    }
+
+    @Test func aSpokenYesPays() async {
+        await order()
+        #expect(dive.question?.title == "Pay or order?" && dive.question?.detail == "Place Order" && dive.question?.about == "pays 499 rupees to Amazon")
+        hear("Yes, go ahead.")
+        #expect(await soon { mac.steps == ["Click Place Order"] })
+        #expect(dive.question == nil)
+    }
+
+    @Test(arguments: ["okay", "yes that was a good film", "right", "what does it cost", "yes no", "hmm"])
+    func otherWordsDoNotPay(_ text: String) async {
+        await order()
+        hear(text)
+        #expect(dive.question != nil && mac.steps.isEmpty)
+    }
+
+    @Test func aSpokenNoIsANo() async {
+        await order()
+        hear("No, don’t.")
+        #expect(dive.question == nil && mac.steps.isEmpty)
+    }
+
+    @Test func aYesFromBeforeDoesNotPay() async {
+        await order()
+        dive.voice.began = Date() - 60
+        dive.voice.onEnd?("yes")
+        #expect(dive.question != nil && mac.steps.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func withOthersAYesNeedsTheName(_ film: Bool) async {
+        if film { mac.shared = true } else { dive.formal = true }
+        await order()
+        #expect(dive.question?.named == true)
+        hear("yes")
+        #expect(dive.question != nil && mac.steps.isEmpty)
+        hear("Fastdive, yes")
+        #expect(await soon { mac.steps == ["Click Place Order"] })
+    }
+
+    @Test func aSpokenYesCanBeOff() async {
+        dive.hearsYes = false
+        await order()
+        hear("yes")
+        #expect(dive.question != nil && mac.steps.isEmpty)
+        hear("no")
+        #expect(dive.question == nil)
+    }
+
+    @Test func otherPartsAskInTurn() async {
+        async let first = dive.ask(.init(title: "Push to main?", who: "Claude Code"))
+        #expect(await soon { dive.question?.title == "Push to main?" })
+        async let second = dive.ask(.init(title: "Delete the branch?"))
+        #expect(await soon { dive.open == 2 })
+        hear("yes")
+        #expect(await first == true)
+        #expect(await soon { dive.question?.title == "Delete the branch?" })
+        hear("no")
+        #expect(await second == false)
+        #expect(dive.question == nil && dive.phase == .idle)
+    }
+
+    @Test func aQuestionOfAnotherPartWaitsForARequest() async {
+        async let answer = dive.ask(.init(title: "Push to main?"))
+        #expect(await soon { dive.question != nil })
+        hear("Fastdive, what is on my screen")
+        #expect(await soon { mac.requests.count == 1 })
+        #expect(dive.question == nil && dive.open == 1)
+        mac.ends("Notes.")
+        #expect(await soon(6) { dive.question?.title == "Push to main?" })
+        hear("yes")
+        #expect(await answer == true)
+    }
+
+    @Test func nobodyAnswers() async {
+        #expect(await dive.ask(.init(title: "Push to main?", patience: 0.1)) == nil)
+        #expect(dive.question == nil && dive.open == 0)
+    }
+}

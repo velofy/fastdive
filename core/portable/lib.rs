@@ -135,6 +135,26 @@ pub unsafe extern "C" fn fd_nods(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// What the words answer to a question that waits: 1 is no, 2 is yes, 0 is something else.
+#[no_mangle]
+pub unsafe extern "C" fn fd_answers(text: *const u8, len: usize, grave: bool) -> i32 {
+    match std::str::from_utf8(slice(text, len)).map(|t| talk::answer(t, grave)) {
+        Ok(talk::Answer::No) => 1,
+        Ok(talk::Answer::Yes) => 2,
+        _ => 0,
+    }
+}
+
+/// Whether the words switch focus mode on (1) or off (2).
+#[no_mangle]
+pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).ok().and_then(talk::focus) {
+        Some(true) => 1,
+        Some(false) => 2,
+        None => 0,
+    }
+}
+
 /// Whether the person wants it to be quiet.
 #[no_mangle]
 pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {

@@ -106,8 +106,8 @@ struct CompanionView: View {
     }
 }
 
-/// The question before a step that cannot be taken back. Only a click answers yes, because
-/// anybody in the room, or a video, can say it.
+/// The question before a step that cannot be taken back. A click or the person's voice answers it.
+/// Anybody in the room, or a video, can say yes too, so then a spoken answer needs the name.
 struct QuestionView: View {
     let dive: Dive
     let question: Dive.Question
@@ -117,6 +117,9 @@ struct QuestionView: View {
             Mascot(dive: dive, height: 58) { .zero }
                 .padding(.vertical, -8)
             VStack(spacing: 5) {
+                if !question.who.isEmpty {
+                    Text(question.who).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.55))
+                }
                 Text(question.title).font(.system(size: 17, weight: .semibold, design: .rounded))
                 if !question.detail.isEmpty {
                     Text(question.detail)
@@ -124,11 +127,17 @@ struct QuestionView: View {
                         .foregroundStyle(.white.opacity(0.7))
                         .lineLimit(6)
                 }
+                if !question.about.isEmpty { Text(question.about).font(.system(size: 14, weight: .medium, design: .rounded)).lineLimit(4) }
             }
             .multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 button("Don’t", filled: false) { dive.reply(false) }
                 button("Yes, go ahead", filled: true) { dive.reply(true) }
+            }
+            if dive.hearsYes, Voice.allowed {
+                Text(question.named ? "Or say “Fastdive, yes” or “Fastdive, no”" : "Or just say yes or no")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
             }
         }
         .foregroundStyle(.white)

@@ -192,7 +192,7 @@ final class Phone: Caller {
         turn?.cancel()
         guard !jobs.isEmpty else { return waited = 0 }
         // People who talk near the Mac must not keep a caller waiting for long.
-        guard dive.free || (waited >= 5 && dive.hears) else {
+        guard dive.free || (waited >= 5 && dive.hearing) else {
             if waited == 15 {
                 let words = "Somebody is using Fastdive at your Mac. You’re next."
                 if let call = jobs[0].call, call.open { call.says(words) } else { send(words) }

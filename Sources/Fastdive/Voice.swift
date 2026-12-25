@@ -20,7 +20,7 @@ final class Voice {
     private(set) var problem: String?
 
     /// When the utterance began, which `onWords` and `onEnd` are about, and its last sound of a voice.
-    @ObservationIgnored private(set) var began = Date()
+    @ObservationIgnored var began = Date()
     @ObservationIgnored private(set) var sounded = Date()
     /// The shortcut is held down, so a pause is not the end.
     @ObservationIgnored var held = false

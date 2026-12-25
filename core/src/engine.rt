@@ -39,6 +39,8 @@ enum Doing {
     Asking,
     /// The person, to do what was pointed at.
     Watching,
+    /// A part of the app that does a tool's work itself.
+    Tooling,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -166,6 +168,8 @@ pub struct Engine {
     reads: u64,
     /// What Claude should know with the next request.
     notes: Vec<String>,
+    /// The request that it was at when the person spoke to it. It is not forgotten.
+    pending: Option<String>,
 }
 
 impl Engine {
@@ -211,6 +215,7 @@ impl Engine {
             ran: 0,
             reads: 0,
             notes: Vec::new(),
+            pending: None,
         }
     }
 
@@ -265,7 +270,18 @@ impl Engine {
                 self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "heard" if self.held && !words::same(v.get("text").str().trim(), &self.asked) => self.drop_guess(),
-            "stop" => self.stop(),
+            // The person speaks to it while it works. What it is at goes on after that.
+            "stop" if v.get("talk").is_true() => self.pause(),
+            "stop" => {
+                if !self.held {
+                    self.pending = None;
+                }
+                self.stop();
+            }
+            "resume" => {
+                self.resume();
+            }
+            "tool" if current => self.tooled(v.get("ok").is_true(), v.get("text").str()),
             "screen" if current => self.saw(Screen::read(&v), picture),
             "here" if current => self.placed(&v),
             "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
@@ -379,6 +395,32 @@ impl Engine {
         self.see(See::Ask, 0, 0);
     }
 
+    /// The person speaks to it in the middle of a request.
+    fn pause(&mut self) {
+        let busy = !self.held && self.promise.is_empty() && (self.active || self.waiting || !matches!(self.doing, Doing::Nothing));
+        // Only the first request counts when they speak twice.
+        let pending = self.pending.take().or_else(|| if busy { Some(self.asked.clone()) } else { None });
+        self.stop();
+        self.pending = pending;
+    }
+
+    /// Goes on with the request that the person interrupted. Whether there is one.
+    fn resume(&mut self) -> bool {
+        let text = match self.pending.take() {
+            Some(text) => text,
+            None => return false,
+        };
+        self.halt();
+        let (show, careful) = (self.show, self.careful);
+        self.begin(&text, show, careful);
+        // Its first steps may be done, so the plain way would do them twice.
+        self.tried = true;
+        self.notes.push(String::from("(You were at this request already when the user spoke. See what is done, and do the rest.)"));
+        self.tell("begin", json::object().with("show", Value::Bool(self.show)));
+        self.think();
+        true
+    }
+
     /// The person went on, or left.
     fn drop_guess(&mut self) {
         self.held = false;
@@ -425,6 +467,9 @@ impl Engine {
             if words::same(text, &self.asked) {
                 self.held = false;
                 self.pointed = false;
+                if self.active {
+                    self.pending = None;
+                }
                 self.tell("begin", json::object().with("show", Value::Bool(self.show)));
                 self.mood("thinking");
                 self.go_ahead();
@@ -440,6 +485,7 @@ impl Engine {
             self.drop_guess();
         }
         if quick::is_stop(text) {
+            self.pending = None;
             self.halt();
             self.tell("stopped", json::object());
             return;
@@ -557,7 +603,14 @@ impl Engine {
             words.push('\n');
         }
         self.notes.clear();
+        if let Some(asked) = self.pending.clone() {
+            words.push_str(&format!("(You were still working on \"{}\" when the user said this. That is not finished. Unless the new words change or cancel it, finish it too.)\n", words::clip(&asked, 300)));
+        }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
+        // A guess may still be thrown away, and then the next request has to tell it again.
+        if !self.held {
+            self.pending = None;
+        }
         self.waiting = false;
         self.active = true;
         self.out.push(Out::Line(wire::ask(&words, picture)));
@@ -672,11 +725,29 @@ impl Engine {
             _ if !complete => {}
             "scribble" | "show" => self.put_down(),
             "look" => self.zoom(),
+            "routine" | "job" | "agents" => {
+                let with = json::object().text("name", &call.name).text("text", &json::write(&call.input));
+                self.request("tool", with, Doing::Tooling);
+            }
             _ => {
                 self.fail("there is no such tool");
                 self.see(See::Look, 0, 0);
             }
         }
+    }
+
+    /// A part of the app has done what a tool asks for.
+    fn tooled(&mut self, ok: bool, text: &str) {
+        if !matches!(self.doing, Doing::Tooling) || self.calls.is_empty() {
+            return;
+        }
+        self.doing = Doing::Nothing;
+        let call = self.calls.remove(0);
+        if let Some(to) = &call.reply {
+            self.out.push(Out::Line(wire::result(to, text, &[], !ok)));
+        }
+        self.mood("thinking");
+        self.advance();
     }
 
     fn fail(&mut self, why: &str) {
@@ -795,7 +866,8 @@ impl Engine {
         let everyday = weight.risk < guard::GRAVE;
         let title = if everyday { "May I do this?" } else { weight.question.as_str() };
         let detail = if everyday { self.plan(&listed.name) } else { weight.detail.clone() };
-        let with = json::object().text("title", title).text("detail", &detail).with("grave", Value::Bool(!everyday));
+        let about = if everyday { "" } else { step.about.as_str() };
+        let with = json::object().text("title", title).text("detail", &detail).text("about", about).with("grave", Value::Bool(!everyday));
         self.question = if everyday { String::new() } else { question };
         self.mood("asking");
         self.request("ask", with, Doing::Asking);
@@ -1125,6 +1197,11 @@ impl Engine {
     }
 
     fn finish(&mut self, ok: bool, text: &str) {
+        // A plain request in between is done, and Claude has not heard of it. The first one goes on.
+        if ok && self.resume() {
+            return;
+        }
+        self.pending = None;
         self.doing = Doing::Nothing;
         self.stopped = true;
         self.wondered = text.trim().ends_with('?');

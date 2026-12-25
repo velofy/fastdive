@@ -58,7 +58,7 @@ final class Stage: NSObject {
         self.dive = dive
         super.init()
         dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
-        dive.onQuestion = { [unowned self] in ask($0) }
+        dive.onQuestion.append { [unowned self] in ask($0) }
         dive.ink.onChange = { [unowned self] in lay() }
         paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
         cross.contentView = FirstClick(rootView: CrossView { dive.wipe() })
