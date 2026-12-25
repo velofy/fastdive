@@ -7,7 +7,12 @@
 
 <p align="center"><strong>Talk to your Mac and watch it work.</strong></p>
 
-<p align="center"><a href="https://www.producthunt.com/products/fastdive">#5 Product of the Day on Product Hunt, December 24, 2026</a></p>
+<p align="center">
+  <a href="https://www.producthunt.com/products/fastdive?launch=fastdive"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1379516&amp;theme=dark&amp;period=daily">
+    <img alt="#5 Product of the Day on Product Hunt, December 24, 2026" src="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1379516&amp;theme=light&amp;period=daily" width="250" height="54">
+  </picture></a>
+</p>
 
 <p align="center">
   <a href="https://github.com/velofy/fastdive/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/velofy/fastdive?color=F55C33&label=release"></a>
