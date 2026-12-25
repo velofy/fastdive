@@ -122,6 +122,13 @@ struct BrainPictures {
         try await draw("8-models-long", width: 350, ModelList(setup: made.1, finder: finder, brain: .openai))
         finder.text = "gpt nothing"
         try await draw("8-models-none", width: 350, ModelList(setup: made.1, finder: finder, brain: .openai))
+        let plan = setup()
+        plan.1.finder.start(plan.1.known(.code), now: Brain.code.pick, more: false)
+        try await draw("8-models-plan", width: 350, ModelList(setup: plan.1, finder: plan.1.finder, brain: .code))
+        let unsure = setup(.groq, keys: [.groq], models: [Model("moonshotai/kimi-k3-instruct", "kimi-k3-instruct", sees: false), Model("meta-llama/llama-5-maverick-17b-128e-instruct", "llama-5-maverick-17b-128e-instruct", sees: false)])
+        unsure.1.finder.start(unsure.1.known(.groq), now: Brain.groq.pick)
+        unsure.1.finder.widen()
+        try await draw("8-models-unsure", width: 350, ModelList(setup: unsure.1, finder: unsure.1.finder, brain: .groq))
         Brain.together.choose(Model("zai-org/GLM-5.3-Flash", "GLM-5.3 Flash", sees: false))
         defer { Brain.together.choose(Brain.together.models[0]) }
         try await pane("2-blind", setup(.together, keys: [.together]))

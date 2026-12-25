@@ -560,7 +560,7 @@ struct SetupView: View {
                 mark(false)
                 VStack(alignment: .leading, spacing: 8) {
                     title(name)
-                    KeyField(setup: setup, brain: shown, switching: true)
+                    BrainKeyField(setup: setup, brain: shown, switching: true)
                 }
             }
             .padding(14)

@@ -44,7 +44,7 @@ struct BrainPane: View {
                 AddressForm(setup: setup).padding(14)
             } else if state == .used || state == .connecting {
                 let model = setup.model(of: brain)
-                PanelRow("Model", [model.note, model.sees ? "" : BrainPane.blind].filter { !$0.isEmpty }.joined(separator: " ")) { ModelChoice(setup: setup, brain: brain) }
+                PanelRow("Model", [model.note, brain.sight(of: model).map { "It \($0) see pictures, so Fastdive gives it the names of the controls instead." } ?? ""].filter { !$0.isEmpty }.joined(separator: " ")) { ModelChoice(setup: setup, brain: brain) }
                 if brain == .other, let host = Elsewhere.host {
                     PanelRow("Address", host.absoluteString) { Button("Change") { setup.look(at: .other) } }
                 } else if setup.given.contains(brain) {
@@ -55,8 +55,6 @@ struct BrainPane: View {
             }
         }
     }
-
-    static let blind = "It can’t see pictures, so Fastdive tells it the names of the controls."
 
     private func group(_ title: String, _ all: [Brain]) -> some View {
         PanelGroup(title) {
@@ -159,7 +157,7 @@ struct BrainNeeds: View {
         case .signedOut: act("Sign in with your own account, in Terminal.", "Sign In") { setup.signIn(brain) }
         case .broken(let why): act(why.isEmpty ? "It does not start." : why, "Try Again") { setup.retry() }
         case .lacksAddress: AddressForm(setup: setup)
-        case .lacksKey, .badKey: KeyField(setup: setup, brain: brain, switching: switching)
+        case .lacksKey, .badKey: BrainKeyField(setup: setup, brain: brain, switching: switching)
         case .unknown: ProgressView().controlSize(.small)
         case .used, .connecting, .ready: EmptyView()
         }
@@ -175,7 +173,7 @@ struct BrainNeeds: View {
 }
 
 /// A field for a key. Beside it stands what is wrong with it, whose it is, and where one makes one.
-struct KeyField: View {
+struct BrainKeyField: View {
     @Bindable var setup: Setup
     /// Nil when Fastdive finds out by itself.
     let brain: Brain?
@@ -359,6 +357,19 @@ struct ModelChoice: View {
     }
 }
 
+extension Brain {
+    static let cant = "can’t"
+
+    /// How sure it is that a model doesn't see pictures, as the word before “see”. Nil for one that does.
+    /// Some companies don't tell, see `Chat.models`, and neither do most addresses. A model of theirs
+    /// gets no pictures, but nobody knows that it can't see them.
+    func sight(of model: Model) -> String? {
+        guard !model.sees else { return nil }
+        let tells = ![.groq, .cerebras, .together, .fireworks, .other].contains(self)
+        return tells || models.contains { $0.id == model.id } ? Self.cant : "may not"
+    }
+}
+
 /// The models to choose from: those that work well first, then all that the company offers. It
 /// also holds what somebody types to find one, and which one Return takes.
 @Observable
@@ -475,7 +486,7 @@ struct ModelList: View {
     }
 
     private func row(_ model: Model) -> some View {
-        let now = model.id == setup.model(of: brain).id
+        let now = model.id == setup.model(of: brain).id, sight = brain.sight(of: model)
         // Nobody can choose between two of the same name without what the company calls them.
         let more = !model.note.isEmpty ? model.note : model.id == brain.models.first?.id ? "The usual one." : model.name != model.id && finder.long ? model.id : ""
         return line(now: now, at: finder.at == model.id) {
@@ -483,13 +494,13 @@ struct ModelList: View {
                 HStack(spacing: 8) {
                     Text(model.name).font(.system(size: 13, weight: .medium, design: .rounded)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    if !model.sees { Text("No pictures").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary).fixedSize() }
+                    if let sight { Text(sight == Brain.cant ? "No pictures" : "May not see pictures").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary).fixedSize() }
                 }
                 if !more.isEmpty { PanelNote(more) }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([model.name, more, model.sees ? "" : "It can’t see pictures."].filter { !$0.isEmpty }.joined(separator: ". "))
+        .accessibilityLabel(([model.name, more] + (sight.map { ["It \($0) see pictures."] } ?? [])).filter { !$0.isEmpty }.map { $0.hasSuffix(".") ? $0 : $0 + "." }.joined(separator: " "))
         .accessibilityAddTraits(now ? .isSelected : [])
     }
 

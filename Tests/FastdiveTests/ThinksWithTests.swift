@@ -335,6 +335,63 @@ final class ThinksWithTests {
         #expect(!setup.finder.open)
     }
 
+    /// What VoiceOver reads of a view, without a window that anybody sees. It waits until this is in it.
+    private func heard(_ words: String, in view: some View) async -> [String] {
+        let ask = { (on: Bool) in _ = NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: NSNumber(value: on), with: "AXEnhancedUserInterface") }
+        ask(true)
+        defer { ask(false) }
+        let host = NSHostingView(rootView: view.frame(width: 350))
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        func labels(_ part: NSObject) -> [String] {
+            func get(_ name: String) -> Any? { part.responds(to: Selector((name))) ? part.value(forKey: name) : nil }
+            return [get("accessibilityLabel") as? String].compactMap { $0 } + (get("accessibilityChildren") as? [NSObject] ?? []).flatMap(labels)
+        }
+        _ = await soon { labels(host).contains { $0.contains(words) } }
+        return labels(host)
+    }
+
+    /// What a model costs stands beside it before somebody chooses it. Fable can cost extra on top of
+    /// the plan, and only its note says so.
+    @Test(arguments: Brain.allCases.filter { !$0.models.isEmpty }) func everyModelSaysWhatIsSpecialAboutIt(_ brain: Brain) async throws {
+        setup.finder.start(setup.known(brain), now: brain.pick, more: brain != .code)
+        let all = await heard(brain.models.last?.name ?? "", in: ModelList(setup: setup, finder: setup.finder, brain: brain))
+        for model in brain.models {
+            let line = try #require(all.first { $0.hasPrefix(model.name + ".") }, "\(model.name) in \(all)")
+            #expect(model.note.isEmpty || line.contains(model.note), "\(line)")
+            #expect(line.contains("It can’t see pictures.") == !model.sees, "\(line)")
+        }
+        guard brain == .code else { return }
+        #expect(all.contains { $0.hasPrefix("Fable") && $0.contains("extra on top of your plan") })
+        #expect(world.offered.isEmpty && Brain.code.pick == Brain.code.models[0].id)
+    }
+
+    /// Some companies don't tell whether a model sees pictures. Nobody may read there that it can't.
+    @Test func aModelThatNobodyKnowsMayNotSeePictures() async throws {
+        let new = Model("new", "New", sees: false)
+        for brain in [Brain.groq, .cerebras, .together, .fireworks, .other] { #expect(brain.sight(of: new) == "may not", "\(brain)") }
+        for brain in [Brain.openrouter, .mistral, .deepseek, .xai] { #expect(brain.sight(of: new) == "can’t", "\(brain)") }
+        #expect(Brain.groq.sight(of: Model("new", "New")) == nil)
+        // Fastdive knows these itself.
+        let known = try #require(Brain.groq.models.first { !$0.sees })
+        #expect(Brain.groq.sight(of: known) == "can’t")
+
+        world.models = [new, known]
+        setup.think(with: .groq)
+        setup.finder.start(setup.known(.groq), now: Brain.groq.pick)
+        setup.finder.widen()
+        setup.finder.fill(await setup.offers(of: .groq), now: Brain.groq.pick)
+        let all = await heard("New.", in: ModelList(setup: setup, finder: setup.finder, brain: .groq))
+        #expect(all.contains("New. new. It may not see pictures."), "\(all)")
+        #expect(all.contains { $0.hasPrefix(known.name) && $0.hasSuffix("It can’t see pictures.") }, "\(all)")
+        setup.pick(new, for: .groq)
+        let words = "It may not see pictures, so"
+        let pane = await heard(words, in: BrainPane(dive: dive, setup: setup))
+        #expect(pane.contains { $0.contains(words) }, "\(pane)")
+    }
+
     // MARK: An address
 
     private func test(_ host: String, key: String = "") async {
@@ -447,23 +504,26 @@ final class ThinksWithTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: BrainPane(dive: dive, setup: setup))
         #expect(await soon { setup.state(of: .codex) == .missing })
-        func press(_ code: UInt16, _ letters: String) async throws {
+        func press(_ code: UInt16, _ letters: String) throws {
             let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code))
             window.sendEvent(key)
-            try await Task.sleep(for: .milliseconds(60))
         }
-        // The model, Codex, the Claude API and OpenAI. The one in use is no button.
         window.makeFirstResponder(window.contentView)
         // What Tab does: the model, Codex, the Claude API, OpenAI. The one in use is no button.
         for _ in 0..<4 {
+            let last = window.firstResponder
             window.selectNextKeyView(nil)
-            try await Task.sleep(for: .milliseconds(60))
+            #expect(await soon { window.firstResponder !== last })
         }
-        try await press(49, " ")
-        #expect(setup.looking == .openai && dive.brain == .code)
-        for letter in "sk-proj-1" { try await press(0, String(letter)) }
-        #expect(setup.key == "sk-proj-1")
-        try await press(36, "\r")
+        // A view that has the focus just now takes no keys for a moment.
+        try await Task.sleep(for: .milliseconds(100))
+        try press(49, " ")
+        #expect(await soon { setup.looking == .openai })
+        #expect(await soon { window.firstResponder is NSText })
+        for letter in "sk-proj-1" { try press(0, String(letter)) }
+        #expect(await soon { setup.key == "sk-proj-1" })
+        #expect(dive.brain == .code)
+        try press(36, "\r")
         #expect(await soon { world.keys == [.openai: "sk-proj-1"] })
         #expect(dive.brain == .code && setup.state(of: .openai) == .ready)
     }
