@@ -34,9 +34,11 @@ After ten quiet minutes the session ends, and the next request starts a new one.
 
 ## Who it listens to
 
+Words without its name have to sound like a request, from the first word to the last. For about ten seconds after an answer the two of you are talking, so anything may be a request. Those that do go to Claude with a note that nobody said the name. If they were for somebody else, Claude answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history.
+
 While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
 
-A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either.
+A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either. When one question takes the place of another, the new one takes no yes for about a second, because that yes can still be meant for the first. The question says what the step itself says, such as the command or the button, and only then what Claude thinks it does.
 
 ## Coding agents
 

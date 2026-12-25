@@ -107,6 +107,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Yes" or "no" | answers its question. No click needed. |
 | "Show me how to add a folder" | points at the next thing to press, and leaves the pressing to you. |
 | "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
+| "Highlight the dates and number the steps" | marks the words themselves, with a highlighter, numbers, ticks, stars or brackets. Drawings stay on what they point at when you scroll or move the window. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
 
 **Approve without a click**
@@ -138,11 +139,12 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "What's on my other monitor?" | looks at that display too. |
 | "Show me what you can do" | gives you a tour on your own screen, in about a minute. "Next" skips ahead. |
 
-Talk to somebody else while it works, and it keeps working. Only its name or a plain "stop" gets through. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
+Talk to somebody else in the room, and it stays quiet. If a sentence sounded like a request and turns out to be none, Fastdive says nothing and forgets it. In a room full of people, use focus mode. While it works, it keeps working. Only its name or a plain "stop" gets through. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
 
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
 
 <p align="center">
+  <img alt="A letter with a highlighted sentence, numbered steps, a bracket, a star, a tick and notes in blue, green and pink handwriting. A sample from our tests" src="docs/images/marks.webp" width="640"><br>
   <img alt="A savings chart with a ring, an arrow and handwriting drawn on top of it" src="docs/images/show.webp" width="430">
   <img alt="Fastdive asks before it deletes a customer" src="docs/images/question.webp" width="430">
 </p>
@@ -266,7 +268,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 ## Where things go
 
-- **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Focus Mode** makes it strict.
+- **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. A sentence that sounds like a request goes to what you think with first, together with the screen, and is dropped there if it was meant for somebody else. **Focus Mode** stops that: then only its name counts.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture of the display with the front window, at most 1280 pixels on its longer side, and the names of the controls in that window. If it looks at another display, that picture and the names of its windows go too. It never looks while you ask for nothing. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
 - **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. When you're away, that includes its questions, with the exact command or button. Your words are still recognized on the Mac.
