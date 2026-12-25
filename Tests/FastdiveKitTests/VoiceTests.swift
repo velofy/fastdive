@@ -211,6 +211,14 @@ struct VoiceTests {
         #expect(await Tongue.elevenlabs.ask("limited", key: "k", host: mock.url).trouble == .shut)
         #expect(mock.all[0].headers["authorization"] == "Bearer k" && mock.all[1].headers["xi-api-key"] == "k")
         #expect(await Tongue.openai.test("with a space") == "OpenAI does not accept this key.")
+        // A key of another company stays here, whichever voice is chosen.
+        for (key, owner) in [("sk-ant-planted", "Claude"), ("sk-or-planted", "OpenRouter"), ("gsk_planted", "Groq"), ("sk-proj-planted", "OpenAI"), ("sk_planted", "ElevenLabs")] {
+            for tongue in Tongue.allCases where tongue.needsKey && tongue != Tongue.whose(key) {
+                let wrong = await tongue.test(key)
+                #expect(wrong?.hasPrefix("This is a key for \(owner)") == true, "\(tongue) \(key): \(wrong ?? "")")
+            }
+        }
+        #expect(await Brain.deepseek.test("sk_planted") == "This is a key for ElevenLabs, so it only goes there.")
     }
 
     @Test func aKeyTellsWhoseVoiceItIsFor() {
