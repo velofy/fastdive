@@ -71,6 +71,7 @@ final class ThinksWithTests {
             ways.remove = { [self] in keys[$0] = nil }
             ways.offers = { [self] in
                 offered.append($0)
+                await pause()
                 return models
             }
             ways.ask = { [self] url, key in
@@ -366,6 +367,30 @@ final class ThinksWithTests {
         guard brain == .code else { return }
         #expect(all.contains { $0.hasPrefix("Fable") && $0.contains("extra on top of your plan") })
         #expect(world.offered.isEmpty && Brain.code.pick == Brain.code.models[0].id)
+    }
+
+    /// The list is closed while a slow company still answers, and opened again for another one.
+    @Test func aLateListIsNotTakenForAnother() async {
+        struct Popover: View {
+            let setup: Setup
+            var body: some View { if setup.finder.open { ModelList(setup: setup, finder: setup.finder, brain: setup.brain) } }
+        }
+        world.models = (0..<80).map { Model("m\($0)", "Model \($0)") }
+        world.slow = true
+        setup.think(with: .openrouter)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Popover(setup: setup))
+        setup.finder.start(setup.known(.openrouter), now: Brain.openrouter.pick)
+        setup.finder.widen()
+        #expect(await soon { world.offered == [.openrouter] })
+        setup.finder.open = false
+        try? await Task.sleep(for: .milliseconds(50))
+        setup.think(with: .groq)
+        setup.finder.start(setup.known(.groq), now: Brain.groq.pick)
+        await world.go()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(setup.finder.all == setup.known(.groq))
     }
 
     /// Some companies don't tell whether a model sees pictures. Nobody may read there that it can't.
