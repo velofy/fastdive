@@ -554,4 +554,18 @@ final class ThinksWithTests {
         #expect(await soon(5) { setup.state(of: .codex) == .ready })
         #expect(dive.brain == .code)
     }
+
+    /// They close the window and never install it.
+    @Test func looksForNoProgramWhenTheWindowIsClosed() async {
+        let watch = Task { await setup.watch() }
+        defer { watch.cancel() }
+        setup.open()
+        setup.install(.codex)
+        #expect(await soon { world.looked.filter { $0 == .codex }.count > 2 })
+        setup.close()
+        try? await Task.sleep(for: .milliseconds(150))
+        let looks = world.looked.count
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(world.looked.count == looks)
+    }
 }

@@ -38,6 +38,8 @@ final class Setup {
     func close(for window: String = "setup") {
         windows.remove(window)
         guard windows.isEmpty else { return }
+        // A closed window keeps its view, which would look every two seconds for a program that never comes.
+        awaited = []
         timer?.invalidate()
         timer = nil
     }
