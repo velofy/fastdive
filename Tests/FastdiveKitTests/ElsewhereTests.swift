@@ -87,6 +87,20 @@ final class ElsewhereTests {
         #expect(Elsewhere.key(in: means, for: nil) == "" && Elsewhere.key(in: secret, for: url("https://example.com/v1")) == "")
     }
 
+    /// The address can be gone while the app still starts to think with it.
+    @Test func withoutTheAddressItsKeyIsInNoError() async {
+        let host = UserDefaults.standard.string(forKey: "other.host")
+        defer { UserDefaults.standard.set(host, forKey: "other.host") }
+        UserDefaults.standard.removeObject(forKey: "other.host")
+        let session = Brain.other.session(with: "https://example.com/v1 \(secret)") {}
+        var why: String?
+        session.onClose = { why = $0 }
+        session.start(arguments: [], environment: [:])
+        for _ in 0..<40 where why == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        #expect(why != nil && why?.contains(secret) == false && why?.contains("example.com") == false, "\(why ?? "nothing")")
+        session.stop()
+    }
+
     @Test func itSaysWhereTheWordsGo() {
         func goes(_ to: String, _ model: String = "m", sees: Bool = false) -> String { Elsewhere.goes(to: url(to), model: model, sees: sees) }
         #expect(goes("http://localhost:11434/v1") == "Your words go to Ollama on this Mac, and nothing leaves it.")

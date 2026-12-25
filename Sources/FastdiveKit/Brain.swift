@@ -110,7 +110,9 @@ public enum Brain: String, CaseIterable, Sendable {
                 Codex.lose()
                 refused()
             }
-        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
+        // Without its address there is nothing to start. That error names what it could not find, so the
+        // key is not in there.
+        default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: "/\(name)")
         }
     }
 
