@@ -155,6 +155,16 @@ pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Whether the words only ask what Fastdive does now (1) or what it has done (2).
+#[no_mangle]
+pub unsafe extern "C" fn fd_reports(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).map(talk::report) {
+        Ok(talk::Report::Now) => 1,
+        Ok(talk::Report::Past) => 2,
+        _ => 0,
+    }
+}
+
 /// Whether the person wants it to be quiet.
 #[no_mangle]
 pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {

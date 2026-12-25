@@ -1,9 +1,18 @@
 import FastdiveKit
 import Foundation
 
+/// Somebody who hears the answer while they are on the phone.
+@MainActor
+protocol Listener: Caller {
+    /// The call is not over.
+    var open: Bool { get }
+}
+
 /// A FaceTime call on the person's line. The sound comes here, so the words are made on this Mac.
 @MainActor
-final class Call: Caller {
+final class Call: Listener {
+    /// What it says first.
+    var onGreet: (() -> String)?
     var onRequest: ((String) -> Void)?
     /// A question that only a text can answer.
     var onAsk: ((String, String) -> Void)?
@@ -57,10 +66,11 @@ final class Call: Caller {
         onClose?()
     }
 
-    private func greet() {
-        guard !greeted else { return }
+    /// The person can hear now. The helper tells that of a call that comes in, and Chert of one that goes out.
+    func greet() {
+        guard !greeted, open else { return }
         greeted = true
-        mouth.say("Hi, it’s Fastdive. What do you need?")
+        mouth.say(onGreet?() ?? "Hi, it’s Fastdive. What do you need?")
     }
 
     private func heard(_ all: String) {

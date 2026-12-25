@@ -26,7 +26,7 @@ final class Phone: Caller {
     }
     var ready: Bool { !project.isEmpty && !phone.isEmpty }
 
-    private struct Job { let text: String, call: Call? }
+    private struct Job { let text: String, call: Listener? }
 
     @ObservationIgnored private let dive: Dive
     @ObservationIgnored private var chert: Chert?
@@ -45,12 +45,42 @@ final class Phone: Caller {
     @ObservationIgnored private var limit: Task<Void, Never>?
     @ObservationIgnored private var awake: NSObjectProtocol?
     @ObservationIgnored private var call: Call?
+    /// The questions that went out by text, and which of them an answer means.
+    @ObservationIgnored var letters = Letters()
+    /// The question that the person on the phone has heard, if it is not from their own request.
+    @ObservationIgnored private var told: Dive.Question?
+    /// When the person last wrote.
+    @ObservationIgnored private(set) var wrote = Date.distantPast
+    @ObservationIgnored private var ringing: Task<Void, Never>?
+    /// Why the last question could not be texted, or the phone not ring.
+    private(set) var trouble: String?
+    /// What it does, for those who ask for that by text or in a call.
+    @ObservationIgnored private var doing: (request: String, step: String)?
+    /// What it has done, in words, if some part of the app keeps a record. It answers "what did you do".
+    @ObservationIgnored var recent: (() -> String)?
+    /// Nothing can be pressed on a Mac that is locked.
+    @ObservationIgnored var locked = { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
+    /// The person's LiveKit project, from the helper's own file.
+    @ObservationIgnored var kit = { (try? String(contentsOf: Calls.folder.appending(path: ".env.local"), encoding: .utf8)).flatMap { LiveKit(settings: $0) } }
     /// Another server on this Mac, for tests.
-    @ObservationIgnored private let base = ProcessInfo.processInfo.environment["FASTDIVE_CHERT"].flatMap { URL(string: $0) } ?? Chert.home
+    @ObservationIgnored private let base: URL
+    /// The seconds between two looks for texts, in a test. It leaves the person's own line and calls alone.
+    @ObservationIgnored private let pace: Double?
 
-    init(_ dive: Dive) {
+    init(_ dive: Dive, trial: (server: URL, phone: String, pace: Double)? = nil) {
         self.dive = dive
+        base = trial?.server ?? ProcessInfo.processInfo.environment["FASTDIVE_CHERT"].flatMap { URL(string: $0) } ?? Chert.home
+        pace = trial?.pace
+        if let trial { (project, phone) = ("trial", trial.phone) }
         dive.onFree = { [weak self] in self?.next() }
+        dive.onNote.append { [weak self] note in
+            switch note {
+            case .asked(let text, _): self?.doing = (text, "")
+            case .step(let label, _, _): self?.doing?.step = label
+            case .done: self?.doing = nil
+            case .answered(let question, let yes): self?.letters.over(question, yes)
+            }
+        }
         calls.onCall = { [weak self] in self?.answer($0) }
         calls.onReady = { [weak self] in if self?.reading != nil { self?.calls.start() } }
     }
@@ -86,7 +116,7 @@ final class Phone: Caller {
 
     // MARK: Texts
 
-    private func start() {
+    func start() {
         stop()
         guard ready else { return }
         state = .checking
@@ -101,14 +131,15 @@ final class Phone: Caller {
             if case .success(let found) = await chert.line() { line = found }
             // Nobody can text a Mac that sleeps.
             awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Fastdive waits for a call or a text")
-            calls.start()
+            if pace == nil { calls.start() }
             while !Task.isCancelled { await read(chert) }
         }
     }
 
-    private func stop() {
+    func stop() {
         reading?.cancel()
         reading = nil
+        ringing?.cancel()
         chert?.close()
         chert = nil
         jobs = []
@@ -136,11 +167,18 @@ final class Phone: Caller {
                 done = (done + [text.id]).suffix(200)
                 UserDefaults.standard.set(done, forKey: "line.done")
                 // What came while the Mac was away is old news, and could surprise the person now.
-                guard text.from == String(phone.suffix(4)), Date().timeIntervalSince(text.at) < 180 else { continue }
-                take(text)
+                guard text.from == String(phone.suffix(4)) else { continue }
+                if Date().timeIntervalSince(text.at) < 180 { take(text) } else { miss(text) }
             }
         }
-        try? await Task.sleep(for: .seconds(wait))
+        try? await Task.sleep(for: .seconds(pace ?? wait))
+    }
+
+    /// A text came through late, so it does nothing. If it was an answer, the person thinks that it counted.
+    private func miss(_ text: Chert.Text) {
+        let open = letters.open(in: dive.unanswered).filter { $0.sent < text.at }
+        guard !open.isEmpty, Letters.answer(in: text.text) != .other else { return }
+        say("Your answer reached me too late, so I didn’t count it. " + Letters.which(open))
     }
 
     private func take(_ text: Chert.Text) {
@@ -148,44 +186,184 @@ final class Phone: Caller {
         guard !said.isEmpty else { return }
         line = text.line.isEmpty ? line : text.line
         talked = Date()
+        wrote = Date()
         now = (text.id, 0)
-        ask(said, call: nil)
+        ask(said, at: text.at, call: nil)
     }
 
     /// Texts the person. Each answer has a name of its own, so none can go out twice.
-    private func send(_ text: String) {
-        guard let chert, let line else { return }
+    private func post(_ text: String) async -> Chert.Trouble? {
+        guard let chert, let line else { return Chert.Trouble(words: "The line is not ready.", lasts: false) }
         now.answers += 1
         let id = "fastdive-\(now.id.isEmpty ? UUID().uuidString : now.id)-\(now.answers)"
         talked = Date()
-        Task {
-            guard let trouble = await chert.send(text, to: phone, on: line, id: id) else { return }
-            NSLog("Fastdive could not text: %@", trouble.words)
-            // Nobody can answer a question that did not arrive.
-            if dive.caller != nil, dive.question != nil { dive.reply(false) }
-        }
+        let trouble = await chert.send(text, to: phone, on: line, id: id)
+        if let trouble { NSLog("Fastdive could not text: %@", trouble.words) }
+        return trouble
+    }
+
+    /// Words that the person may answer with a yes of another kind.
+    private func send(_ text: String) {
+        letters.said = Date()
+        say(text)
+    }
+
+    /// Words about a question that went out.
+    private func say(_ text: String) { Task { await post(text) } }
+
+    /// Puts questions to the person by text, below `before`. From then on an answer by text counts,
+    /// each for its own question, and those of other parts wait for it.
+    @discardableResult
+    func put(_ questions: [Dive.Question], before: String = "") async -> Chert.Trouble? {
+        let new = questions.map { letters.add($0) }
+        questions.forEach { dive.hold($0, for: min(60, letters.time)) }
+        let own = dive.caller != nil
+        trouble = nil
+        let failed = await post(([before] + new.map { $0.text(own: own) }).filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        letters.went(new, failed == nil)
+        if failed == nil { questions.forEach { dive.hold($0, for: letters.time) } } else { trouble = failed?.words }
+        return failed
     }
 
     // MARK: Requests
 
     /// What somebody wants, by text or in a call.
-    private func ask(_ text: String, call: Call?) {
+    func ask(_ text: String, at: Date = Date(), call: Listener?) {
         let caller: Caller = call ?? self
-        if dive.caller != nil {
-            if Name.objection(in: text) == .stop { return dive.stop() }
-            if let question = dive.question, let yes = Talk.answer(in: text) {
-                // A voice can be copied, and others may call this line too. What is hard to undo
-                // takes a text from the person's own number.
-                if yes, question.grave, let call { return call.says("Reply yes to the text that I sent you.") }
-                return dive.reply(yes)
+        let stop = Name.objection(in: text) == .stop
+        if dive.caller != nil, stop {
+            if let question = dive.question { letters.answered(question, false) }
+            return dive.stop()
+        }
+        if let call {
+            if heard(text, call) { return }
+        } else {
+            switch letters.meaning(of: text, at: at, waiting: dive.unanswered) {
+            case .other: break
+            case .again: return
+            case .answer(let letter, let yes): return answer(letter, yes)
+            case .late(let letter): return late(letter)
+            case .unclear(let open): return say(Letters.which(open))
             }
-            // Another wish instead of an answer.
-            if dive.question != nil { dive.reply(false) }
-        } else if Name.objection(in: text) == .stop {
+        }
+        switch Talk.report(Name.request(in: text) ?? text) {
+        case .now: return report(call)
+        case .past:
+            if let recent { return tell(recent(), call) }
+        case .none: break
+        }
+        // Another wish instead of an answer.
+        if let question = dive.question, !question.outside, dive.caller != nil || letters.has(question) {
+            letters.answered(question, false)
+            if dive.reply(false, to: question, from: caller), dive.caller != nil { watch() }
+        } else if stop, dive.caller == nil {
             return caller.ends("Nothing is running.")
         }
         jobs.append(Job(text: text, call: call))
         next()
+    }
+
+    /// The person's text answers this question.
+    private func answer(_ letter: Letters.Letter, _ yes: Bool) {
+        if yes, !letter.question.outside, locked() { return say("Your Mac is locked, so I can’t do that on it. The question still waits.") }
+        letters.answered(letter.question, yes)
+        let listener: Listener? = call.flatMap { $0.open ? $0 : nil }
+        guard dive.reply(yes, to: letter.question, from: listener ?? self) else { return late(letter) }
+        if letter.question.outside {
+            let who = letter.question.who
+            say("Okay, \(yes ? "yes" : "no").\(who.isEmpty ? "" : " I told \(who).")")
+        } else if dive.caller != nil {
+            watch()
+        }
+        if let listener, !letter.question.outside || told?.ticket == letter.question.ticket { speak("Got it.", listener) }
+        told = nil
+    }
+
+    /// The answer came when the question was over, so it answers nothing, also not the next one.
+    private func late(_ letter: Letters.Letter) {
+        letters.answered(letter.question, letter.yes)
+        // Its own question has no end at the Mac, but an old one takes no yes from here.
+        if let still = dive.unanswered.first(where: { $0.ticket == letter.question.ticket }) {
+            Task { await put([still], before: "That was a while ago, so I ask you again.") }
+            return
+        }
+        let title = "“\(letter.question.title)”"
+        guard let yes = letter.yes else { return say("That came too late, so it didn’t count. \(title) is over.") }
+        say("\(title) was already answered\(letter.answered == nil ? " at your Mac" : ""), with \(yes ? "yes" : "no").")
+    }
+
+    /// Somebody in a call answers what they have heard. A voice can be copied, and others may call
+    /// this line too. So a yes to what is hard to undo takes a text from the person's own number.
+    private func heard(_ text: String, _ call: Listener) -> Bool {
+        let own = dive.caller === call ? dive.question.flatMap { $0.outside ? nil : $0 } : nil
+        guard let question = own ?? told, let yes = Talk.answer(in: text) else { return false }
+        if yes, question.grave {
+            speak("Reply yes to the text that I sent you.", call)
+            return true
+        }
+        told = nil
+        letters.answered(question, yes)
+        if !dive.reply(yes, to: question, from: call) {
+            speak("That’s over already.", call)
+        } else if question.outside {
+            speak("Okay, \(yes ? "yes" : "no").", call)
+        }
+        return true
+    }
+
+    /// Words for somebody in a call. While it works for them, they are not the last ones.
+    private func speak(_ text: String, _ call: Listener) { dive.caller === call ? call.says(text) : call.ends(text) }
+
+    private func tell(_ text: String, _ call: Listener?) { if let call { speak(text, call) } else { send(text) } }
+
+    /// Says at once what goes on, without a model, and brings up what waits for the person.
+    private func report(_ call: Listener?) {
+        Task {
+            let now = dive.phase == .working ? doing : nil
+            var parts = [now.map { "I’m working on “\($0.request.prefix(120))”.\($0.step.isEmpty ? "" : " Right now: \($0.step).")" } ?? "I’m not doing anything right now."]
+            for (name, title) in [("agents", "Agents"), ("job", "Jobs"), ("routine", "Routines")] {
+                if let words = await list(name) { parts.append("\(title): \(words.prefix(call == nil ? 600 : 200))") }
+            }
+            let waiting = dive.unanswered.filter { $0.outside || !locked() }
+            if let call {
+                if let question = waiting.first { parts.append(bring(question)) }
+                return speak(parts.joined(separator: " "), call)
+            }
+            let out = letters.open(in: waiting)
+            if !out.isEmpty { parts.append(Letters.which(out)) }
+            let new = waiting.filter { q in !out.contains { $0.question.ticket == q.ticket } }.prefix(3)
+            if new.isEmpty { send(parts.joined(separator: "\n\n")) } else { await put(Array(new), before: parts.joined(separator: "\n\n")) }
+        }
+    }
+
+    /// What another part of the app says about its things, if it is there and quick.
+    private func list(_ name: String) async -> String? {
+        guard let tool = dive.tools[name] else { return nil }
+        return await withCheckedContinuation { then in
+            var waits = true
+            let end = { (words: String?) in
+                if waits { then.resume(returning: words) }
+                waits = false
+            }
+            Task {
+                let answer = await tool(Data(#"{"do":"list"}"#.utf8))
+                end(answer.ok && !answer.text.isEmpty ? answer.text : nil)
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                end(nil)
+            }
+        }
+    }
+
+    /// A question in words for somebody in a call, who can answer it from now on.
+    private func bring(_ question: Dive.Question) -> String {
+        told = question
+        dive.hold(question, for: 300)
+        if question.grave, letters.open(in: [question]).isEmpty { Task { await put([question]) } }
+        let what = question.about.isEmpty ? question.detail : question.about
+        return "\(question.who.isEmpty ? "I have a question for you:" : "\(question.who) asks:") \(question.title) \(what.isEmpty ? "" : "\(what.prefix(160)). ")"
+            + (question.grave ? "I’ve texted you. Reply yes there." : "Say yes or no.")
     }
 
     private func next() {
@@ -213,6 +391,11 @@ final class Phone: Caller {
             caller.ends(why)
             return next()
         }
+        watch()
+    }
+
+    /// Keeps an eye on what it does for a caller.
+    private func watch() {
         limit?.cancel()
         limit = Task {
             // A text about a long job, so that nobody waits for nothing.
@@ -226,7 +409,12 @@ final class Phone: Caller {
     func says(_ text: String) {}
 
     func asks(_ question: String, _ detail: String, grave: Bool) {
-        send("\(question)\(detail.isEmpty ? "" : "\n\n\(detail)")\n\nReply yes or no.")
+        // It may have gone out during the call that is over now.
+        guard let asked = dive.question, letters.open(in: [asked]).isEmpty else { return }
+        Task {
+            // Nobody can answer a question that did not arrive.
+            if await put([asked]) != nil { _ = dive.reply(false, to: asked, from: self) }
+        }
     }
 
     func ends(_ text: String) {
@@ -239,7 +427,12 @@ final class Phone: Caller {
     private func answer(_ wire: Wire) {
         // A line has one call at a time, so an older one is over.
         call?.close()
+        told = nil
         let call = Call(wire, names: dive.names)
+        call.onGreet = { [weak self] in
+            guard let self, let question = dive.unanswered.first(where: { $0.outside || !self.locked() }) else { return "Hi, it’s Fastdive. What do you need?" }
+            return "Hi, it’s Fastdive. " + bring(question)
+        }
         call.onRequest = { [weak self, unowned call] in self?.ask($0, call: call) }
         call.onAsk = { [weak self] in self?.asks($0, $1, grave: true) }
         call.onMiss = { [weak self] in if let self { send(dive.shown($0)) } }
@@ -249,10 +442,48 @@ final class Phone: Caller {
             // The rest goes by text.
             now = ("", 0)
             dive.pass(from: call, to: self)
-            if self.call === call { self.call = nil }
+            if self.call === call { (self.call, told) = (nil, nil) }
         }
         self.call = call
         dive.expect()
+    }
+
+    /// Whether it could call the person now.
+    var rings: Bool { chert != nil && line != nil && call == nil && ringing == nil && (calls.state == .on || pace != nil) }
+
+    /// Calls the person, who missed the text about this question. When they answer, the helper
+    /// brings the sound here as for any other call, and it begins with the question.
+    func ring(about question: Dive.Question) {
+        guard ringing == nil, let kit = kit() else { return trouble = "Calls need a new Set Up in Phone Line." }
+        ringing = Task {
+            await ring(about: question, through: kit)
+            ringing = nil
+        }
+    }
+
+    func ring(about question: Dive.Question, through kit: LiveKit) async {
+        guard let chert, let line else { return }
+        let room = "fastdive-\(UUID().uuidString)"
+        let waits = { [dive] in dive.unanswered.contains { $0.ticket == question.ticket } }
+        guard let helper = await kit.open(room), waits() else { return await kit.close(room) }
+        switch await chert.call(phone, on: line, id: room, at: kit.address, pass: kit.pass(to: room), helper: helper) {
+        case .failure(let why):
+            NSLog("Fastdive could not call: %@", why.words)
+            trouble = why.words
+        case .success(let id):
+            var stage = Chert.Stage.rings
+            let last = Date() + 60
+            while stage == .rings, waits(), !Task.isCancelled, Date() < last {
+                stage = await chert.stage(of: id)
+                if stage == .rings { try? await Task.sleep(for: .seconds(pace ?? 1)) }
+            }
+            // The sound comes another way, so it may be here a moment later.
+            for _ in 0..<50 where stage == .taken && call == nil && !Task.isCancelled { try? await Task.sleep(for: .seconds(0.1)) }
+            if stage == .taken { call?.greet() }
+            while stage == .taken, call?.open == true, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
+            if stage != .over { await chert.end(id) }
+        }
+        await kit.close(room)
     }
 }
 
