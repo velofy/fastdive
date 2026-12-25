@@ -31,6 +31,12 @@ Nothing waits for its turn.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 
+## Who it listens to
+
+While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
+
+A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either.
+
 ## The proof
 
 Rattle's compiler proves that the engine is memory safe, and that these always hold:

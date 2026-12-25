@@ -102,12 +102,14 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Fastdive, open my calendar" | does it. You can leave the name out when it's clear that you ask for something. |
 | "Click Save", "scroll down", "new tab" | does it at once, without a model. |
 | "And the second one?" | goes on with the conversation. |
-| "No, the small one" | changes course while it works. |
+| "Fastdive, the small one" | changes course while it works. |
+| "Focus mode" | listens only for its name until you say "Fastdive, focus mode off". |
+| "Yes" or "no" | answers its question. No click needed. |
 | "Show me how to add a folder" | points at the next thing to press, and leaves the pressing to you. |
 | "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
 
-You can talk over it, and it listens. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
+Talk to somebody else while it works, and it keeps working. Only its name or a plain "stop" gets through. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
 
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
 
@@ -180,11 +182,12 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | Item | What it does |
 | --- | --- |
 | Always Listen | Keeps the ear open. When it's off, press or hold **Control-Option-D** and talk. |
-| Only When I Say "Fastdive" | For rooms with other people. Then everything but "stop" needs its name. |
+| Focus Mode | For rooms with other people. Then everything needs its name, also "stop" and "yes". |
 | Speak Its Answers | Turns the voice off or on. It's silent by itself during calls and while the sound is muted. |
 | Microphone | Picks one. **Automatic** prefers the one in your Mac. |
 | Only Show Me How | It points, and you press. |
 | Ask Before Every Action | It asks before each step, not only the risky ones. |
+| Take a Spoken Yes | Lets you answer its questions aloud. When it's off, only a click says yes. |
 | Answer My Phone Line | Turns your line on or off, once you have one. |
 
 ## If something doesn't work
@@ -207,7 +210,10 @@ Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say 
 
 ## What it won't do without you
 
-- It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. At the Mac, only a click says yes. On your phone line, only a text from your number does.
+- It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. It tells you what the step does, such as what you pay and to whom, and waits for a click or a spoken yes.
+- A spoken yes has to be the whole answer, and has to begin after the question came up. "Okay" isn't enough for these steps. In focus mode, and during a call or a film, it has to be "Fastdive, yes". It can't tell voices apart, so somebody next to you can say it too. Turn off **Take a Spoken Yes** if that worries you.
+- On your phone line, only a text from your number says yes.
+- No answer approves nothing.
 - It never types into a password field and never answers a permission question of macOS.
 - It leaves password managers out of the picture and out of the list.
 
@@ -215,7 +221,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 ## Where things go
 
-- **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Only When I Say "Fastdive"** makes it strict.
+- **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Focus Mode** makes it strict.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
 - **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. Your words are still recognized on the Mac.
