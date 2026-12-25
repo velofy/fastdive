@@ -109,6 +109,33 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
 
+**Approve without a click**
+
+| Say | And it |
+| --- | --- |
+| "Approve it", "deny it", "press cancel" | presses the button that fits. It asks first if that pays, sends, deletes or runs something. |
+| "Always ask in this app" | asks before every step there, or on that site. "Stop asking in this app" ends it. |
+
+**Let it work while you do something else**
+
+| Say | And it |
+| --- | --- |
+| "In the background, compare the three cheapest flights to Goa in March" | researches it, tells you when it's done and hands you a page with its sources. |
+| "How is the research going?", "stop it", "read it to me" | tells you how far it is, ends it, or tells you what it found. |
+| "Fastdive, every weekday at nine, open my calendar and tell me what's first" | reads that back, and does it by itself after your yes. |
+| "Remind me in twenty minutes to call Paul" | tells you then. |
+| "Fastdive, what are my routines?" | lists them. "Stop the inbox routine" and "run it now" work too. |
+
+**Write, draw and look back**
+
+| Say | And it |
+| --- | --- |
+| "Fastdive, take dictation" | writes what you say where the cursor is. "New line", "new paragraph" and "scratch that" work. "Stop dictation" or Escape ends it. You can type in between. |
+| "Keep the drawing" | saves the screen with the drawing on it in Pictures/Fastdive. "Copy the drawing" puts it on the clipboard. |
+| "What did you do?" | tells you, and opens the history. |
+| "What's on my other monitor?" | looks at that display too. |
+| "Show me what you can do" | gives you a tour on your own screen, in about a minute. "Next" skips ahead. |
+
 Talk to somebody else while it works, and it keeps working. Only its name or a plain "stop" gets through. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
 
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
@@ -132,9 +159,11 @@ Chert is a separate paid service with a free 24-hour trial. To set it up:
 1. Get a shared line in the [Chert app](https://app.chert.dev) and verify your phone.
 2. Make a project key on its Developer page.
 3. In Fastdive's menu, choose **Set Up a Phone Line…** and paste the project ID, the key and your number. Now you can text it.
-4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24.
+4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24. If it should also call you, make the key with facetime:write and facetime:read.
 
 - **Only your number can text it.** Everybody you verify on the line can call it, so verify only yourself.
+- **It asks where you are.** When you're away from the Mac, its questions come as a text. Your yes counts for that question only. No answer means no.
+- **Ask it how things are.** "Status", by text or in a call, says at once what goes on and what waits for you.
 - **A yes comes by text.** Before it sends, pays or deletes, it texts your number and waits, also during a call. A voice isn't enough. "Stop" always works.
 - **The Mac has to be on and unlocked.** Fastdive keeps its screen awake while the line is on.
 - **Whoever sits at the Mac goes first.** A key or a grab of the mouse stops it, and it tells you so.
@@ -188,6 +217,18 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | Only Show Me How | It points, and you press. |
 | Ask Before Every Action | It asks before each step, not only the risky ones. |
 | Take a Spoken Yes | Lets you answer its questions aloud. When it's off, only a click says yes. |
+| Show It Only the App in Front | Everything else in the picture that it gets is grey. |
+| Show Me Around | Plays the tour. While it runs, you can skip a part or end it here. |
+| What's New | Is there after an update, until you have seen it. |
+| Take Dictation | Writes what you say where the cursor is. |
+| Read Dialogs to Me | Reads each dialog that asks something, and presses what you answer. When it's off, it does so only around its own work. |
+| Always Ask in Mail | Asks before every step in the app or on the site in front. |
+| Kept Drawings | Opens the folder, once there is one. |
+| Routines | Shows each one and its next time, with Run Now, Pause and Remove. |
+| Background Jobs | Shows each job and how far it is, with Open and Stop. |
+| When I'm Away | Texts you a question that nobody answers at the Mac, after 1, 2 or 5 minutes, or never. Not at night, unless you want that. It can also call you if you miss the text. |
+| What It Did… | Shows every request with its steps, its questions and your answers. |
+| Keep a History | When it's off, nothing new is kept. **Clear**, in the window, deletes what is there. |
 | Answer My Phone Line | Turns your line on or off, once you have one. |
 
 ## If something doesn't work
@@ -214,19 +255,24 @@ Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say 
 - A spoken yes has to be the whole answer, and has to begin after the question came up. "Okay" isn't enough for these steps. In focus mode, and during a call or a film, it has to be "Fastdive, yes". It can't tell voices apart, so somebody next to you can say it too. Turn off **Take a Spoken Yes** if that worries you.
 - On your phone line, only a text from your number says yes.
 - No answer approves nothing.
-- It never types into a password field and never answers a permission question of macOS.
-- It leaves password managers out of the picture and out of the list.
+- It keeps a routine only after your yes. When one runs, risky steps still ask, and without an answer they don't happen.
+- It never types into a password field and never answers a permission question of macOS. Dictation also stays out of password managers and the terminal, and never presses Return by itself.
+- It leaves password managers and notifications out of the picture, and blacks out the password fields that it finds. It can miss one in a window behind the others.
 
 No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 ## Where things go
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Focus Mode** makes it strict.
-- **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
+- **Your screen** goes to what you chose to think with, when you ask and after each step: a picture of the display with the front window, at most 1280 pixels on its longer side, and the names of the controls in that window. If it looks at another display, that picture and the names of its windows go too. It never looks while you ask for nothing. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
 - **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
-- **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. Your words are still recognized on the Mac.
+- **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. When you're away, that includes its questions, with the exact command or button. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
-- **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk (with a phone line, only the IDs of the texts it has read), and Claude Code runs with its session files off.
+- **Its history** stays in one file on this Mac, for up to 30 days: what you asked, what it did and what you answered. What looks like a password, a card number, a code or a key is masked. You can clear it or turn it off.
+- **Pictures** of your screen are never written to disk, unless you ask it to keep a drawing.
+- **Background jobs** need Claude Code and use your Claude plan. Each one can only search the web, read pages and write in its own folder in Documents/Fastdive. The websites it opens see your IP address. Jobs end when you quit Fastdive, and their documents stay.
+- **Your routines and reminders** are in a file on your Mac that other accounts can't read. Remove one and it's gone from there. The apps and sites where it always asks are kept in its settings.
+- **Velofy gets nothing.** With a phone line, Fastdive also keeps the IDs of the texts it has read. Claude Code runs with its session files off.
 
 ## Build it
 
