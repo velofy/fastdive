@@ -81,9 +81,9 @@ const TOOLS: &str = r#"[
 "days":{"type":"array","items":{"enum":["mon","tue","wed","thu","fri","sat","sun"]},"description":"add: every week on these days. All seven for every day"},
 "date":{"type":"string","description":"add: YYYY-MM-DD, for only once"},
 "minutes":{"type":"integer","description":"add: from now, for only once, instead of time"}}}},
-{"name":"job","description":"Longer work that needs no screen, such as research on the web or writing a document. It goes on in the background while the person does something else, and Fastdive tells them when it is done. start: a new one. list: all of them. stop, read: one of them, by its name.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
+{"name":"job","description":"Longer work that needs no screen, such as research on the web or writing a document. It goes on in the background while the person does something else, and Fastdive tells them when it is done. start: a new one. list: all of them and how far they are. stop: one of them, by its name. read: gives you what one wrote, by its name, also from an earlier day.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
 "do":{"enum":["start","list","stop","read"]},
-"name":{"type":"string","description":"two or three words"},
+"name":{"type":"string","description":"two or three words, which are the title of its document too"},
 "task":{"type":"string","description":"start: everything that somebody needs to know to do it without asking"}}}},
 {"name":"agents","description":"What the person's coding agents, such as Claude Code and Codex, are doing right now, which are done and which wait for an answer.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","additionalProperties":false,"properties":{}}}
 ]"#;

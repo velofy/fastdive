@@ -35,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Fastdive listens for your requests. Your voice becomes text on this Mac and the sound goes nowhere else.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Background jobs keep what they write in a folder of their own, Documents/Fastdive.</string>
 <key>NSHumanReadableCopyright</key><string>Velofy. Apache License 2.0.</string>
 </dict></plist>
 P
