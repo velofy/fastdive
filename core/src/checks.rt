@@ -107,6 +107,8 @@ pub fn run() -> Vec<&'static str> {
     check(show_never_acts(), "show never acts");
     check(drawings_start_early_and_come_once(), "drawings start early and come once");
     check(lines_go_around_the_control(), "lines go around the control");
+    check(marks_stand_where_they_belong(), "marks stand where they belong");
+    check(an_arrow_goes_around_what_is_between(), "an arrow goes around what is between");
     check(a_drawing_can_be_the_answer(), "a drawing can be the answer");
     check(drawings_stay_until_they_are_wiped(), "drawings stay until they are wiped");
     check(drawings_are_kept_only_when_asked(), "drawings are kept only when asked");
@@ -1253,6 +1255,60 @@ fn lines_go_around_the_control() -> bool {
     let keep: Vec<Vec<(f64, f64)>> = p.newest("draw").get("keep").list().iter().map(places).collect();
     let free = !keep.is_empty() && !keep.iter().any(|k| k.first() == Some(&(10.0, 130.0)));
     around && ends && inside && free
+}
+
+/// What the drawing of one item looks like. The Send button is at 10 to 90 and 130 to 150.
+fn drawing(item: &str) -> Value {
+    let mut p = Play::new("mark it", "");
+    p.screen(NOTES, NODES);
+    p.call("scribble", &format!("{{\"items\":[{}]}}", item));
+    p.newest("draw").clone()
+}
+
+/// All lines of a drawing are there, and in this part of the screen.
+fn lies(d: &Value, x: (f64, f64), y: (f64, f64), many: usize) -> bool {
+    let lines: Vec<Vec<(f64, f64)>> = d.get("lines").list().iter().map(places).collect();
+    lines.len() == many && lines.iter().all(|l| l.len() > 1 && l.iter().all(|p| p.0 > x.0 && p.0 < x.1 && p.1 > y.0 && p.1 < y.1))
+}
+
+fn marks_stand_where_they_belong() -> bool {
+    let d = drawing("{\"kind\":\"highlight\",\"id\":4}");
+    let highlight = d.get("pen").str() == "marker" && d.get("color").str() == "yellow" && lies(&d, (0.0, 100.0), (135.0, 145.0), 1);
+    // Two lines of words get two strokes.
+    let rows = lies(&drawing("{\"kind\":\"highlight\",\"x\":50,\"y\":100,\"to_x\":200,\"to_y\":124}"), (90.0, 410.0), (205.0, 243.0), 2);
+    // At the edge of the screen there is no room before the button, so they are behind it.
+    let d = drawing("{\"kind\":\"number\",\"id\":4,\"text\":\"2. Open it\"}");
+    let number = d.get("badge").str() == "2" && d.get("text").str() == "Open it" && lies(&d, (90.0, 140.0), (115.0, 165.0), 1);
+    let tick = lies(&drawing("{\"kind\":\"check\",\"id\":4}"), (90.0, 135.0), (110.0, 170.0), 1) && lies(&drawing("{\"kind\":\"star\",\"id\":4}"), (90.0, 135.0), (110.0, 170.0), 1);
+    // A bracket is behind the words that it holds, and its note is behind the bracket.
+    let d = drawing("{\"kind\":\"bracket\",\"x\":50,\"y\":50,\"to_x\":200,\"to_y\":150,\"text\":\"these\"}");
+    let bracket = d.get("side").str() == "right" && lies(&d, (398.0, 440.0), (90.0, 310.0), 1);
+    let under = [("", 1), ("wavy", 1), ("double", 2)].iter().all(|(style, many)| {
+        lies(&drawing(&format!("{{\"kind\":\"underline\",\"id\":4,\"style\":\"{}\"}}", style)), (0.0, 100.0), (149.0, 166.0), *many)
+    });
+    let dashed = drawing("{\"kind\":\"circle\",\"id\":4,\"style\":\"dashed\"}").get("pen").str() == "dashed";
+    let plain = drawing("{\"kind\":\"circle\",\"id\":4}").get("pen").str().is_empty();
+    highlight && rows && number && tick && bracket && under && dashed && plain
+}
+
+fn an_arrow_goes_around_what_is_between() -> bool {
+    let nodes = "[{\"r\":\"AXButton\",\"n\":\"Send\",\"x\":10,\"y\":330,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Close\",\"x\":260,\"y\":325,\"w\":80,\"h\":26}]";
+    let mut p = Play::new("mark it", "");
+    p.screen(NOTES, nodes);
+    p.call("scribble", "{\"items\":[{\"kind\":\"arrow\",\"x\":290,\"y\":170,\"to_id\":1}]}");
+    let d = p.newest("draw");
+    let shaft = match d.get("lines").list().first() {
+        Some(l) => places(l),
+        None => return false,
+    };
+    // It is a soft curve: no step turns much.
+    let turns = (2..shaft.len()).all(|i| {
+        let (p, q, r) = (shaft[i - 2], shaft[i - 1], shaft[i]);
+        let (a, b) = ((q.0 - p.0, q.1 - p.1), (r.0 - q.0, r.1 - q.1));
+        (a.0 * b.1 - a.1 * b.0).atan2(a.0 * b.0 + a.1 * b.1).abs() < 0.5
+    });
+    let hits = shaft.iter().any(|p| p.0 > 260.0 && p.0 < 340.0 && p.1 > 325.0 && p.1 < 351.0);
+    shaft.len() > 10 && turns && !hits && d.get("lines").list().len() == 2
 }
 
 const RAN: &str = "{\"type\":\"control_request\",\"request_id\":\"h1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"ran\",\"input\":{}}}";
