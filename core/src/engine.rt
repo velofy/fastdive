@@ -756,6 +756,14 @@ impl Engine {
         }
     }
 
+    /// A step that never runs. The app keeps a record of it, without the text: that may be a password.
+    fn refuse(&mut self, step: &Step, name: &str, why: &str) {
+        let label = if step.verb == Verb::Type { String::from("Type") } else { label(step, name) };
+        self.tell("refused", json::object().text("label", &label).text("why", why));
+        self.fail(why);
+        self.advance();
+    }
+
     /// Asks the app what is in front, and where the step's target is by now.
     fn place(&mut self) {
         let step = match self.step() {
@@ -786,8 +794,7 @@ impl Engine {
                     (x, y)
                 }
                 None => {
-                    self.fail(&format!("there is no control {} in the latest list", step.id.unwrap_or(0)));
-                    self.advance();
+                    self.refuse(&step, "", &format!("there is no control {} in the latest list", step.id.unwrap_or(0)));
                     return;
                 }
             };
@@ -838,8 +845,7 @@ impl Engine {
             guard::refuse(&step, &here)
         };
         if let Some(why) = problem {
-            self.fail(why);
-            self.advance();
+            self.refuse(&step, &listed.name, why);
             return;
         }
         let (turn, trusted) = match self.calls.first() {

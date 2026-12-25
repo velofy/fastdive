@@ -181,6 +181,19 @@ pub fn focus(text: &str) -> Option<bool> {
     }
 }
 
+/// Whether the person asks what Fastdive itself did. Only these words count: "what did you do with
+/// the file" is for the model.
+pub fn looks_back(text: &str) -> bool {
+    let mut words = name::words(text);
+    words.retain(|w| !matches!(w.as_str(), "please" | "now" | "ok" | "okay" | "hey" | "so" | "just" | "yaar" | "bhai" | "zara" | "ज़रा"));
+    matches!(
+        words.join(" ").as_str(),
+        "what did you do" | "what have you done" | "what did you do there" | "what was it you did" | "show me what you did" | "show what you did" | "show me what you have done" | "show me what you ve done"
+            | "show me your history" | "show your history" | "open your history" | "tumne kya kiya" | "tune kya kiya" | "aapne kya kiya" | "kya kiya tumne" | "kya kiya tune" | "kya kiya aapne"
+            | "dikhao tumne kya kiya" | "tumne kya kiya dikhao" | "तुमने क्या किया" | "तूने क्या किया" | "आपने क्या किया" | "क्या किया तुमने" | "दिखाओ तुमने क्या किया"
+    )
+}
+
 /// Whether the person wants quiet. While it speaks, one word at the end is enough, because the
 /// microphone may have caught some of its own voice before it.
 pub fn is_hush(text: &str) -> bool {

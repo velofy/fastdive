@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func phoneOn() { phone.wanted.toggle() }
 
     /// This app has no menu bar, but Command-V in a text field works only with such a menu.
-    private func editing() -> NSMenu {
+    func editing() -> NSMenu {
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")

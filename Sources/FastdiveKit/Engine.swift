@@ -139,6 +139,12 @@ public enum Talk {
         return text.withUTF8 { [1: true, 2: false][fd_focus($0.baseAddress, $0.count)] }
     }
 
+    /// Whether the person asks what Fastdive itself did.
+    public static func looksBack(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_looks_back($0.baseAddress, $0.count) }
+    }
+
     /// Whether the person wants Fastdive to be quiet.
     public static func isHush(_ text: String) -> Bool {
         var text = text

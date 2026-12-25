@@ -58,6 +58,8 @@ pub fn run() -> Vec<&'static str> {
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(answers_are_clear(), "answers are clear");
     check(focus_mode_is_heard(), "focus mode is heard");
+    check(it_knows_when_it_is_asked_what_it_did(), "it knows when it is asked what it did");
+    check(steps_that_never_run_are_told(), "steps that never run are told");
     check(a_question_says_what_it_costs(), "a question says what it costs");
     check(talk_does_not_end_the_work(), "talk does not end the work");
     check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
@@ -779,6 +781,29 @@ fn focus_mode_is_heard() -> bool {
     all(&["Focus mode.", "focus mode on", "turn on focus mode", "go into focus mode please", "Switch to focus mode", "focus mode chalu karo"], Some(true))
         && all(&["focus mode off", "Turn off focus mode.", "exit focus mode", "back to normal mode", "focus mode band karo", "stop focus mode"], Some(false))
         && all(&["", "what is focus mode", "I need to focus", "the camera has a focus mode button", "open focus mode settings"], None)
+}
+
+fn it_knows_when_it_is_asked_what_it_did() -> bool {
+    ["What did you do?", "what did you just do", "So what have you done", "Show me what you did.", "show me your history", "tumne kya kiya", "तुमने क्या किया?"].iter().all(|s| talk::looks_back(s))
+        && !["", "what did you do with the file", "what did you do yesterday evening", "show me what you did to the page", "show me the history", "show history", "what did he do", "what do you do", "kya kiya usne"]
+            .iter()
+            .any(|s| talk::looks_back(s))
+}
+
+fn steps_that_never_run_are_told() -> bool {
+    let play = |steps: &str, here: &str| {
+        let mut p = Play::new("sign in", "");
+        p.screen(NOTES, NODES);
+        p.call("act", steps);
+        p.here(NOTES, here);
+        p
+    };
+    let secret = play("{\"steps\":[{\"do\":\"type\",\"text\":\"hunter2\"}]}", ",\"locked\":true");
+    let gone = play("{\"steps\":[{\"do\":\"click\",\"id\":1}]}", ",\"gone\":true");
+    let told = secret.newest("refused");
+    // What it would have typed may be a password, so nobody hears of it.
+    told.get("label").str() == "Type" && told.get("why").str().contains("password") && !json::write(told).contains("hunter2")
+        && gone.newest("refused").get("label").str() == "Click New Note" && gone.times("step") == 0 && gone.times("refused") == 1
 }
 
 /// A request at work, with one step done.

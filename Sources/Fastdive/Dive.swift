@@ -31,6 +31,9 @@ final class Dive {
         var named = false
         /// It comes from `ask`, and not from the engine.
         var outside = false
+        enum How: String, Codable { case click, voice, text }
+        /// Which way the answer came, once there is one.
+        var how: How?
     }
 
     /// A question of another part of the app, such as for a coding agent.
@@ -106,6 +109,8 @@ final class Dive {
         case done(String, ok: Bool)
     }
     @ObservationIgnored var onNote: [(Note) -> Void] = []
+    /// The step that the last note tells of, with all that it types.
+    @ObservationIgnored private(set) var latest: Command?
     @ObservationIgnored var onSetup: (() -> Void)?
 
     let voice = Voice()
@@ -652,10 +657,10 @@ final class Dive {
         if phase == .listening { leave() }
         engine.event("start")
         session?.wake()
-        eyes.wake(front)
+        if trial == nil { eyes.wake(front) }
         Task {
             if asleep { await Awake.wake() }
-            await eyes.prepare()
+            if trial == nil { await eyes.prepare() }
             guard self.caller === caller else { return }
             // Somebody at the Mac was quicker.
             guard !busy, phase == .idle else { return release("Somebody is talking to Fastdive at your Mac. Ask me again in a minute.") }
@@ -767,9 +772,11 @@ final class Dive {
         onSetup?()
     }
 
-    func reply(_ yes: Bool) {
-        guard let q = question else { return }
-        if q.outside { return answer(yes) }
+    /// Without a way, the answer comes from whoever asked for the work.
+    func reply(_ yes: Bool, by how: Question.How? = nil) {
+        guard var q = question else { return }
+        q.how = how ?? (caller == nil ? .click : .text)
+        if q.outside { return answer(yes, by: q.how) }
         question = nil
         note(.answered(q, yes))
         quieten()
@@ -803,7 +810,7 @@ final class Dive {
         if request != nil || !(formal || isShared), answer != .other, voice.began > questioned {
             if answer == .no || hearsYes {
                 quieten()
-                return reply(answer == .yes)
+                return reply(answer == .yes, by: .voice)
             }
         }
         mouth.held = false
@@ -849,9 +856,10 @@ final class Dive {
     }
 
     /// Answers the question of another part that is on the screen.
-    private func answer(_ yes: Bool?) {
-        guard let q = question, q.outside, let i = asks.firstIndex(where: { $0.id == q.n }) else { return }
+    private func answer(_ yes: Bool?, by how: Question.How? = nil) {
+        guard var q = question, q.outside, let i = asks.firstIndex(where: { $0.id == q.n }) else { return }
         question = nil
+        q.how = how
         note(.answered(q, yes))
         quieten()
         watch.mode = quiet
@@ -970,6 +978,9 @@ final class Dive {
             }
         case "step":
             step(c)
+        case "refused":
+            latest = nil
+            note(.step(c.label ?? "", app: front?.localizedName ?? "", why: c.why ?? ""))
         case "ask":
             let (title, detail, about, grave) = (c.title ?? "", c.detail ?? "", c.about ?? "", c.grave ?? false)
             put(Question(n: c.n ?? 0, title: title, detail: detail, about: about, grave: grave), aloud: Self.spoken(title, about.isEmpty ? detail : about))
@@ -1025,6 +1036,7 @@ final class Dive {
             watch.moving = true
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
+            latest = c
             note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }
