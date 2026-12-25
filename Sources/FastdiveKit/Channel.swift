@@ -20,16 +20,23 @@ final class Channel: NSObject, URLSessionDataDelegate {
     private var session: URLSession!
     private var jobs: [Int: Job] = [:]
 
-    override init() {
+    init(to host: URL? = nil) {
         super.init()
+        session = URLSession(configuration: Self.config(to: host), delegate: self, delegateQueue: .main)
+    }
+
+    static func config(to host: URL?) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
+        // Some networks want a proxy for the internet, and macOS sends what is for the own network
+        // through it too. Without https, it could read the words and the key.
+        if let host, Elsewhere.isNear(host) { config.connectionProxyDictionary = [:] }
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         // The longest silence between two bytes. A network can go away without a word.
         config.timeoutIntervalForRequest = 20
         config.httpAdditionalHeaders = ["User-Agent": "Fastdive"]
-        session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
+        return config
     }
 
     /// The events are the `data` lines of a stream of server-sent events.

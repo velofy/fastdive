@@ -124,6 +124,9 @@ public enum Elsewhere {
 
     private static func place(_ address: URL) -> Place { place(address.host() ?? "") }
 
+    /// On this Mac or in the person's own network.
+    static func isNear(_ address: URL) -> Bool { place(address) != .far }
+
     // MARK: What the person reads
 
     /// Where the words go now.
@@ -166,13 +169,12 @@ public enum Elsewhere {
 
     static var company: Company? {
         guard let host else { return nil }
-        let isNear = place(host) != .far
         return Company(
             name: name(host), host: host, path: "chat/completions", about: "models", page: nil, models: [], goes: goes,
             // The others would not know it, or call it by another name.
             // https://docs.ollama.com/api/openai-compatibility
             calm: isOllama(host) ? ["": ["reasoning_effort": "none"]] : [:],
-            most: ("max_tokens", 8000), patience: isNear ? 180 : 60)
+            most: ("max_tokens", 8000), patience: isNear(host) ? 180 : 60)
     }
 
     // MARK: To find it
@@ -196,10 +198,10 @@ public enum Elsewhere {
 
     @MainActor
     static func near(_ all: [(name: String, address: URL)]) async -> [Program] {
-        let channel = Channel()
-        defer { channel.close() }
         var found: [Program] = []
         for one in all {
+            let channel = Channel(to: one.address)
+            defer { channel.close() }
             let models = one.name == "Ollama" ? await ollama(one.address, "", channel) : await studio(one.address, "", channel)
             if let models { found.append(Program(name: one.name, address: one.address, models: models)) }
         }
@@ -215,7 +217,7 @@ public enum Elsewhere {
         let name = name(address)
         if let owner = Brain.whose(key) { return ([], "This is a key for \(owner.name), so it only goes there.") }
         guard Brain.isPlain(key) else { return ([], Trouble.key.words(name)) }
-        let channel = Channel()
+        let channel = Channel(to: address)
         defer { channel.close() }
         // These two tell more about their models in their own words.
         if place(address) != .far {

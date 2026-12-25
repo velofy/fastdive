@@ -99,6 +99,14 @@ final class ElsewhereTests {
         #expect(!Elsewhere.hold(secret, in: store, keys: keys))
     }
 
+    @Test func noProxyHearsWhatStaysNear() {
+        for near in ["http://127.0.0.1:11434/v1", "http://localhost:1234/v1", "http://[::1]:8080/v1", "http://192.168.1.2/v1", "https://studio.local/v1"] {
+            #expect(Channel.config(to: url(near)).connectionProxyDictionary?.isEmpty == true, "\(near)")
+        }
+        // For the internet, the one that the Mac uses is right.
+        #expect(Channel.config(to: url("https://example.com/v1")).connectionProxyDictionary == nil && Channel.config(to: nil).connectionProxyDictionary == nil)
+    }
+
     /// The address can be gone while the app still starts to think with it.
     @Test func withoutTheAddressItsKeyIsInNoError() async {
         let host = UserDefaults.standard.string(forKey: "other.host")

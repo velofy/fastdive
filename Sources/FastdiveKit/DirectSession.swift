@@ -13,7 +13,7 @@ final class DirectSession: Session {
     private let provider: Provider
     private let key: String
     private let refused: () -> Void
-    private let channel = Channel()
+    private let channel: Channel
     /// When the connection was used last.
     private var used = Date.distantPast
     private var over = false
@@ -45,7 +45,7 @@ final class DirectSession: Session {
 
     /// `refused` is called when the provider does not accept the key.
     init(_ provider: Provider, key: String, refused: @escaping () -> Void) {
-        (self.provider, self.key, self.refused) = (provider, key, refused)
+        (self.provider, self.key, self.refused, channel) = (provider, key, refused, Channel(to: provider.host))
     }
 
     func start(arguments: [String], environment: [String: String]) {
