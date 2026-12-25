@@ -80,6 +80,9 @@ html:not(.js) .needs-js { display: none !important; }
 .hero .lead { margin-bottom: var(--space-xs); }
 .hero .line { max-width: 100%; }
 .hero .line code { display: block; width: fit-content; max-width: 100%; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-inner); background: var(--color-field-deep); font: 400 0.9375rem/1.5 var(--font-code); overflow-wrap: anywhere; user-select: all; }
+/* Only where there is a Mac to install it on, and only where there is none. */
+.send { display: none; }
+@media (hover: none) and (pointer: coarse) { .js .at-mac { display: none; } .btn.send { display: inline-flex; } p.send { display: block; } }
 .hero > .small { max-width: 46ch; margin-top: calc(var(--space-xs) * -1); }
 .asks { display: flex; flex-wrap: wrap; gap: var(--space-xs); max-width: 660px; margin-top: var(--space-lg); }
 .asks p { flex-basis: 100%; }
@@ -152,10 +155,13 @@ html:not(.js) .needs-js { display: none !important; }
 .sound b { display: inline-block; font-weight: inherit; opacity: 0; transform: scaleY(0.3); transition: transform var(--dur-short) var(--ease-out), opacity var(--dur-micro) var(--ease-out); }
 .sound .text::before { transform: scaleY(0); }
 .sound .text b { opacity: 1; transform: none; }
-.where dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xl); }
-.where dl div { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
-.where dt { margin-bottom: var(--space-xs); font-size: 1.25rem; font-weight: 650; letter-spacing: -0.012em; }
-.where dd { color: var(--color-muted); }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xl); }
+.facts .fold { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+.facts p { color: var(--color-muted); }
+/* A row that opens on a phone. On anything wider it is open, and its name is only a heading. */
+.fold summary { margin-bottom: var(--space-xs); list-style: none; pointer-events: none; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold h3 { line-height: inherit; }
 
 
 .get li p, .prompt p { color: var(--color-field-muted); }
@@ -205,8 +211,8 @@ html:not(.js) .needs-js { display: none !important; }
 .price { font-size: var(--text-section); font-weight: 650; line-height: 1.1; letter-spacing: var(--tracking-display); }
 .price span { font-size: 1.0625rem; font-weight: 500; letter-spacing: 0; }
 .more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xl) var(--gap-columns); }
-.more div { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-field-rule); }
-.more dt { margin-bottom: var(--space-xs); font-size: 1.25rem; font-weight: 650; letter-spacing: -0.012em; }
+.more .fold { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-field-rule); }
+.more p { color: var(--color-field-muted); }
 .plans ul { display: grid; align-content: start; gap: var(--space-xs); margin-block: var(--space-md) var(--space-lg); }
 
 .foot .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md) var(--space-xl); padding-block: var(--space-xl); }
@@ -251,7 +257,7 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
 .gone section:nth-of-type(even) { transform: translateY(90vh) rotate(6deg); }
 .hue { fill: var(--color-mascot); }
 
-@media (max-width: 78rem) { .pointer { width: 77vw; right: -21.5vw; } .asks { max-width: 400px; } .where dl, .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } .get .pointer { width: 56vw; right: -16vw; } .stop { grid-template-columns: auto minmax(0, 1fr); } .stop details { grid-column: 1 / -1; } }
+@media (max-width: 78rem) { .pointer { width: 77vw; right: -21.5vw; } .asks { max-width: 400px; } .facts, .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } .get .pointer { width: 56vw; right: -16vw; } .stop { grid-template-columns: auto minmax(0, 1fr); } .stop details { grid-column: 1 / -1; } }
 @media (max-width: 68rem) { .take .wrap, .rules .wrap, .show { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); } .said dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); } .quote { max-width: 34ch; } }
 @media (max-width: 60rem) {
   :root { --gutter: 28px; --section-gap: 104px; --gap-columns: 28px; }
@@ -266,20 +272,68 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
 }
 @media (max-width: 48rem) { .plans { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 40rem) {
+  :root { --gutter: 24px; --section-gap: 68px; --gap-panel: 8px; --radius-panel: 32px; }
   .hunt { gap: var(--space-xs); font-size: var(--text-sm); }
-  .hunt span { text-decoration: underline; text-underline-offset: 0.18em; text-wrap: balance; }
-  .hunt u { display: none; }
-  .first .pointer { top: -14px; }
-  :root { --gutter: 24px; --section-gap: 80px; --gap-panel: 8px; --radius-panel: 32px; }
+  .hunt > span { text-decoration: underline; text-underline-offset: 0.18em; white-space: nowrap; }
+  .hunt u, .hunt .wide { display: none; }
+  .top { padding-block: var(--space-sm); }
+  .top .brand { min-height: 44px; font-size: 1.1875rem; }
   .top nav { gap: var(--space-md); }
   .top nav .lab, .top nav a svg { display: none; }
-  .lists, .where dl, .more, .get ol, .said dl { grid-template-columns: minmax(0, 1fr); }
-  .mean dl div { grid-template-columns: minmax(0, 1fr); }
-  .stop { gap: var(--space-lg); }
+
+  /* The mascot stands in the middle, and what it hears is written under its face. */
+  .panel .pointer { width: min(80vw, 340px); right: auto; left: 50%; top: 22px; transform: translateX(-54%); }
+  .panel .heard { left: 50%; top: calc(22px + min(56vw, 238px)); width: max-content; max-width: calc(100% - 2 * var(--gutter)); translate: -50% 0; padding: var(--space-xs) var(--space-md); }
+  .hero { justify-items: center; padding-top: calc(min(71vw, 302px) - 46px); padding-bottom: var(--space-xl); text-align: center; }
+  h1 { font-size: clamp(1.75rem, 9.9vw, 4rem); line-height: 1.02; max-width: none; }
+  .hero .actions, .hero .asks { justify-content: center; width: 100%; }
+  .hero .btn, .plans .btn, .prompt .btn, .get .send .btn { width: 100%; max-width: 420px; }
+  .hero .asks { margin-top: var(--space-md); }
+  .asks button { padding-inline: 13px; }
+  .get .wrap, .ways, .ways dd { grid-template-columns: minmax(0, 1fr); }
+  .get .wrap { gap: var(--space-xl); padding-top: calc(min(71vw, 302px) + 18px); }
+  .get h2 { max-width: none; justify-self: center; text-align: center; }
+  .get .send { justify-self: center; width: 100%; max-width: 420px; }
+
+  /* The form in the film stands in much empty space, so it comes closer. */
+  .take figure { overflow: clip; aspect-ratio: 4 / 3; border-radius: var(--radius-card); }
+  .run { position: absolute; left: -14%; top: -14%; width: 128%; max-width: none; border-radius: 0; }
+  .replay { right: var(--space-sm); bottom: var(--space-sm); }
+
+  .lists, .facts, .more, .get ol, .said dl, .mean dl div { grid-template-columns: minmax(0, 1fr); }
+  .mean, .where, .pricing .wrap { gap: var(--space-xl); }
+  .mean dt { text-indent: 0; }
+  .get ol, .lists, .said dl { gap: var(--space-lg); }
+  .stop { gap: var(--space-lg); padding-top: var(--space-xl); }
+  .stop summary { padding-block: 10px; }
   .key { width: 76px; border-radius: 14px; }
   .key span { font-size: 1.0625rem; }
-  .cmd { border-radius: 24px; }
+
+  /* A command is one line that slides, not three that break in the middle of a name. */
+  .cmd { border-radius: 26px; padding-left: var(--space-md); }
+  .cmd code, .hero .line code { min-width: 0; padding-right: var(--space-lg); overflow-x: auto; white-space: nowrap; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .cmd button { padding-inline: 20px; }
   .stop pre, .prompt pre { font-size: 0.8125rem; padding: var(--space-md); }
+  .prompt { gap: var(--space-lg); margin-top: 0; }
+  .prompt pre { max-height: 232px; overflow-y: auto; }
+
+  .facts, .more { gap: 0; }
+  .facts .fold, .more .fold { padding-top: 0; }
+  .fold summary { display: flex; align-items: center; justify-content: space-between; min-height: 60px; margin: 0; cursor: pointer; pointer-events: auto; }
+  .fold summary::after { content: ""; flex: none; width: 15px; height: 15px; margin-right: 2px; background: linear-gradient(currentColor, currentColor) 50% / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) 50% / 2px 100% no-repeat; transition: rotate var(--dur-short) var(--ease-out); }
+  .fold[open] summary::after { background-size: 100% 2px, 0 0; rotate: 180deg; }
+  .fold p { padding-bottom: var(--space-lg); }
+  .plans { gap: var(--space-xl); }
+  .velofy, .foot nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .foot .wrap { gap: var(--space-xs) var(--space-xl); }
 }
-@media (max-width: 24rem) { .top .brand { font-size: 0; } }
+@media (max-width: 23.4rem) { .top .brand { gap: 6px; font-size: 1.125rem; } .top .brand svg { width: 28px; height: 28px; } .top nav { gap: var(--space-sm); } }
+/* Small phones: the face alone stands for the name. */
+@media (max-width: 21.5rem) { .top .brand { font-size: 0; } .hunt { font-size: 0.8125rem; } }
+/* A phone on its side has width and no height. */
+@media (max-width: 60rem) and (max-height: 30rem) and (orientation: landscape) {
+  .hero { justify-items: start; padding-top: var(--space-xs); text-align: left; }
+  .first .pointer { width: 100svh; right: -3vw; left: auto; top: 34px; transform: none; }
+  h1 { font-size: 3rem; max-width: 12.5ch; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; } }

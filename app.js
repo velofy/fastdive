@@ -364,12 +364,39 @@ for (const b of all('[data-copy]')) b.addEventListener('click', async () => {
   b.classList.add('done')
   clearTimeout(b.timer)
   b.timer = setTimeout(() => { label.textContent = b.name; b.classList.remove('done') }, 3200)
-  if (copied) perform(async mine => {
-    const [x, y] = middle(b)
-    for (const room of rooms) if (room.seen) { room.feel('happy'); room.mascot.kick(3, 2) }
-    appear([x + 60, y + 170], 'happy')
-    say(b.dataset.then)
-    await fly(mine, b, [.9, .94])
-    await pause(mine, 2600)
-  })
+  if (copied) praise(b, b.dataset.then)
 })
+
+const praise = (b, text) => perform(async mine => {
+  const [x, y] = middle(b)
+  for (const room of rooms) if (room.seen) { room.feel('happy'); room.mascot.kick(3, 2) }
+  appear([x + 60, y + 170], 'happy')
+  say(text)
+  await fly(mine, b, [.9, .94])
+  await pause(mine, 2600)
+})
+
+// Nobody installs a Mac app on a phone, so there the page sends itself to the Mac: by AirDrop, a message or a mail.
+
+for (const b of all('[data-send]')) b.addEventListener('click', async () => {
+  const url = $('link[rel="canonical"]').href
+  try {
+    if (navigator.share) await navigator.share({ title: 'Fastdive', url })
+    else await navigator.clipboard.writeText(url)
+    praise(b, navigator.share ? 'See you on your Mac.' : 'The link is copied. Open it on your Mac.')
+  } catch (e) {
+    if (e.name !== 'AbortError') location.href = `mailto:?subject=Fastdive&body=${encodeURIComponent(url)}`
+  }
+})
+
+// On a phone, the long answers are rows that open.
+
+const phone = matchMedia('(max-width: 40rem)')
+const fold = () => {
+  for (const row of all('.fold')) {
+    row.open = !phone.matches || 'first' in row.dataset
+    $('summary', row).tabIndex = phone.matches ? 0 : -1
+  }
+}
+fold()
+phone.addEventListener('change', fold)

@@ -6,6 +6,7 @@ The site for [Fastdive](https://github.com/velofy/fastdive). Static HTML, CSS an
 - `arrow.js` draws the app's own mascot, with the same numbers as `Mascot.swift` and `face.rt`.
 - `field.js` paints the coloured paper: sheets out of focus with film grain, drifting slowly, in the colours of the SignedBooks site. The voice of a mascot runs through them in waves. Light sheets stay away from words.
 - `app.js` runs the page: the panels, the big mascots, and the small one that does what was asked. Escape or a click stops it, as in the app.
+- On a touch screen the install lines at the top give way to "Send to my Mac", which opens the share sheet, because nobody installs a Mac app on a phone (`.send` and `.at-mac`). Below 640 px the long answers are rows that open (`.fold`); on anything wider they are always open.
 - `scenes.js` holds what happens further down, when it comes into view.
 - `assets/run.mp4` is one take of the app at real speed on our own test form. `assets/show.mp4` is drawn by the app's own ink code (`Ink.swift`) over a picture of our own savings chart. The stills are from the app too.
 - The first panel changes its colour with the mood of the mascot: petrol at rest, ochre when it listens, green when it thinks, aubergine when it is happy.

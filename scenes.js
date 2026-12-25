@@ -1,5 +1,5 @@
 /* What happens further down the page, when it comes into view. */
-import { $, all, fly, lend, move, over, pause, say, scribble, still, stop, trace, underline, wait } from './app.js?v=3a3b663d'
+import { $, all, fly, lend, move, over, pause, say, scribble, still, stop, trace, underline, wait } from './app.js?v=7885ab1a'
 
 /** Calls `back` once, when `el` is well inside the window. */
 const enter = (el, back, threshold = .9) => {
