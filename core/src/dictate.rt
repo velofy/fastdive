@@ -1,0 +1,298 @@
+//! Dictation: what to write of what somebody says, how a new piece goes on after the last one,
+//! and which words are not text but meant for Fastdive.
+use crate::guard::{self, Here};
+use crate::json::{self, Value};
+use crate::{name, quick, talk};
+
+/// One question of the app, as JSON, and its answer.
+pub fn answer(source: &str) -> String {
+    let v = match json::parse(source) {
+        Some(v) => v,
+        None => return String::from("null"),
+    };
+    json::write(&match v.get("do").str() {
+        "starts" => Value::Bool(starts(v.get("text").str())),
+        "read" => Value::List(read(v.get("text").str()).iter().map(Part::end).collect()),
+        "fit" => {
+            let (text, held) = fit(v.get("before").str(), v.get("held").str(), v.get("text").str());
+            json::object().text("text", &text).text("held", &held).end()
+        }
+        "shut" => match guard::shut(&Here::read(&v)) {
+            Some(why) => json::text(why),
+            None => Value::Null,
+        },
+        _ => Value::Null,
+    })
+}
+
+/// Whether the words ask it to write down all that comes next.
+pub fn starts(text: &str) -> bool {
+    let mut words = name::words(text);
+    words.retain(|w| !matches!(w.as_str(), "please" | "now" | "ok" | "okay" | "can" | "could" | "you" | "a" | "the" | "for" | "me" | "just" | "yaar" | "bhai" | "zara"));
+    // A recognizer has many ways to write these.
+    for w in words.iter_mut() {
+        match w.as_str() {
+            "vo" | "woh" | "voh" => *w = String::from("wo"),
+            "bolun" | "boloon" | "bolu" | "boloo" => *w = String::from("bolu"),
+            _ => {}
+        }
+    }
+    matches!(words.join(" ").as_str(), "dictation" | "take dictation" | "start dictation" | "begin dictation" | "start dictating" | "take down dictation" | "dictation mode" | "dictation mode on" | "dictation on"
+        | "start dictation mode" | "turn on dictation" | "turn dictation on" | "write what i say" | "write down what i say" | "write everything i say" | "write down everything i say" | "type what i say" | "type everything i say"
+        | "dictation shuru karo" | "dictation shuru kar do" | "dictation start karo" | "dictation start kar do" | "dictation chalu karo" | "dictation chalu kar do" | "dictation on karo" | "dictation lo" | "dictation likho"
+        | "jo main bolu wo likho" | "main jo bolu wo likho" | "jo bolu wo likho" | "jo main bolu likho" | "main jo bolu likho" | "डिक्टेशन शुरू करो" | "डिक्टेशन शुरू कर दो" | "डिक्टेशन चालू करो" | "डिक्टेशन लो")
+}
+
+const STOPS: &[&str] = &[
+    "stop dictation", "stop the dictation", "end dictation", "end the dictation", "finish dictation", "stop dictating", "dictation off", "dictation stop", "turn off dictation", "dictation band karo", "dictation band kar do", "dictation bandh karo",
+    "dictation khatam karo", "dictation khatam", "dictation roko", "dictation rok do", "dictation off karo", "डिक्टेशन बंद करो", "डिक्टेशन बंद कर दो", "डिक्टेशन रोको", "डिक्टेशन खत्म",
+];
+const LINES: &[&str] = &["new line", "newline", "nayi line", "nai line", "नई लाइन"];
+const PARAGRAPHS: &[&str] = &["new paragraph", "naya paragraph", "नया पैराग्राफ"];
+/// After these, a new line is a thing and not a command: "we opened a new line of hats".
+const THINGS: &[&str] = &["a", "an", "the", "this", "that", "our", "your", "my", "his", "her", "its", "their", "each", "every", "any", "another", "no", "one", "first", "last", "whole", "entire", "brand", "of", "ek", "ye", "is"];
+/// And so it is before these.
+const ABOUT: &[&str] = &["of", "for", "is", "was", "are", "were", "has", "had", "character", "characters", "item", "items", "break", "breaks"];
+/// Before "scratch that", these make it a part of the sentence.
+const DOERS: &[&str] = &["to", "can", "t", "cannot", "not", "don", "you", "i", "we", "they", "he", "she", "it", "will", "would", "could", "should", "may", "might", "just", "never", "and", "or", "who"];
+/// Words that may stand before "stop dictation".
+const MANNERS: &[&str] = &["ok", "okay", "please", "now", "and", "so", "then", "alright"];
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Part {
+    Text(String),
+    Line,
+    Paragraph,
+    /// Take back the last piece.
+    Scratch,
+    Stop,
+    /// Words after its name, which are a request like any other.
+    Ask(String),
+}
+
+impl Part {
+    fn end(&self) -> Value {
+        let (what, text) = match self {
+            Part::Text(t) => ("text", t.as_str()),
+            Part::Line => ("line", ""),
+            Part::Paragraph => ("paragraph", ""),
+            Part::Scratch => ("scratch", ""),
+            Part::Stop => ("stop", ""),
+            Part::Ask(t) => ("ask", t.as_str()),
+        };
+        json::object().text("do", what).text("text", text).end()
+    }
+}
+
+struct Word {
+    /// In small letters, without the signs around it.
+    text: String,
+    start: usize,
+    end: usize,
+    /// A comma or more comes after it.
+    pauses: bool,
+    /// A sentence ends with it.
+    ends: bool,
+}
+
+fn is_end(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | '…' | '।' | '。' | '！' | '？')
+}
+
+fn split(text: &str) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut at = 0;
+    while let Some((start, end)) = name::next_word(text.as_bytes(), at) {
+        let word = text.get(start..end).unwrap_or("");
+        // The signs of other scripts count as letters there.
+        let bare = word.trim_matches(|c: char| is_end(c) || matches!(c, '“' | '”' | '‘' | '’' | '—' | '–' | '，' | '、'));
+        let next = name::next_word(text.as_bytes(), end).map_or(text.len(), |(next, _)| next);
+        let signs = format!("{}{}", word.trim_start_matches(|c| c != '…' && c != '।' && c != '。' && c != '—' && c != '–'), text.get(end..next).unwrap_or(""));
+        // The dot in "velofy.co" ends nothing.
+        let apart = next == text.len() || signs.ends_with(char::is_whitespace);
+        let ends = apart && signs.chars().any(is_end);
+        let pauses = ends || apart && signs.chars().any(|c| matches!(c, ',' | ';' | ':' | '\n' | '—' | '–'));
+        if !bare.is_empty() {
+            out.push(Word { text: bare.to_lowercase(), start, end, pauses, ends });
+        }
+        at = end;
+    }
+    out
+}
+
+/// How many words from `at` on are one of `phrases`, if so.
+fn says(words: &[Word], at: usize, phrases: &[&str]) -> Option<usize> {
+    phrases.iter().find_map(|phrase| {
+        let mut count = 0;
+        for part in phrase.split(' ') {
+            let word = words.get(at + count)?;
+            // "Something new. Line them up" is no new line.
+            let joined = count == 0 || words.get(at + count - 1).is_some_and(|w| !w.pauses);
+            if word.text != part || !joined {
+                return None;
+            }
+            count += 1;
+        }
+        Some(count)
+    })
+}
+
+/// The command that starts with this word, and how many words it has.
+fn command(words: &[Word], at: usize) -> Option<(Part, usize)> {
+    let before = at.checked_sub(1).and_then(|i| words.get(i));
+    let opens = before.map_or(true, |w| w.pauses);
+    let after = |list: &[&str]| !opens && before.is_some_and(|w| list.contains(&w.text.as_str()));
+    let shuts = |end: usize| words.get(end).map_or(true, |_| words.get(end - 1).is_some_and(|w| w.pauses));
+    for (phrases, part) in [(LINES, Part::Line), (PARAGRAPHS, Part::Paragraph)] {
+        if let Some(n) = says(words, at, phrases) {
+            let thing = after(THINGS) || !shuts(at + n) && words.get(at + n).is_some_and(|w| ABOUT.contains(&w.text.as_str()));
+            return if thing { None } else { Some((part, n)) };
+        }
+    }
+    if let Some(n) = says(words, at, &["scratch that", "scratch this"]) {
+        return if shuts(at + n) && !after(DOERS) { Some((Part::Scratch, n)) } else { None };
+    }
+    let manners = if opens { words.iter().skip(at).take(3).take_while(|w| MANNERS.contains(&w.text.as_str())).count() } else { 0 };
+    let n = manners + says(words, at + manners, STOPS)?;
+    if shuts(at + n) && !after(&["to", "the", "not", "t", "never", "a", "you", "i", "we", "said", "say"]) { Some((Part::Stop, n)) } else { None }
+}
+
+/// What comes after Fastdive's name, when it is called with this word. People also write about it:
+/// "Fastdive is a pointer with a face" is a sentence, and only a request is one in the middle of a text.
+fn called(text: &str, words: &[Word], at: usize) -> Option<String> {
+    if at > 0 && !words.get(at - 1).is_some_and(|w| w.ends) {
+        return None;
+    }
+    let hello = words.get(at).is_some_and(|w| matches!(w.text.as_str(), "hey" | "hi" | "hello" | "ok" | "okay" | "yo"));
+    let first = if hello { at + 1 } else { at };
+    let start = words.get(first)?.start;
+    for at_name in [first, first + 1] {
+        let last = match words.get(at_name) {
+            Some(w) => w,
+            None => break,
+        };
+        let part = text.get(start..last.end).unwrap_or("");
+        if name::called(part) != Some(part.len()) {
+            continue;
+        }
+        let rest = text.get(last.end..).unwrap_or("").trim_start_matches(|c: char| !c.is_alphanumeric());
+        let next = words.get(at_name + 1).map_or("", |w| w.text.as_str());
+        let about = !last.pauses && matches!(next, "is" | "was" | "has" | "had" | "are" | "s" | "does" | "will" | "makes" | "lets" | "listens" | "works" | "runs" | "sees" | "and" | "or" | "ka" | "ki" | "ke" | "ko" | "ek" | "hai");
+        // "Fast five" may be its name too, but only when a request comes after it.
+        let odd = matches!(last.text.as_str(), "drive" | "five" | "die" | "dye" | "guy");
+        return if is_over(rest) || name::is_request(rest) || at == 0 && !odd && !about { Some(String::from(rest)) } else { None };
+    }
+    None
+}
+
+/// Whether words after its name end the dictation.
+fn is_over(text: &str) -> bool {
+    let words = split(text);
+    let said = name::words(text).join(" ");
+    matches!(command(&words, 0), Some((Part::Stop, n)) if n == words.len())
+        || quick::is_stop(text)
+        || talk::is_hush(text)
+        || matches!(said.as_str(), "stop writing" | "stop typing" | "done" | "i m done" | "that s it" | "that s all" | "finished" | "ho gaya" | "bas ho gaya" | "likhna band karo" | "हो गया")
+}
+
+/// What to do with the words of somebody who dictates, in order.
+pub fn read(text: &str) -> Vec<Part> {
+    let words = split(text);
+    let mut out = Vec::new();
+    // "Um" is not worth writing.
+    if talk::nod(text) == talk::Nod::Hum {
+        return out;
+    }
+    let (mut from, mut at) = (0, 0);
+    while let Some(word) = words.get(at) {
+        if let Some(rest) = called(text, &words, at) {
+            put(&mut out, text.get(from..word.start));
+            out.push(if is_over(&rest) { Part::Stop } else { Part::Ask(rest) });
+            return out;
+        }
+        let (part, count) = match command(&words, at) {
+            Some(found) => found,
+            None => {
+                at += 1;
+                continue;
+            }
+        };
+        put(&mut out, text.get(from..word.start));
+        at += count;
+        from = words.get(at - 1).map_or(text.len(), |w| w.end);
+        match part {
+            Part::Stop => {
+                out.push(part);
+                return out;
+            }
+            // Nobody has to see what was said and taken back in one breath.
+            Part::Scratch if out.last().is_some_and(|p| *p != Part::Scratch) => {
+                while out.last().is_some_and(|p| *p != Part::Scratch) {
+                    out.pop();
+                }
+            }
+            _ => out.push(part),
+        }
+    }
+    put(&mut out, text.get(from..));
+    out
+}
+
+fn put(out: &mut Vec<Part>, text: Option<&str>) {
+    let text = text.unwrap_or("").trim_start_matches(|c: char| c.is_whitespace() || is_end(c) || matches!(c, ',' | ';' | ':' | '，' | '、')).trim_end();
+    // No key but letters is ever pressed for a text, so it holds nothing else.
+    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if text.chars().any(char::is_alphanumeric) {
+        out.push(Part::Text(text));
+    }
+}
+
+/// Words that go on with a sentence, though the recognizer ended it at the pause before them.
+const LINKS: &[&str] = &["and", "or", "but", "because", "which", "than", "aur", "ya", "lekin", "magar", "ki", "ke", "ka", "ko", "se", "kyunki", "kyonki", "और", "या", "लेकिन", "कि", "के", "का", "को", "से", "क्योंकि"];
+/// Small words, which are no names. The recognizer writes each piece as if it were a new sentence.
+const SMALL: &[&str] = &[
+    "the", "a", "an", "to", "of", "for", "with", "so", "then", "if", "when", "while", "that", "this", "these", "those", "it", "is", "are", "was", "were", "be", "we", "you", "he", "she", "they", "my", "your", "our", "his", "her", "its",
+    "their", "in", "on", "at", "by", "as", "from", "into", "not", "no", "have", "has", "had", "would", "can", "could", "should", "do", "does", "did", "there", "here", "what", "where", "who", "how", "why", "just", "also", "maybe", "please",
+    "very", "really", "more", "some", "all", "one", "two", "three", "after", "before", "until", "about", "between", "during", "without", "get", "go", "make", "take", "see", "know", "order", "buy", "sell", "call", "meet", "ask", "tell", "give",
+    "talk", "help", "work", "use", "need", "want", "think", "try", "come", "look", "big", "small", "new", "old", "good", "next", "last", "first", "second", "same", "other", "best", "today", "tomorrow", "main", "mein", "hum", "aap", "ye", "wo",
+];
+
+/// How `piece` goes on after `before`, which is what stands before the cursor. `held` is a full stop
+/// that was not written yet, because the person may only have taken a breath. Gives what to write
+/// now, and the full stop that waits after it.
+pub fn fit(before: &str, held: &str, piece: &str) -> (String, String) {
+    let piece = piece.trim();
+    let first = name::words(piece).first().cloned().unwrap_or_default();
+    let known = |list: &[&str]| list.contains(&first.as_str());
+    let small = known(LINKS) || known(SMALL) || known(name::VERBS) && first != "mark";
+    let links = !held.is_empty() && (known(LINKS) || talk::is_open(before));
+    let mut out = String::new();
+    if !links {
+        out.push_str(held);
+    }
+    let so_far = format!("{}{}", before, out);
+    let bare = so_far.trim_end();
+    let new_line = bare.is_empty() || so_far.get(bare.len()..).unwrap_or("").contains(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}' | '\u{b}'));
+    let middle = links || !new_line && !bare.ends_with(|c: char| is_end(c) || matches!(c, ':' | '"' | '”' | ')'));
+    // Chinese and Japanese put no space between sentences.
+    let wide = |c: char| c >= '\u{3000}' && c < '\u{a000}' || c >= '\u{ff00}' && c < '\u{fff0}';
+    let tight = so_far.ends_with(|c: char| c.is_whitespace() || wide(c) || matches!(c, '(' | '[' | '{' | '“' | '‘' | '/' | '@' | '#')) || piece.starts_with(|c: char| wide(c) || matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '%' | ')'));
+    if !new_line && !tight {
+        out.push(' ');
+    }
+    let mut letters = piece.chars();
+    match letters.next() {
+        Some(c) if middle && c.is_uppercase() && small => out.extend(c.to_lowercase()),
+        // An address stays as it is.
+        Some(c) if !middle && c.is_lowercase() && !piece.split(' ').next().unwrap_or("").contains(|c| c == '@' || c == '.') => out.extend(c.to_uppercase()),
+        Some(c) => out.push(c),
+        None => {}
+    }
+    out.push_str(letters.as_str());
+    let stop = match piece.chars().last() {
+        Some(c) if matches!(c, '.' | '।' | '。') && !piece.ends_with("..") => String::from(c),
+        _ => String::new(),
+    };
+    out.truncate(out.len() - stop.len());
+    (out, stop)
+}

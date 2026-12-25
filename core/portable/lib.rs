@@ -9,6 +9,8 @@ mod kernel {
 mod base64;
 #[path = "../src/checks.rt"]
 mod checks;
+#[path = "../src/dictate.rt"]
+mod dictate;
 #[path = "../src/engine.rt"]
 mod engine;
 #[path = "../src/face.rt"]
@@ -153,6 +155,17 @@ pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
         Some(false) => 2,
         None => 0,
     }
+}
+
+/// A question about dictation and its answer, both as JSON. See `dictate.rt`. Writes the answer to
+/// `out`, which has room for `room` bytes, and returns how many it needs.
+#[no_mangle]
+pub unsafe extern "C" fn fd_dictate(json: *const u8, len: usize, out: *mut u8, room: usize) -> usize {
+    let answer = std::str::from_utf8(slice(json, len)).map(dictate::answer).unwrap_or_default();
+    if answer.len() <= room {
+        std::ptr::copy_nonoverlapping(answer.as_ptr(), out, answer.len());
+    }
+    answer.len()
 }
 
 /// Whether the person wants it to be quiet.

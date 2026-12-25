@@ -163,6 +163,22 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
     None
 }
 
+/// Why dictation does not write where the cursor is, if so.
+pub fn shut(here: &Here) -> Option<&'static str> {
+    let secret = here.focus.as_ref().is_some_and(|f| f.secret);
+    if screen::is_private(&here.bundle) {
+        Some("private")
+    } else if SYSTEM_QUESTIONS.iter().any(|b| *b == here.bundle.as_str()) {
+        Some("question")
+    } else if is_terminal(here) {
+        Some("terminal")
+    } else if secret || here.locked {
+        Some("password")
+    } else {
+        None
+    }
+}
+
 /// What the step could cost. `listed` is the control that Claude read in the list, `to` the
 /// name of the place that a drag ends on, and `typed` the text typed since the last Return.
 pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {

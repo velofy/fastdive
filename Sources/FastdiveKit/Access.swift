@@ -15,6 +15,17 @@ enum AX {
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
     }
 
+    /// An attribute that needs to know of what, such as a range of letters.
+    static func ask(_ element: AXUIElement, _ name: String, _ of: CFTypeRef) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyParameterizedAttributeValue(element, name as CFString, of, &value) == .success ? value : nil
+    }
+
+    static func settable(_ element: AXUIElement, _ name: String) -> Bool {
+        var can = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, name as CFString, &can) == .success && can.boolValue
+    }
+
     static func element(_ element: AXUIElement, _ name: String) -> AXUIElement? {
         guard let value = get(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
