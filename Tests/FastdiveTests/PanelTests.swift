@@ -71,6 +71,7 @@ final class PanelTests {
 
     deinit {
         for key in Set(before.keys).union(UserDefaults.standard.dictionaryRepresentation().keys) where Self.mine(key) { UserDefaults.standard.set(before[key], forKey: key) }
+        UserDefaults.standard.removePersistentDomain(forName: "fastdive-panel-test")
         try? FileManager.default.removeItem(at: home)
     }
 
