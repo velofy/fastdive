@@ -3,12 +3,14 @@ import Foundation
 /// The Interactions API of Gemini, without anything stored at Google.
 /// https://aistudio.google.com/api-reference/interactions-api/create-interaction
 struct Google: Provider {
+    /// The usual one.
     static let model = "gemini-helium"
 
+    var model = Self.model
     let name = "Google"
     var host = URL(string: "https://generativelanguage.googleapis.com")!
     let path = "v1beta/interactions"
-    let about = "v1beta/models/\(Self.model)"
+    var about: String { "v1beta/models/\(model)" }
 
     func sign(_ request: inout URLRequest, with key: String) {
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
@@ -32,19 +34,41 @@ struct Google: Provider {
             }
         }
         return [
-            "model": .text(Self.model),
+            "model": .text(model),
             "store": false,
             "stream": true,
             "system_instruction": .text("\(system)\n\n\(Self.places)"),
             "tools": .list(tools.map {
                 ["type": "function", "name": .text($0.name), "description": .text($0.description), "parameters": $0.schema.typed]
             }),
-            // This model always thinks. This is the least.
+            // Gemini always thinks. This is the least, and what it thinks counts as output.
             "generation_config": [
-                "thinking_level": "minimal", "stream_function_call_arguments": true, "tool_choice": "validated", "max_output_tokens": 16000,
+                "thinking_level": hardlyThinks ? "minimal" : "low", "stream_function_call_arguments": true, "tool_choice": "validated",
+                "max_output_tokens": hardlyThinks ? 16000 : 32768,
             ],
             "input": .list(steps),
         ]
+    }
+
+    /// The others refuse a request with the least of all levels.
+    /// https://aistudio.google.com/docs/thinking#thinking-levels
+    private var hardlyThinks: Bool {
+        [Self.model, "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"].contains(model)
+    }
+
+    /// https://aistudio.google.com/api-reference/models/list-models
+    var list: URL { host.appending(path: "v1beta/models").appending(queryItems: [URLQueryItem(name: "pageSize", value: "1000")]) }
+
+    /// Gemini from 3 on, because the older ones do not write a call piece by piece. Second names for
+    /// the newest one are left out, as it is there itself.
+    /// https://aistudio.google.com/docs/function-calling
+    func models(_ answer: JSON) -> [Model] {
+        answer["models"].items.compactMap { one in
+            let id = one["name"].string.replacing("models/", with: ""), name = one["displayName"].string
+            guard one["supportedGenerationMethods"].items.contains(where: { $0.string == "generateContent" }), Self.talks(id),
+                  id.hasPrefix("gemini-"), !["gemini-1", "gemini-2"].contains(where: id.hasPrefix), !id.hasSuffix("-latest"), !id.contains("omni") else { return nil }
+            return Model(id, name.isEmpty ? Model.name(of: id) : name)
+        }
     }
 
     private func content(_ part: Part) -> JSON {

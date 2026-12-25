@@ -66,13 +66,15 @@ public enum Brain: String, CaseIterable, Sendable {
         return begins("sk-proj-", "sk-svcacct-", "sk-admin-") || begins("sk-") && key.contains("T3BlbkFJ") ? .openai : nil
     }
 
-    private var provider: Provider? {
+    var provider: Provider? { provider(pick) }
+
+    private func provider(_ model: String) -> Provider? {
         switch self {
         case .code, .codex: nil
-        case .claude: Anthropic()
-        case .gemini: Google()
-        case .openai: OpenAI()
-        default: company.map { Chat($0, model: pick, sees: sees) }
+        case .claude: Anthropic(model: model)
+        case .gemini: Google(model: model)
+        case .openai: OpenAI(model: model)
+        default: company.map { Chat($0, model: model, sees: sees) }
         }
     }
 
@@ -130,11 +132,7 @@ public enum Brain: String, CaseIterable, Sendable {
         guard !key.isEmpty, Self.isPlain(key) else { return Trouble.key.words(provider.name) }
         // A key goes only to its own company.
         if let owner = Self.whose(key), owner != self { return "This is a key for \(owner.name), so it only goes there." }
-        let channel = Channel()
-        defer { channel.close() }
-        let answer = await withCheckedContinuation { done in
-            channel.send(provider.request(provider.about, key: key)) { done.resume(returning: $0) }
-        }
-        return provider.trouble(answer)?.words(provider.name)
+        let usual = models.first.flatMap { $0.id == pick ? nil : self.provider($0.id) }
+        return await provider.trouble(with: key, or: usual)?.words(provider.name)
     }
 }

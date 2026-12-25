@@ -3,13 +3,14 @@ import Foundation
 /// The Messages API of Claude.
 /// https://platform.claude.com/docs/en/build-with-claude/streaming
 struct Anthropic: Provider {
-    /// The same as in `core/src/prompt.rt`.
+    /// The usual one, the same as in `core/src/prompt.rt`.
     static let model = "claude-sonnet-5-6"
 
+    var model = Self.model
     let name = "Claude"
     var host = URL(string: "https://api.anthropic.com")!
     let path = "v1/messages"
-    let about = "v1/models/\(Self.model)"
+    var about: String { "v1/models/\(model)" }
 
     func sign(_ request: inout URLRequest, with key: String) {
         request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -48,18 +49,33 @@ struct Anthropic: Provider {
             }
         }
         mark()
-        return [
-            "model": .text(Self.model),
+        let body: JSON = [
+            "model": .text(model),
             "max_tokens": 16000,
             "stream": true,
-            // This model always may think. With low effort it hardly does.
-            "output_config": ["effort": "low"],
             "system": [["type": "text", "text": .text(system), "cache_control": Self.cached]],
             "tools": .list(tools.map {
                 ["name": .text($0.name), "description": .text($0.description), "input_schema": $0.schema, "eager_input_streaming": true]
             }),
             "messages": .list(messages.map { ["role": $0.role, "content": .list($0.content)] }),
         ]
+        // The newer models always may think. With low effort they hardly do.
+        return takesEffort ? body.with("output_config", ["effort": "low"]) : body
+    }
+
+    /// The one old model that is still offered thinks only when it is told to, and knows no effort.
+    /// https://platform.claude.com/docs/en/build-with-claude/effort
+    private var takesEffort: Bool { !model.hasPrefix("claude-haiku-4") }
+
+    /// https://platform.claude.com/docs/en/api/models/list
+    var list: URL { host.appending(path: "v1/models").appending(queryItems: [URLQueryItem(name: "limit", value: "1000")]) }
+
+    func models(_ answer: JSON) -> [Model] {
+        answer["data"].items.filter { $0["lifecycle"].string != "retired" }.map { one in
+            let name = one["display_name"].string
+            return Model(one["id"].string, name.isEmpty ? Model.name(of: one["id"].string) : name.replacing("Claude ", with: ""),
+                         sees: one["capabilities"]["image_input"]["supported"].bool ?? true)
+        }
     }
 
     private func content(_ part: Part) -> JSON {
@@ -90,6 +106,8 @@ struct Anthropic: Provider {
         case "rate_limit_error": return error["details"]["error_code"].string == "enforced_spend_limit_reached" ? .money : .limit
         case "overloaded_error", "api_error", "timeout_error": return .busy
         case "invalid_request_error" where message.contains("credit balance") || message.contains("usage limits"): return .money
+        // The strongest models are not for those who let Anthropic keep nothing.
+        case "invalid_request_error" where message.contains("must have data retention enabled"): return .model
         default: return nil
         }
     }

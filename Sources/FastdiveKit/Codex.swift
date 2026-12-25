@@ -6,6 +6,9 @@ public enum Codex {
 
     static let models: [Model] = []
 
+    /// All models that this Codex offers to the person's plan. Empty when it does not tell.
+    static func offers(_ path: String) async -> [Model] { [] }
+
     public static func check() -> (state: ClaudeCode.State, means: String?) { (.missing, nil) }
 }
 

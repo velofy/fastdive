@@ -40,6 +40,23 @@ public enum ClaudeCode {
         return env.merging(more) { $1 }
     }
 
+    /// The end of a request that failed because of the model, in words for the person. Its own words
+    /// speak of commands to type, and one of them would pass for a problem with the sign-in.
+    /// All other lines stay as they came.
+    /// https://code.claude.com/docs/en/errors#theres-an-issue-with-the-selected-model
+    /// https://code.claude.com/docs/en/errors#claude-code-does-not-support-this-model
+    static func plain(_ line: Data) -> Data {
+        guard line.range(of: Data(#""is_error":true"#.utf8)) != nil, let end = JSON(line), end["type"].string == "result" else { return line }
+        let why = end["result"].string
+        if why.contains("issue with the selected model") || why.contains("is not available with the Claude") {
+            return end.with("result", "Claude Code does not offer this model to you. Please choose another one.").data
+        }
+        if why.contains("does not support this model") {
+            return end.with("result", "This model needs a newer Claude Code. Please update it, or choose another model.").data
+        }
+        return line
+    }
+
     private static func run(_ path: String, _ arguments: [String], timeout: Double) -> (status: Int32, out: String) {
         let p = Process()
         let out = Pipe()
@@ -100,7 +117,7 @@ public final class ClaudeSession: Session {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.run == run else { return }
-                    batch.forEach { self.onLine?($0) }
+                    batch.forEach { self.onLine?(ClaudeCode.plain($0)) }
                 }
             }
         }

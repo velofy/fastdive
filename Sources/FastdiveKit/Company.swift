@@ -104,7 +104,9 @@ extension Company {
     /// https://docs.grok.com/developers/rest-api-reference/inference/chat-completions
     static let xai = Company(
         name: "xAI",
-        host: URL(string: "https://api.grok.com")!,
+        // This list tells which models can see, and has only those to talk to.
+        // https://docs.x.ai/developers/rest-api-reference/inference/models#list-language-models
+        host: URL(string: "https://api.grok.com")!, list: "v1/language-models",
         page: URL(string: "https://console.x.ai/team/default/api-keys"),
         // https://docs.grok.com/developers/models
         models: [Model("grok-4.3", "Grok 4.3"), Model("grok-4.7", "Grok 4.7")],
