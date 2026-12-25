@@ -303,6 +303,8 @@ private final class ChatReader: Reader {
         // A call that was cut off at the longest answer never runs.
         let isCut = why == "length" || why == "model_length"
         let heard = give { !isCut || JSON(Data($0.utf8)) != nil }
+        // Without a call that can run, or any words, it would look as if all was done.
+        if isCut, round.calls.isEmpty, round.text.isEmpty || !calls.isEmpty { return [.ends(.cut)] }
         if thinking != .never {
             let own = details.isEmpty ? thoughts.map { (key: $0.key, value: JSON.text($0.value)) } : [(key: "reasoning_details", value: .list(details))]
             if !own.isEmpty { round.said.append(.object(own)) }

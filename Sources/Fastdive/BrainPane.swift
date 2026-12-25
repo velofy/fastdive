@@ -469,7 +469,11 @@ struct ModelList: View {
             }
         }
         .frame(height: 380)
-        .task { finder.fill(await setup.offers(of: brain), now: setup.model(of: brain).id) }
+        .task {
+            let all = await setup.offers(of: brain)
+            // Closed by now, the finder may show another list.
+            if !Task.isCancelled { finder.fill(all, now: setup.model(of: brain).id) }
+        }
         .onAppear { typing = true }
     }
 

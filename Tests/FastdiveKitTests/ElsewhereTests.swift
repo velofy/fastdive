@@ -152,6 +152,14 @@ final class ElsewhereTests {
         #expect(await Elsewhere.ask(url("http://127.0.0.1:9")).wrong == "Nothing answers at 127.0.0.1:9. Does it run?")
     }
 
+    /// A program on this Mac that was closed since. That is no trouble with the connection.
+    @Test func oneThatDoesNotRunSaysSo() async throws {
+        var company = Company.deepseek
+        company.host = url("http://127.0.0.1:9/v1")
+        #expect(await Play(Chat(company, model: "m")).finish("hi")?.text == "Nothing answers at DeepSeek. Does it run?")
+        #expect(Chat(.deepseek, model: "m").trouble(Channel.Answer(status: 0, body: Data(), error: URLError(.cannotConnectToHost))) == .broken)
+    }
+
     /// No answer can send a key to another place, neither here nor in the free question of a company.
     @Test func aRedirectIsNotFollowed() async throws {
         let (mock, other) = (try await Mock(), try await Mock())

@@ -71,6 +71,7 @@ final class ThinksWithTests {
             ways.remove = { [self] in keys[$0] = nil }
             ways.offers = { [self] in
                 offered.append($0)
+                await pause()
                 return models
             }
             ways.ask = { [self] url, key in
@@ -368,6 +369,30 @@ final class ThinksWithTests {
         #expect(world.offered.isEmpty && Brain.code.pick == Brain.code.models[0].id)
     }
 
+    /// The list is closed while a slow company still answers, and opened again for another one.
+    @Test func aLateListIsNotTakenForAnother() async {
+        struct Popover: View {
+            let setup: Setup
+            var body: some View { if setup.finder.open { ModelList(setup: setup, finder: setup.finder, brain: setup.brain) } }
+        }
+        world.models = (0..<80).map { Model("m\($0)", "Model \($0)") }
+        world.slow = true
+        setup.think(with: .openrouter)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Popover(setup: setup))
+        setup.finder.start(setup.known(.openrouter), now: Brain.openrouter.pick)
+        setup.finder.widen()
+        #expect(await soon { world.offered == [.openrouter] })
+        setup.finder.open = false
+        try? await Task.sleep(for: .milliseconds(50))
+        setup.think(with: .groq)
+        setup.finder.start(setup.known(.groq), now: Brain.groq.pick)
+        await world.go()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(setup.finder.all == setup.known(.groq))
+    }
+
     /// Some companies don't tell whether a model sees pictures. Nobody may read there that it can't.
     @Test func aModelThatNobodyKnowsMayNotSeePictures() async throws {
         let new = Model("new", "New", sees: false)
@@ -492,6 +517,16 @@ final class ThinksWithTests {
         #expect(setup.knowsAddress)
     }
 
+    /// It is new on this Mac, or has only models that can't do anything.
+    @Test func ollamaWithoutAModelThatWorksSaysSo() async {
+        let ollama = Elsewhere.Program(name: "Ollama", address: URL(string: "http://localhost:11434/v1")!, models: [])
+        setup.take(ollama)
+        #expect(setup.problem?.contains("tools") == true && setup.news == nil && !setup.knowsAddress)
+        world.models = [Model("hand:4b", "hand:4b")]
+        setup.tryAddress()
+        #expect(await soon { setup.knowsAddress } && setup.problem == nil && setup.address.model == "hand:4b")
+    }
+
     /// It takes keys like the window that somebody works in.
     private final class Front: NSWindow {
         override var isKeyWindow: Bool { true }
@@ -553,5 +588,19 @@ final class ThinksWithTests {
         world.programs[.codex] = .ready
         #expect(await soon(5) { setup.state(of: .codex) == .ready })
         #expect(dive.brain == .code)
+    }
+
+    /// They close the window and never install it.
+    @Test func looksForNoProgramWhenTheWindowIsClosed() async {
+        let watch = Task { await setup.watch() }
+        defer { watch.cancel() }
+        setup.open()
+        setup.install(.codex)
+        #expect(await soon { world.looked.filter { $0 == .codex }.count > 2 })
+        setup.close()
+        try? await Task.sleep(for: .milliseconds(150))
+        let looks = world.looked.count
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(world.looked.count == looks)
     }
 }
