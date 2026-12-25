@@ -169,7 +169,8 @@ extension Company {
         goes: "It does not keep them.",
         // https://inference-docs.cerebras.ai/capabilities/reasoning
         calm: ["qwen-3.8-27b": ["reasoning_effort": "none"], "inkling-2-small": ["reasoning_effort": "none"], "gpt-oss-120b": ["reasoning_effort": "low"]],
-        // All of it counts against the limit for a minute, also what is not used.
+        // All of it is taken from the limit for a minute until the answer is there, also what is not
+        // used in the end.
         // https://inference-docs.cerebras.ai/support/rate-limits
         most: ("max_completion_tokens", 8000),
         // A free key takes no more. https://inference-docs.cerebras.ai/capabilities/image-inputs
