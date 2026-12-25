@@ -81,16 +81,6 @@ public extension Brain {
     /// The name of the model in use.
     var model: String { models.first { $0.id == pick }?.name ?? Model.name(of: pick) }
 
-    /// Whether the model in use can look at a picture of the screen.
-    var sees: Bool { models.first { $0.id == pick }?.sees ?? !blind.contains(pick) }
-
-    /// Those that the company offered and that see no pictures. Only its list tells, and a pick from
-    /// there has to work without asking again.
-    private var blind: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "blind.\(rawValue)") ?? [] }
-        nonmutating set { UserDefaults.standard.set(newValue.isEmpty ? nil : newValue, forKey: "blind.\(rawValue)") }
-    }
-
     /// All models that the company offers for this key, asked for free. Empty when it does not tell.
     @MainActor
     func offers() async -> [Model] {
@@ -104,29 +94,32 @@ public extension Brain {
         }
         // macOS may ask the person before it gives the key out.
         let key = await Task.detached { Keychain.own.read(rawValue) }.value ?? ""
-        guard let provider, !key.isEmpty || self == .other, Self.plain(key) else { return [] }
-        return keep(await provider.offers(key: key))
+        // An address of the person's own tells in its own way, and may want no key.
+        if self == .other {
+            guard let host = Elsewhere.host else { return [] }
+            return await Elsewhere.ask(host, key: key).models
+        }
+        guard let provider, !key.isEmpty, Self.isPlain(key) else { return [] }
+        return known(await provider.offers(key: key))
     }
 
-    /// Those that Fastdive knows keep their names and notes.
-    internal func keep(_ offers: [Model]) -> [Model] {
-        if !offers.isEmpty { blind = offers.filter { !$0.sees }.map(\.id) }
-        return offers.map { one in models.first { $0.id == one.id } ?? one }
-    }
+    /// Those that Fastdive knows keep their names, their notes and what it knows of their eyes.
+    internal func known(_ offers: [Model]) -> [Model] { offers.map { one in models.first { $0.id == one.id } ?? one } }
 }
 
-extension Provider {
-    /// OpenAI has its list beside the place where requests go, and the others do as OpenAI does.
-    var list: URL { host.appending(path: path.replacingOccurrences(of: "chat/completions", with: "models")) }
+extension Chat {
+    var list: URL { host.appending(path: company.list ?? company.about) }
 
-    /// Reads the list of a company with the form of OpenAI. Each adds what it likes, or nothing:
-    /// https://openrouter.ai/docs/api_reference/models
-    /// https://docs.mistral.ai/api/endpoint/models
-    /// https://api-docs.deepseek.com/api/list-models
-    /// https://docs.x.ai/developers/rest-api-reference/inference/models
-    /// https://console.groq.com/docs/api-reference#models-list
+    /// Each company adds what it likes to the list of OpenAI, or nothing. Where it does not tell
+    /// whether a model can see, the answer is no, because a model without eyes refuses a picture.
+    /// These tell: https://openrouter.ai/docs/api_reference/models,
+    /// https://docs.mistral.ai/api/endpoint/models, https://api-docs.deepseek.com/api/list-models and
+    /// https://docs.x.ai/developers/rest-api-reference/inference/models#list-language-models
+    /// These do not: https://console.groq.com/docs/api-reference#models-list and
+    /// https://inference-docs.cerebras.ai/api-reference/models/list-models. Together and Fireworks do
+    /// not say what is in their lists.
     func models(_ answer: JSON) -> [Model] {
-        (answer["data"].items + answer.items).compactMap { one in
+        (answer["data"].items + answer["models"].items + answer.items).compactMap { one in
             let id = one["id"].string, can = one["capabilities"], form = one["architecture"]
             let takes = (one["input_modalities"].items + form["input_modalities"].items).map(\.string)
             let gives = (one["output_modalities"].items + form["output_modalities"].items).map(\.string)
@@ -134,13 +127,15 @@ extension Provider {
             guard Self.talks(id), one["active"].bool != false, one["archived"].bool != true,
                   can["completion_chat"].bool != false, can["function_calling"].bool != false,
                   gives.isEmpty || gives.contains("text"), knobs.isEmpty || knobs.contains("tools"),
-                  doors.isEmpty || doors.contains(where: { $0.hasSuffix("/chat/completions") }), one["image_price"].int == nil
+                  doors.isEmpty || doors.contains(where: { $0.hasSuffix("/chat/completions") })
             else { return nil }
             return Model(id, one["name"].string.isEmpty ? Model.name(of: id) : one["name"].string,
-                         sees: takes.isEmpty ? can["vision"].bool ?? true : takes.contains("image"))
+                         sees: takes.contains("image") || can["vision"].bool == true)
         }
     }
+}
 
+extension Provider {
     /// Whether this can be a model to talk to, by its name. Most lists tell nothing else.
     static func talks(_ id: String) -> Bool {
         let id = id.lowercased()

@@ -11,7 +11,7 @@ struct ModelsTests {
 
     /// Runs with these defaults as the person has them, and puts them back.
     private func own(_ brains: Brain..., so: () async throws -> Void) async rethrows {
-        let names = brains.flatMap { ["model.\($0.rawValue)", "blind.\($0.rawValue)"] }
+        let names = brains.flatMap { ["model.\($0.rawValue)", "sees.\($0.rawValue)"] }
         let before = names.map { UserDefaults.standard.object(forKey: $0) }
         names.forEach { UserDefaults.standard.removeObject(forKey: $0) }
         defer { for (name, value) in zip(names, before) { UserDefaults.standard.set(value, forKey: name) } }
@@ -105,7 +105,7 @@ struct ModelsTests {
         let all = await Anthropic(host: mock.url).offers(key: secret)
         #expect(all.map(\.name) == ["Opus 5.6", "Opus 5.5"] && all.allSatisfy(\.sees))
         #expect(mock.all.count == 1 && mock.all[0].headers["x-api-key"] == secret && mock.requests.isEmpty)
-        await own(.claude) { #expect(Brain.claude.keep(all).map(\.note.isEmpty) == [false, true]) }
+        await own(.claude) { #expect(Brain.claude.known(all).map(\.note.isEmpty) == [false, true]) }
     }
 
     @Test func openAITellsItsModels() async throws {
@@ -157,17 +157,18 @@ struct ModelsTests {
             {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek","name":"DeepSeek-V4-Pro","input_modalities":["text"],"output_modalities":["text"]}]}
             """, [Model("deepseek-flash", "DeepSeek-V4.1-Flash"), Model("deepseek-v4-pro", "DeepSeek-V4-Pro", sees: false)]),
             ("xai", """
-            {"data":[{"id":"grok-420-reasoning","aliases":[],"object":"model","owned_by":"xai","capabilities":{"reasoning_effort":["low"]}},{"id":"grok-imagine-image","object":"model","owned_by":"xai","image_price":200000000}],"object":"list"}
-            """, [Model("grok-420-reasoning", "grok-420-reasoning")]),
+            {"models":[{"id":"latest","object":"model","input_modalities":["text","image"],"output_modalities":["text"]},{"id":"grok-420-reasoning","object":"model","input_modalities":["text"],"output_modalities":["text"],"capabilities":{"reasoning_effort":["low"]}}]}
+            """, [Model("latest", "latest"), Model("grok-420-reasoning", "grok-420-reasoning", sees: false)]),
             ("groq", """
             {"object":"list","data":[{"id":"gemma2-9b-it","object":"model","active":true,"context_window":8192},{"id":"gone-9b","object":"model","active":false},{"id":"whisper-large-v3","object":"model","active":true},{"id":"llama-guard-3-8b","object":"model","active":true}]}
-            """, [Model("gemma2-9b-it", "gemma2-9b-it")]),
-            ("bare", #"[{"id":"zai-org/GLM-5.3-Flash","object":"model"},{"id":"zai-org/GLM-5.3-Flash","object":"model"}]"#, [Model("zai-org/GLM-5.3-Flash", "GLM-5.3-Flash")]),
+            """, [Model("gemma2-9b-it", "gemma2-9b-it", sees: false)]),
+            ("bare", #"[{"id":"zai-org/GLM-5.3-Flash","object":"model"},{"id":"zai-org/GLM-5.3-Flash","object":"model"}]"#, [Model("zai-org/GLM-5.3-Flash", "GLM-5.3-Flash", sees: false)]),
         ]
         for (name, answer, models) in lists {
-            // The list is beside the place where requests go, also when a company has that somewhere else.
-            mock.page("/\(name)/v1/models", answer)
-            let company = Company(name: name, host: mock.url, path: "\(name)/v1/chat/completions", page: nil, models: [], goes: "")
+            // Only some have another question for the key.
+            let own = ["openrouter", "xai"].contains(name)
+            mock.page("/\(name)/\(own ? "list" : "about")", answer)
+            let company = Company(name: name, host: mock.url, about: "\(name)/about", list: own ? "\(name)/list" : nil, page: nil, models: [], goes: "")
             let all = await Chat(company, model: "x").offers(key: secret)
             #expect(all == models, "\(name)")
         }
@@ -184,17 +185,31 @@ struct ModelsTests {
         #expect(await Brain.code.offers().isEmpty)
     }
 
-    /// Only the list tells that a model sees nothing, and the pick has to know it later.
-    @Test func aBlindOneIsRemembered() async {
-        await own(.deepseek) {
-            #expect(Brain.deepseek.keep([Model("a", "A"), Model("b", "B", sees: false)]).count == 2)
-            Brain.deepseek.pick = "a"
-            #expect(Brain.deepseek.sees)
-            Brain.deepseek.pick = "b"
-            #expect(!Brain.deepseek.sees)
-            // An empty answer tells nothing, so nothing is forgotten.
-            #expect(Brain.deepseek.keep([]).isEmpty && !Brain.deepseek.sees)
+    @Test func whatTheListToldOfItsEyesIsRemembered() async throws {
+        await own(.mistral, .openai) {
+            let offers = Brain.mistral.known([Model("new-1", "new-1"), Model("new-2", "new-2", sees: false), Model("mistral-large-4-0", "mistral-large-4-0", sees: false)])
+            // What Fastdive knows counts for more.
+            #expect(offers.map(\.sees) == [true, false, true] && offers[2].name == "Mistral Large 4")
+            for one in offers {
+                Brain.mistral.choose(one)
+                #expect(Brain.mistral.pick == one.id && Brain.mistral.sees == one.sees && (Brain.mistral.provider as? Chat)?.sees == one.sees, "\(one.id)")
+            }
+            // It works for the others too, and the usual one comes back.
+            Brain.openai.choose(Model("gpt-5.6-sol", "GPT-5.6 Sol"))
+            #expect(Brain.openai.sees && Brain.openai.provider!.about == "v1/models/gpt-5.6-sol")
+            Brain.openai.choose(Brain.openai.models[0])
+            #expect(Brain.openai.sees && Brain.openai.pick == OpenAI.model)
         }
+    }
+
+    /// Where the lists are, as the table of the companies has it.
+    @Test func eachListIsAtItsOwnCompany() {
+        let all: [(Brain, String)] = [
+            (.claude, "https://api.anthropic.com/v1/models?limit=1000"), (.openai, "https://api.openai.com/v1/models"),
+            (.gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"), (.deepseek, "https://api.deepseek.com/models"),
+            (.openrouter, "https://openrouter.ai/api/v1/models"), (.groq, "https://api.groq.com/openai/v1/models"), (.xai, "https://api.grok.com/v1/language-models"),
+        ]
+        for (brain, list) in all { #expect(brain.provider?.list.absoluteString == list, "\(brain)") }
     }
 
     // MARK: A model that is gone

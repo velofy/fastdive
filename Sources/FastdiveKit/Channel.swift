@@ -39,7 +39,9 @@ final class Channel: NSObject, URLSessionDataDelegate {
         let events = onEvent.map { take in
             Lines { lines in
                 for line in lines where line.starts(with: Data("data:".utf8)) {
-                    if let event = JSON(Data(line.dropFirst(5))) { take(event) }
+                    let line = Data(line.dropFirst(5))
+                    // Chat Completions end with a word that is not JSON.
+                    if let event = JSON(line) ?? (String(decoding: line, as: UTF8.self).contains("[DONE]") ? "[DONE]" : nil) { take(event) }
                 }
             }
         }
