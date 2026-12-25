@@ -140,16 +140,16 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   <div class="wrap">
   <h2 id="h-minds">Bring your own&nbsp;AI</h2>
   <div class="names" role="group" aria-label="What it can think with">
-    <button type="button" aria-pressed="true" data-need="Your Claude plan" data-to="Anthropic" data-with="Sonnet 5.6">Claude&nbsp;Code</button>
-    <button type="button" data-need="Your ChatGPT plan" data-to="OpenAI" data-with="GPT-6.1 Terra">Codex</button>
+    <button type="button" aria-pressed="true" data-need="Claude Pro or&nbsp;higher" data-to="Anthropic" data-with="Sonnet 5.6">Claude&nbsp;Code</button>
+    <button type="button" data-need="ChatGPT Plus or&nbsp;higher" data-to="OpenAI" data-with="GPT-6.1 Terra">Codex</button>
     <button type="button" data-with="Sonnet 5.6">Anthropic</button>
     <button type="button" data-with="GPT-6.1 Terra">OpenAI</button>
     <button type="button" data-with="Gemini Helium">Google</button>
-    <button type="button" data-with="DeepSeek Flash">DeepSeek</button>
+    <button type="button" data-to="DeepSeek, in&nbsp;China" data-with="DeepSeek Flash">DeepSeek</button>
     <button type="button" data-with="Kimi K3">Together&nbsp;AI</button>
     <button type="button" data-with="Qwen3.8 27B">Groq</button>
     <button type="button" data-with="Mistral Small 4">Mistral</button>
-    <button type="button" data-with="Grok 4.3">xAI</button>
+    <button type="button" data-to="xAI, now called&nbsp;SpaceXSI" data-with="Grok 4.3">xAI</button>
     <button type="button" data-to="OpenRouter and its&nbsp;hosts" data-with="GPT-6.1 Terra">OpenRouter</button>
     <button type="button" data-with="DeepSeek V4.1 Flash">Fireworks</button>
     <button type="button" data-with="Qwen3.8 27B">Cerebras</button>
@@ -157,10 +157,11 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     <button type="button" data-need="Its address, maybe a&nbsp;key" data-to="That address" data-with="Any that it&nbsp;offers">Any&nbsp;other address</button>
   </div>
   <dl class="needs-js" aria-live="polite">
-    <div><dt>You need</dt><dd data-fact="need">Your Claude plan</dd></div>
+    <div><dt>You need</dt><dd data-fact="need">Claude Pro or&nbsp;higher</dd></div>
     <div><dt>Your words and screen go to</dt><dd data-fact="to">Anthropic</dd></div>
     <div><dt>You start with</dt><dd data-fact="with">Sonnet 5.6</dd></div>
   </dl>
+  <p class="small">Claude Code has done nearly all the real work so far, and Codex a little. The others were tested only with played answers, not yet with a real key or&nbsp;model.</p>
   <div class="set">
     <div>
       <h3>A voice you like</h3>
