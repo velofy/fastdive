@@ -45,6 +45,7 @@ struct PhoneView: View {
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 6) {
                 detail("It asks you for a yes before it sends, buys or deletes. Text “stop” to stop it.")
+                detail("When you’re away, its questions and those of your coding agents come as a text. Change that in the menu, under When I’m Away.")
                 detail("The Mac has to be on and unlocked. Fastdive keeps its screen awake while the line is on.")
                 detail("Texts and calls go through Chert, and the sound of a call through LiveKit. Everybody whom you verify on this line at Chert can call your Mac, so verify only yourself.")
             }

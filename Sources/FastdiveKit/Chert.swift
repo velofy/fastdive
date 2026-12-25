@@ -19,7 +19,9 @@ public final class Chert {
         /// It will not go away by itself.
         public let lasts: Bool
         /// How many seconds to wait before the next try.
-        public var wait = 0.0
+        public var wait: Double
+
+        public init(words: String, lasts: Bool, wait: Double = 0) { (self.words, self.lasts, self.wait) = (words, lasts, wait) }
     }
 
     public nonisolated static let home = URL(string: "https://app.chert.dev")!
@@ -77,19 +79,47 @@ public final class Chert {
 
     /// `id` belongs to this one text for ever. So a second try after a lost answer cannot send it twice.
     public func send(_ text: String, to phone: String, on line: String, id: String) async -> Trouble? {
-        let body: JSON = ["line_id": .text(line), "recipient": .text(phone), "text": .text(String(text.prefix(4000)))]
-        for turn in 0..<3 {
-            var request = request("shared-messages")
+        Self.trouble(await post("shared-messages", ["line_id": .text(line), "recipient": .text(phone), "text": .text(String(text.prefix(4000)))], id: id))
+    }
+
+    /// Rings the person with FaceTime, without a picture. `pass` lets Chert into the room at LiveKit
+    /// where the helper waits. The answer is the ID of the call, which nobody has taken yet.
+    public func call(_ phone: String, on line: String, id: String, at address: String, pass: String, helper: String) async -> Result<String, Trouble> {
+        let answer = await post("calls", [
+            "direction": "outbound", "mode": "customer_managed", "line_id": .text(line), "destination": .text(phone), "destination_type": "phone",
+            "media": ["audio": true, "video": false], "livekit_url": .text(address), "participant_token": .text(pass), "remote_participant_identity": .text(helper),
+        ], id: id)
+        if [401, 403].contains(answer.status) { return .failure(Trouble(words: "This Chert key may not start calls. Make one with facetime:write and facetime:read.", lasts: true)) }
+        if let trouble = Self.trouble(answer) { return .failure(trouble) }
+        let call = JSON(answer.body)?["data"]["id"].string ?? ""
+        return call.isEmpty ? .failure(Trouble(words: "Chert gave an answer that Fastdive does not understand.", lasts: true)) : .success(call)
+    }
+
+    public enum Stage { case rings, taken, over }
+
+    /// How far a call is. It is taken when the person can hear, and not before.
+    public func stage(of call: String) async -> Stage {
+        if case .success(let answer) = await get("calls/\(call)"), !answer["data"]["terminal_reason"].string.isEmpty { return .over }
+        guard case .success(let answer) = await get("calls/\(call)/events") else { return .rings }
+        return answer["data"]["events"].items.contains { $0["type"].string == "bridge_ready" } ? .taken : .rings
+    }
+
+    public func end(_ call: String) async { _ = await post("calls/\(call)/end", [:], id: "fastdive-end-\(call)") }
+
+    /// Tries again when that can help. The same `id` keeps it one text or one call.
+    private func post(_ what: String, _ body: JSON, id: String) async -> Channel.Answer {
+        var turn = 0
+        while true {
+            var request = request(what)
             request.httpMethod = "POST"
             request.httpBody = body.data
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(id, forHTTPHeaderField: "Idempotency-Key")
             let answer = await ask(request)
-            guard let trouble = Self.trouble(answer) else { return nil }
-            if trouble.lasts || turn == 2 { return trouble }
+            guard let trouble = Self.trouble(answer), !trouble.lasts, turn < 2 else { return answer }
+            turn += 1
             try? await Task.sleep(for: .seconds(max(trouble.wait, 1)))
         }
-        return nil
     }
 
     private func get(_ what: String) async -> Result<JSON, Trouble> {

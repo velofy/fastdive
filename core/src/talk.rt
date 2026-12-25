@@ -181,6 +181,29 @@ pub fn focus(text: &str) -> Option<bool> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Report {
+    No,
+    /// What goes on now.
+    Now,
+    /// What was done.
+    Past,
+}
+
+/// Whether somebody elsewhere only wants to hear what Fastdive does or did, which takes no model.
+pub fn report(text: &str) -> Report {
+    let mut words = name::words(text);
+    words.retain(|w| !matches!(w.as_str(), "please" | "hey" | "hi" | "so" | "right" | "now" | "currently" | "s" | "is" | "the" | "my" | "your" | "re" | "are" | "all" | "yaar" | "bhai" | "abhi"));
+    match words.join(" ").as_str() {
+        "status" | "status update" | "what status" | "status kya hai" | "kya status hai" | "what you doing" | "what you up to" | "what you working on" | "what agents doing" | "what agents up to" | "what coding agents doing"
+        | "how agents doing" | "agents status" | "status of agents" | "what going on" | "what running" | "kya kar rahe ho" | "kya kar rahi ho" | "kya kar raha hai" | "tum kya kar rahe ho" | "kya chal raha hai"
+        | "kya ho raha hai" | "agents kya kar rahe hain" | "agents kya kar rahe hai" | "mere agents kya kar rahe hain" | "mere agents kya kar rahe hai" | "क्या कर रहे हो" | "क्या चल रहा है" | "क्या हो रहा है" => Report::Now,
+        "what did you do" | "what did you do today" | "what did you do for me" | "what did you get done" | "what have you done" | "what have you done today" | "what have you done for me" | "what have you been doing"
+        | "kya kiya" | "kya kya kiya" | "tumne kya kiya" | "aaj kya kiya" | "aaj tumne kya kiya" | "क्या किया" | "तुमने क्या किया" | "आज क्या किया" => Report::Past,
+        _ => Report::No,
+    }
+}
+
 /// Whether the person wants quiet. While it speaks, one word at the end is enough, because the
 /// microphone may have caught some of its own voice before it.
 pub fn is_hush(text: &str) -> bool {

@@ -13,7 +13,7 @@ use crate::name;
 use crate::quick;
 use crate::screen::Screen;
 use crate::step::{self, Keys, Verb};
-use crate::talk::{self, Answer, Nod};
+use crate::talk::{self, Answer, Nod, Report};
 use crate::wire::Reader;
 use crate::words;
 
@@ -66,6 +66,7 @@ pub fn run() -> Vec<&'static str> {
     check(dictation_hears_its_name(), "dictation hears its name");
     check(pieces_become_sentences(), "pieces become sentences");
     check(dictation_stays_out(), "dictation stays out of private places");
+    check(reports_are_known(), "a question about Fastdive itself is known");
     check(a_question_says_what_it_costs(), "a question says what it costs");
     check(talk_does_not_end_the_work(), "talk does not end the work");
     check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
@@ -787,6 +788,14 @@ fn focus_mode_is_heard() -> bool {
     all(&["Focus mode.", "focus mode on", "turn on focus mode", "go into focus mode please", "Switch to focus mode", "focus mode chalu karo"], Some(true))
         && all(&["focus mode off", "Turn off focus mode.", "exit focus mode", "back to normal mode", "focus mode band karo", "stop focus mode"], Some(false))
         && all(&["", "what is focus mode", "I need to focus", "the camera has a focus mode button", "open focus mode settings"], None)
+}
+
+fn reports_are_known() -> bool {
+    let all = |list: &[&str], to: Report| list.iter().all(|s| talk::report(s) == to);
+    all(&["Status", "status?", "What’s your status?", "what are you doing right now", "What are my agents doing?", "what's going on", "kya kar rahe ho", "abhi kya chal raha hai", "क्या चल रहा है?"], Report::Now)
+        && all(&["What did you do?", "what have you done today", "aaj kya kiya", "तुमने क्या किया?"], Report::Past)
+        // These are requests.
+        && all(&["", "what", "now", "what is the status of my order", "set my status to away", "what are you doing tonight, ask Paul", "what did you do with the file", "what is going on in the news"], Report::No)
 }
 
 /// A request at work, with one step done.

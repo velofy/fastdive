@@ -21,6 +21,7 @@ int32_t fd_nods(const uint8_t *text, size_t len);
 int32_t fd_answers(const uint8_t *text, size_t len, _Bool grave);
 int32_t fd_focus(const uint8_t *text, size_t len);
 size_t fd_dictate(const uint8_t *json, size_t len, uint8_t *out, size_t room);
+int32_t fd_reports(const uint8_t *text, size_t len);
 _Bool fd_hushes(const uint8_t *text, size_t len);
 _Bool fd_hindi(const uint8_t *text, size_t len);
 size_t fd_shown(const uint8_t *text, size_t len, const uint8_t *ask, size_t ask_len, uint8_t *out, size_t room);

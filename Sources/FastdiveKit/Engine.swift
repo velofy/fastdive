@@ -139,6 +139,14 @@ public enum Talk {
         return text.withUTF8 { [1: true, 2: false][fd_focus($0.baseAddress, $0.count)] }
     }
 
+    public enum Report: Int32 { case none, now, past }
+
+    /// Whether the words only ask what Fastdive does now, or what it has done.
+    public static func report(_ text: String) -> Report {
+        var text = text
+        return text.withUTF8 { Report(rawValue: fd_reports($0.baseAddress, $0.count)) ?? .none }
+    }
+
     /// Whether the person wants Fastdive to be quiet.
     public static func isHush(_ text: String) -> Bool {
         var text = text

@@ -184,7 +184,9 @@ final class Dive {
     /// When the question came up. What was said before is no answer to it.
     @ObservationIgnored private var questioned = Date.distantPast
     /// Questions of other parts of the app, in turn. The first one may be on the screen.
-    @ObservationIgnored private var asks: [(id: Int, ask: Ask, reply: (Bool?) -> Void)] = []
+    @ObservationIgnored private var asks: [(id: Int, ask: Ask, until: Date, reply: (Bool?) -> Void)] = []
+    /// A question of another part has come in, also when it is not its turn yet.
+    @ObservationIgnored var onAsk: (() -> Void)?
     @ObservationIgnored private var count = 0
     /// What it wants to say when it is free.
     @ObservationIgnored private var news: [String] = []
@@ -751,10 +753,11 @@ final class Dive {
         eyes.wake(front)
         Task {
             if asleep { await Awake.wake() }
-            await eyes.prepare()
+            if trial == nil { await eyes.prepare() }
             guard self.caller === caller else { return }
             // Somebody at the Mac was quicker.
             guard !busy, phase == .idle else { return release("Somebody is talking to Fastdive at your Mac. Ask me again in a minute.") }
+            park()
             send(text)
         }
         return nil
@@ -923,10 +926,12 @@ final class Dive {
         let id = count
         return await withTaskCancellationHandler {
             await withCheckedContinuation { then in
-                asks.append((id, ask, { then.resume(returning: $0) }))
+                asks.append((id, ask, Date() + ask.patience, { then.resume(returning: $0) }))
                 next()
+                onAsk?()
                 Task {
-                    try? await Task.sleep(for: .seconds(ask.patience))
+                    // `hold` can give it more time.
+                    while let left = asks.first(where: { $0.id == id })?.until.timeIntervalSinceNow, left > 0 { try? await Task.sleep(for: .seconds(left)) }
                     drop(id)
                 }
             }
@@ -937,6 +942,41 @@ final class Dive {
 
     /// How many questions of other parts wait, with the one on the screen.
     var open: Int { asks.count }
+
+    /// All that waits for a yes or a no: its own question, and those of other parts in turn.
+    var unanswered: [Question] {
+        (question.map { $0.outside ? [] : [$0] } ?? []) + asks.map { Self.question($0.id, $0.ask) }
+    }
+
+    /// Gives a question of another part at least so many seconds from now, because the person is
+    /// asked elsewhere too. Without an answer it still ends with none.
+    func hold(_ q: Question, for seconds: Double) {
+        guard q.outside, let i = asks.firstIndex(where: { $0.id == q.n }) else { return }
+        asks[i].until = max(asks[i].until, Date() + seconds)
+    }
+
+    /// An answer from elsewhere. It counts for exactly this question, on the screen or not, and for
+    /// no other when this one is over. After its own question, the caller hears how it goes on.
+    func reply(_ yes: Bool, to q: Question, from caller: Caller) -> Bool {
+        if q.outside {
+            if question?.outside == true, question?.n == q.n {
+                answer(yes)
+                return true
+            }
+            guard let i = asks.firstIndex(where: { $0.id == q.n }) else { return false }
+            note(.answered(q, yes))
+            asks.remove(at: i).reply(yes)
+            return true
+        }
+        guard let now = question, !now.outside, now.n == q.n else { return false }
+        if self.caller == nil { self.caller = caller }
+        reply(yes)
+        return true
+    }
+
+    private static func question(_ id: Int, _ ask: Ask) -> Question {
+        Question(n: id, title: ask.title, detail: ask.detail, about: ask.about, grave: ask.grave, who: ask.who, outside: true)
+    }
 
     private func drop(_ id: Int) {
         guard let i = asks.firstIndex(where: { $0.id == id }) else { return }
@@ -967,11 +1007,11 @@ final class Dive {
     /// Shows the next question of another part, or tells what is new.
     private func next() {
         guard phase == .idle, !busy, question == nil else { return }
-        if let (id, ask, _) = asks.first {
+        if let (id, ask, _, _) = asks.first {
             fading?.cancel()
             words = ""
             mood = .asking
-            put(Question(n: id, title: ask.title, detail: ask.detail, about: ask.about, grave: ask.grave, who: ask.who, outside: true),
+            put(Self.question(id, ask),
                 aloud: ask.aloud.isEmpty ? Self.spoken(ask.title, ask.about.isEmpty ? ask.detail : ask.about) : ask.aloud)
         } else if !news.isEmpty {
             announce(news.removeFirst())
