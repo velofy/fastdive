@@ -127,6 +127,13 @@ struct JSONText {
         guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { throw Hooks.Trouble.odd }
         b = [UInt8](data)
         guard b.first(where: { ![9, 10, 13, 32].contains($0) }) == UInt8(ascii: "{") else { throw Hooks.Trouble.odd }
+        // Foundation takes a comma before a bracket. The agents may not.
+        var quoted = false, escaped = false, last: UInt8 = 0
+        for c in b where ![9, 10, 13, 32].contains(c) {
+            if !quoted, last == UInt8(ascii: ","), c == UInt8(ascii: "}") || c == UInt8(ascii: "]") { throw Hooks.Trouble.odd }
+            if escaped { escaped = false } else if quoted, c == UInt8(ascii: "\\") { escaped = true } else if c == UInt8(ascii: "\"") { quoted.toggle() }
+            last = quoted ? 0 : c
+        }
     }
 
     private struct Part {

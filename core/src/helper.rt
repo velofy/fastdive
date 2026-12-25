@@ -929,7 +929,7 @@ pub fn read(agent: &str, from: &str, source: &str) -> String {
         "Notification" => start("waits").text("text", ""),
         "PermissionRequest" if matches!(tool, "AskUserQuestion" | "ExitPlanMode") => {
             let first = v.get("tool_input").get("questions").list().first().map_or("", |q| q.get("question").str());
-            start("waits").text("text", &if tool == "ExitPlanMode" { String::from("has a plan for you to read") } else { format!("has a question for you: {}", said(first, 120)) })
+            start("waits").text("text", &if tool == "ExitPlanMode" { String::from("a plan for you to read.") } else { format!("a question for you: {}", said(first, 120)) })
         }
         "PermissionRequest" if tool.is_empty() || !matches!(input, Value::Map(_)) || !would_ask(agent, from, v.get("permission_mode").str(), !v.get("agent_id").is_null()) => return String::new(),
         "PermissionRequest" => {

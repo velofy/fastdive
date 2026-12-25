@@ -1574,7 +1574,7 @@ fn only_real_questions_are_asked() -> bool {
         && !asked("codex", "exec", "")
         && !asked("other", "cli", "")
         // Fastdive cannot answer these in the agent's own window.
-        && helper::read("claude", "cli", "{\"hook_event_name\":\"PermissionRequest\",\"session_id\":\"s\",\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Red?\"}]}}").contains("\"waits\"")
+        && helper::read("claude", "cli", "{\"hook_event_name\":\"PermissionRequest\",\"session_id\":\"s\",\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Red?\"}]}}").contains("\"a question for you: Red?\"")
         && ["", "{", "[]", "{\"hook_event_name\":\"PermissionRequest\"}", "{\"hook_event_name\":\"PermissionRequest\",\"session_id\":\"s\",\"tool_name\":\"Bash\",\"tool_input\":\"ls\"}", "{\"hook_event_name\":\"New\",\"session_id\":\"s\"}"]
             .iter()
             .all(|bad| helper::read("claude", "cli", bad).is_empty())
