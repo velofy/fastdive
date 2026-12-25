@@ -1,3 +1,4 @@
+import Accelerate
 import CryptoKit
 @testable import FastdiveKit
 import Foundation
@@ -391,5 +392,38 @@ struct NaturalTests {
         }
         print("first sound after", times.map { "\(Int($0 * 1000)) ms" }.joined(separator: ", "))
         #expect(times.allSatisfy { $0 < 0.3 })
+    }
+
+    /// The pitch of each voice tells whether it is a man or a woman. No sound is played.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FASTDIVE_VOICE"] != nil))
+    func womenSpeakHigherThanMen() async throws {
+        let model = try await Supertonic(URL(filePath: ProcessInfo.processInfo.environment["FASTDIVE_VOICE"]!))
+        var pitches: [Gender: [Double]] = [:]
+        for voice in Tongue.natural.voices {
+            var sound: [Float] = []
+            for text in ["Your notes are in the folder, and I moved the meeting to three.", "Do you want me to send it to Paul as well?"] {
+                for try await piece in try await model.sound(of: Reading(text)!, voice: voice.id) { sound += piece }
+            }
+            let pitch = await Task.detached { [sound] in Self.pitch(sound) }.value
+            print(voice.id, voice.name, Int(pitch), "Hz")
+            pitches[Tongue.natural.gender(of: voice.id)!, default: []].append(pitch)
+        }
+        #expect(pitches[.male]!.count == 5 && pitches[.female]!.count == 5)
+        // The highest man and the lowest woman are about 15 Hz apart, and each try is a little different.
+        #expect(pitches[.male]!.max()! < pitches[.female]!.min()!)
+    }
+
+    /// The middle of all pitches in a sound, from how far it has to move to be like itself.
+    private nonisolated static func pitch(_ sound: [Float]) -> Double {
+        let rate = Int(Narrator.rate), size = rate / 25
+        let found: [Double] = stride(from: 0, to: sound.count - size * 2, by: size).compactMap { at in
+            func product(_ a: Int, _ b: Int) -> Float { vDSP.dot(sound[a..<a + size], sound[b..<b + size]) }
+            guard product(at, at) > Float(size) * 0.0004 else { return nil }
+            let lags = Array(rate / 400...rate / 65), likes = lags.map { product(at, at + $0) / (product(at, at) * product(at + $0, at + $0)).squareRoot() }
+            guard let most = likes.max(), most > 0.8 else { return nil }
+            // Two waves are as much alike as one, so the first that is nearly as good counts.
+            return lags.indices.first { likes[$0] > most * 0.95 && ($0 + 1 == likes.count || likes[$0] >= likes[$0 + 1]) }.map { Double(rate) / Double(lags[$0]) }
+        }.sorted()
+        return found.isEmpty ? 0 : found[found.count / 2]
     }
 }

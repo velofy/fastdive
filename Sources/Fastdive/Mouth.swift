@@ -34,11 +34,11 @@ final class Mouth {
         if phone == nil { Self.here = self }
     }
 
-    /// Takes the voice that the person chose, and wakes it.
-    func prepare() {
+    /// Takes the voice that the person chose, or another one for a sample, and wakes it.
+    func prepare(_ sample: String? = nil) {
         getting = Task { [getting] in
             await getting?.value
-            narrator.voice = await Tongue.chosen.speaker()
+            narrator.voice = await Tongue.chosen.speaker(sample)
         }
     }
 

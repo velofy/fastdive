@@ -59,8 +59,43 @@ final class Speaks {
 
     func fetch() { if comes { pack.start() } }
 
+    // MARK: Female or male
+
+    /// How the voice in use sounds.
+    var side: Gender? { tongue.gender(of: voice) }
+    /// The voices of one kind. With nil, those whose company doesn’t say how they sound.
+    func voices(_ side: Gender?) -> [(id: String, name: String)] { voices.filter { tongue.gender(of: $0.id) == side } }
+    /// The company says which of its voices are female and which are male.
+    var hasSides: Bool { Gender.allCases.allSatisfy { tongue.voice($0) != nil } }
+
+    /// Speaks with a voice of the other kind: the one from before, or the first one.
+    @discardableResult
+    func take(_ side: Gender) -> Bool {
+        if voices.isEmpty { look() }
+        guard let id = tongue.voice(side) else { return false }
+        if id != voice { change(to: id) }
+        return true
+    }
+
+    /// Takes the voice after the one in use, of the same kind if the person asks for no other.
+    @discardableResult
+    func next(_ side: Gender? = nil) -> Bool {
+        if voices.isEmpty { look() }
+        if let side, side != self.side { return take(side) }
+        let same = voices(self.side), all = same.count > 1 ? same : voices
+        guard all.count > 1, let i = all.firstIndex(where: { $0.id == voice }) else { return false }
+        change(to: all[(i + 1) % all.count].id)
+        return true
+    }
+
+    private func change(to id: String) {
+        tongue.voice = id
+        (entry, voice) = (find(tongue), id)
+        wake()
+    }
+
     func look() {
-        (entry, voice) = (tongue.entry, tongue.voice)
+        (entry, voice) = (find(tongue), tongue.voice)
         voices = tongue.voices
         if !voices.contains(where: { $0.id == voice }) {
             // It is one that the person made.
@@ -68,12 +103,14 @@ final class Speaks {
         }
         let now = tongue
         Task {
-            let saved = await now.saved()
+            let saved = await saved(now)
             if tongue == now, !saved.isEmpty { voices = now.voices + saved }
         }
     }
 
+    /// Who has a female voice gets one of the other company too, unless they picked another one there.
     func speak(with new: Tongue) {
+        if tongue.isPicked, !new.isPicked, let side, let id = new.voice(side) { new.voice = id }
         Tongue.chosen = new
         if new == .natural { pack.start() } else { pack.drop() }
         (tongue, key, problem) = (new, "", nil)
@@ -81,9 +118,14 @@ final class Speaks {
     }
 
     func pick(_ id: String) {
-        tongue.voice = id
-        use()
+        change(to: id)
         play()
+    }
+
+    /// The voice in use, for a menu or a list. A new one says something at once.
+    var picked: String {
+        get { voice }
+        set { if newValue != voice { pick(newValue) } }
     }
 
     /// A key for another company than the chosen one switches to that one.
@@ -110,22 +152,42 @@ final class Speaks {
 
     private func use() {
         look()
-        Mouth.here?.prepare()
+        wake()
     }
 
-    /// The mouth says it, so that the ear knows that it is Fastdive's own voice.
-    func play() {
+    // A test has no mouth, no keys and no company.
+    /// Gets the voice in use for the mouth.
+    @ObservationIgnored var wake = { Mouth.here?.prepare() ?? () }
+    /// Waits for that.
+    func ready() async { await Mouth.here?.ready() }
+    /// Finds the entry of a key.
+    @ObservationIgnored var find: (Tongue) -> String? = { $0.entry }
+    /// Asks for the voices that the person made.
+    @ObservationIgnored var saved: (Tongue) async -> [(id: String, name: String)] = { await $0.saved() }
+
+    @ObservationIgnored private var plays = 0
+
+    /// Says something with the voice in use, or with another one to try it. The mouth does it, so that
+    /// the ear knows that it is Fastdive's own voice.
+    func play(_ id: String? = nil) {
         guard let mouth = Mouth.here else { return }
         if mouth.busy {
             mouth.hush()
             mouth.onQuiet?()
         }
+        plays += 1
+        let turn = plays
+        mouth.prepare(id)
         Task {
             await mouth.ready()
             mouth.open()
             mouth.say("Okay, that’s done.")
             mouth.say("Your notes are in the folder, and I moved the meeting to three.")
             if Locale.current.region == .india { mouth.say("और Hindi में भी यही आवाज़ है।") }
+            guard let id, id != voice else { return }
+            while mouth.busy, turn == plays { try? await Task.sleep(for: .milliseconds(50)) }
+            // Its answers keep the voice in use.
+            if turn == plays { mouth.prepare() }
         }
     }
 }
@@ -150,7 +212,7 @@ struct SpeaksView: View {
     }
 }
 
-/// Everything there is to choose about the voice.
+/// Everything there is to choose about the voice, beside the setup window.
 struct VoicesView: View {
     @Bindable var speaks: Speaks
 
@@ -164,7 +226,7 @@ struct VoicesView: View {
             .buttonSizing(.flexible)
             .labelsHidden()
             detail(speaks.tongue.goes)
-            if speaks.lacksKey { ask } else if speaks.lacksPack { arrival } else { choice }
+            if speaks.lacksKey { KeyField(speaks: speaks) } else if speaks.lacksPack { arrival } else { choice }
             if speaks.trouble != nil, !speaks.lacksKey, !speaks.lacksPack { detail(speaks.state) }
         }
         .padding(16)
@@ -172,10 +234,19 @@ struct VoicesView: View {
         .onAppear { speaks.look() }
     }
 
-    private var choice: some View {
+    @ViewBuilder private var choice: some View {
+        SidePicker(speaks: speaks)
         HStack(spacing: 8) {
-            Picker("Voice", selection: Binding { speaks.voice } set: { speaks.pick($0) }) {
-                ForEach(speaks.voices, id: \.id) { Text($0.name).tag($0.id) }
+            Picker("Voice", selection: $speaks.picked) {
+                ForEach(speaks.voices(speaks.side), id: \.id) { voice in
+                    let (name, more) = speaks.tongue.parts(of: voice.name)
+                    Text(more.isEmpty ? name : "\(name), \(more.lowercased())").tag(voice.id)
+                }
+                if speaks.side != nil {
+                    let others = speaks.voices(nil)
+                    if !others.isEmpty { Divider() }
+                    ForEach(others, id: \.id) { Text($0.name).tag($0.id) }
+                }
             }
             .labelsHidden()
             .fixedSize()
@@ -190,27 +261,66 @@ struct VoicesView: View {
     @ViewBuilder private var arrival: some View {
         detail(speaks.state)
         HStack(spacing: 8) {
-            if case .coming(let percent) = speaks.pack.state { ProgressView(value: Double(percent), total: 100) } else { Spacer(minLength: 0) }
-            if speaks.pack.state == .away { Button("Get It") { speaks.pack.get() } } else { Button("Stop") { speaks.pack.remove() } }
+            Spacer(minLength: 0)
+            PackControl(speaks: speaks)
         }
     }
+}
 
-    /// A field for a key.
-    @ViewBuilder private var ask: some View {
-        detail(speaks.problem ?? speaks.trouble?.words(speaks.tongue.name) ?? "Paste your key. It stays in your keychain.")
+// MARK: Parts that the control panel has too
+
+/// Female or male, with one click. The other voice says something at once.
+struct SidePicker: View {
+    let speaks: Speaks
+
+    var body: some View {
+        if speaks.hasSides {
+            Picker("Kind of voice", selection: Binding { speaks.side } set: { side in
+                if let side, side != speaks.side, speaks.take(side) { speaks.play() }
+            }) {
+                ForEach(Gender.allCases, id: \.self) { Text($0.name).tag(Gender?.some($0)) }
+            }
+            .pickerStyle(.segmented)
+            .buttonSizing(.flexible)
+            .labelsHidden()
+        } else {
+            detail("\(speaks.tongue.name) doesn’t say which of its voices are female or male. Listen, and pick one.")
+        }
+    }
+}
+
+/// A field for a key.
+struct KeyField: View {
+    @Bindable var speaks: Speaks
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            detail(speaks.problem ?? speaks.trouble?.words(speaks.tongue.name) ?? "Paste your key. It stays in your keychain.")
+            HStack(spacing: 8) {
+                SecureField("Key", text: $speaks.key).onSubmit { speaks.tryKey() }.textFieldStyle(.roundedBorder)
+                if speaks.trying { ProgressView().controlSize(.small) } else { Button("Connect") { speaks.tryKey() }.disabled(speaks.key.isEmpty) }
+                if let page = speaks.tongue.page { Link("Get a Key", destination: page) }
+            }
+        }
+    }
+}
+
+/// Gets the natural voice, stops that, or removes it.
+struct PackControl: View {
+    let speaks: Speaks
+
+    var body: some View {
         HStack(spacing: 8) {
-            SecureField("Key", text: $speaks.key).onSubmit { speaks.tryKey() }.textFieldStyle(.roundedBorder)
-            if speaks.trying { ProgressView().controlSize(.small) } else { Button("Connect") { speaks.tryKey() }.disabled(speaks.key.isEmpty) }
-            if let page = speaks.tongue.page { Link("Get a Key", destination: page) }
+            if case .coming(let percent) = speaks.pack.state { ProgressView(value: Double(percent), total: 100).frame(width: 110) }
+            switch speaks.pack.state {
+            case .away: Button("Get It") { speaks.pack.get() }
+            case .here: Button("Remove") { speaks.pack.remove() }
+            default: Button("Stop") { speaks.pack.remove() }
+            }
         }
     }
 }
 
 private let title = Text("Speaks with").font(.system(size: 14, weight: .semibold, design: .rounded))
 
-private func detail(_ text: String) -> some View {
-    Text(text)
-        .font(.system(size: 12, design: .rounded))
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-}
+private func detail(_ text: String) -> some View { PanelNote(text) }
