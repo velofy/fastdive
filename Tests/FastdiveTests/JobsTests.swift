@@ -35,7 +35,7 @@ final class JobsTests {
     }
 
     nonisolated private static func forget() {
-        for key in ["jobsTo.Anthropic", "jobsTo.OpenAI", "jobsTold", "jobsTold.codex"] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("jobsTo") { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// `script` runs in the folder of the job, after its task came in.
@@ -482,6 +482,13 @@ final class JobsTests {
         #expect(await soon { dive.words == "Okay, it’s going on in the background. Jobs use up your own \(does == "Codex" ? "ChatGPT" : "Claude") plan." })
         #expect(try await job(["do": "start", "name": "Another", "task": "x"]).text.contains("has started"))
         #expect(jobs.all.count == 2 && dive.question == nil)
+        // The yes was about what it thought with then. Somebody can choose another one to keep things from
+        // that company.
+        dive.brain = .deepseek
+        #expect(try await job(["do": "start", "name": "Third", "task": "x"]).text.contains("has not started yet"))
+        #expect(await soon { dive.question?.about.hasPrefix("Fastdive thinks with DeepSeek, but \(does) does this") == true } && jobs.all.count == 2)
+        dive.reply(false)
+        #expect(await soon { dive.question == nil })
     }
 
     @Test func withoutBothThereIsNoJob() async throws {

@@ -135,7 +135,12 @@ final class Jobs: Feature {
     /// Whether the task may go to this company without a question: it gets what the person says
     /// anyway, or they have said yes to that before.
     private static func mayGo(to company: String, from thinks: Brain) -> Bool {
-        company == Self.company(thinks) || UserDefaults.standard.bool(forKey: "jobsTo.\(company)")
+        company == Self.company(thinks) || UserDefaults.standard.bool(forKey: yes(to: company, from: thinks))
+    }
+
+    /// Where that yes is kept. It named what Fastdive thinks with, so it stands for no other.
+    private static func yes(to company: String, from thinks: Brain) -> String {
+        "jobsTo.\(company).\(thinks == .other ? Elsewhere.host?.absoluteString ?? "" : thinks.rawValue)"
     }
 
     /// Whether the person asked for work of this kind in their own words. If not, a page may have told
@@ -156,7 +161,7 @@ final class Jobs: Feature {
             let title = instead == nil ? "Work on “\(name)” in the background?" : "Let \(worker.brain.name) work on “\(name)”?"
             let yes = await dive.ask(.init(title: title, detail: task, about: about, who: remote ? "From your phone" : "", grave: false, patience: remote ? 600 : 120))
             guard yes == true else { return dive.announce(yes == false ? "Okay, I won’t." : "Nobody said yes to “\(name)”, so I did not start it.") }
-            if instead != nil { UserDefaults.standard.set(true, forKey: "jobsTo.\(worker.company)") }
+            if let instead { UserDefaults.standard.set(true, forKey: Self.yes(to: worker.company, from: instead)) }
             begin(name, task, worker)
             dive.announce("Okay, it’s going on in the background." + (isFirst(worker) ? " Jobs use up your own \(worker.plan)." : ""))
         }
