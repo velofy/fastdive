@@ -65,7 +65,9 @@ final class Studio: @unchecked Sendable {
         // Nobody else can reach it.
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
-        listener.newConnectionHandler = { [unowned self] connection in
+        // A connection for the next sentence can still arrive when the test is over.
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return connection.cancel() }
             connection.start(queue: Self.queue)
             greet(connection, Data())
         }
