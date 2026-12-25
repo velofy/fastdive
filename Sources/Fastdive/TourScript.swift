@@ -65,9 +65,9 @@ enum Script {
     static let declined = "Then I don’t. Before I send, pay or delete, I ask you like this."
     static let unanswered = "No answer is a no. I only go on when you say yes."
 
-    static let focus = "When you talk to other people, say this. Then I only listen when I hear my name."
+    static let focus = "When you talk to other people, say this. Then I only react to my name."
     static let focused = "Focus mode is on. “Fastdive, focus mode off” ends it."
-    static let focusedBefore = "You’re in focus mode, so I only listen when I hear my name. “Fastdive, focus mode off” ends it."
+    static let focusedBefore = "You’re in focus mode, so I only react to my name. “Fastdive, focus mode off” ends it."
     static let unfocused = "Focus mode is off."
     static let closed = "Always Listen is off, so I only hear you while you hold Control-Option-D. You can change that in my menu."
 
@@ -80,7 +80,7 @@ enum Script {
     static let aloud = [
         hello[0]: "Hi, I’m Fastdive. You talk, and I do it on your Mac.",
         wipe: "My drawings stay until you wipe them. Now you. Say: Fastdive, clear it.",
-        focus: "When you talk to other people, say: Fastdive, focus mode. Then I only listen when I hear my name.",
+        focus: "When you talk to other people, say: Fastdive, focus mode. Then I only react to my name.",
     ]
 
     /// What to say next, in handwriting, for new people and for those who know it.
