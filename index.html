@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/parkinsans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="tokens.css?v=66626896"><link rel="stylesheet" href="style.css?v=eca1bb56">
+<link rel="stylesheet" href="tokens.css?v=66626896"><link rel="stylesheet" href="style.css?v=59a317ea">
 <script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=60d1d6cf"></script><script type="module" src="scenes.js?v=1a1b9a47"></script>
 </head>
 <body>
@@ -128,7 +128,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   <h2 id="h-mean">Say it, and go on with <span class="mark">your&nbsp;own&nbsp;work</span></h2>
   <dl>
     <div><dt>“Yes.”</dt><dd>Claude Code wants to push to main. Fastdive reads that out, and your word lets it. Codex works too.</dd></div>
-    <div><dt>“In the background, compare flights to Goa in March.”</dt><dd>It hands you a page with its sources when it’s done. This one needs Claude Code.</dd></div>
+    <div><dt>“In the background, compare flights to Goa in March.”</dt><dd>It hands you a page with its sources when it’s done. This one needs Claude Code or&nbsp;Codex.</dd></div>
     <div><dt>“Every weekday at nine, tell me what’s first in my calendar.”</dt><dd>It reads that back, and does it by itself after your yes.</dd></div>
     <div><dt>“Take dictation.”</dt><dd>It writes what you say, where the cursor is, until you stop it.</dd></div>
     <div><dt>“What did you do?”</dt><dd>It tells you, and opens the list of all it clicked and typed.</dd></div>
@@ -141,18 +141,18 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   <h2 id="h-minds">Bring your own&nbsp;AI</h2>
   <div class="names" role="group" aria-label="What it can think with">
     <button type="button" aria-pressed="true" data-need="Your Claude plan" data-to="Anthropic" data-with="Sonnet 5.6">Claude&nbsp;Code</button>
-    <button type="button" data-need="Your ChatGPT plan" data-to="OpenAI" data-with="">Codex</button>
+    <button type="button" data-need="Your ChatGPT plan" data-to="OpenAI" data-with="GPT-6.1 Terra">Codex</button>
     <button type="button" data-with="Sonnet 5.6">Anthropic</button>
     <button type="button" data-with="GPT-6.1 Terra">OpenAI</button>
     <button type="button" data-with="Gemini Helium">Google</button>
-    <button type="button" data-with="">DeepSeek</button>
-    <button type="button" data-with="">Together&nbsp;AI</button>
-    <button type="button" data-with="">Groq</button>
-    <button type="button" data-with="">Mistral</button>
-    <button type="button" data-with="">xAI</button>
-    <button type="button" data-with="">OpenRouter</button>
-    <button type="button" data-with="">Fireworks</button>
-    <button type="button" data-with="">Cerebras</button>
+    <button type="button" data-with="DeepSeek Flash">DeepSeek</button>
+    <button type="button" data-with="Kimi K3">Together&nbsp;AI</button>
+    <button type="button" data-with="Qwen3.8 27B">Groq</button>
+    <button type="button" data-with="Mistral Small 4">Mistral</button>
+    <button type="button" data-with="Grok 4.3">xAI</button>
+    <button type="button" data-to="OpenRouter, and who runs the&nbsp;model" data-with="GPT-6.1 Terra">OpenRouter</button>
+    <button type="button" data-with="DeepSeek V4.1 Flash">Fireworks</button>
+    <button type="button" data-with="Qwen3.8 27B">Cerebras</button>
     <button type="button" data-need="Ollama or LM Studio" data-to="Nowhere but your&nbsp;Mac" data-with="Any that you&nbsp;have">A&nbsp;model on your&nbsp;Mac</button>
     <button type="button" data-need="Its address, maybe a&nbsp;key" data-to="That address" data-with="Any that it&nbsp;offers">Any&nbsp;other address</button>
   </div>
@@ -172,7 +172,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     </div>
     <div>
       <h3>One control&nbsp;panel</h3>
-      <p>All of it is in one window. Say “open the control panel”, or press <span class="whole">Command-comma</span>.</p>
+      <p>All there is to set, in one window. It’s in the menu, or say “open the control&nbsp;panel”.</p>
     </div>
   </div>
 </div></section>
