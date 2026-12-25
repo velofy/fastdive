@@ -248,4 +248,4 @@ tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a c
   </picture></a>
 </p>
 
-<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI, ElevenLabs or Apple. Their names and logos belong to them.</p>
+<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Co-founder: <a href="https://anishfyi.com/">Anish Kr Singh</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI, ElevenLabs or Apple. Their names and logos belong to them.</p>
