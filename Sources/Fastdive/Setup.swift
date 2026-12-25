@@ -348,6 +348,10 @@ final class Setup {
     }
 
     private func answered(_ models: [Model]) {
+        // Ollama tells what its models can do, so a name that somebody writes down would not work either.
+        if models.isEmpty, let url = address.url, Elsewhere.name(url) == "Ollama" {
+            return problem = "Ollama has no model yet that can use tools, and Fastdive needs one. Get one there, and test again."
+        }
         address.models = models
         if let now = models.first(where: { $0.id == address.model }) ?? models.first { choose(now) }
         news = switch models.count {

@@ -492,6 +492,16 @@ final class ThinksWithTests {
         #expect(setup.knowsAddress)
     }
 
+    /// It is new on this Mac, or has only models that can't do anything.
+    @Test func ollamaWithoutAModelThatWorksSaysSo() async {
+        let ollama = Elsewhere.Program(name: "Ollama", address: URL(string: "http://localhost:11434/v1")!, models: [])
+        setup.take(ollama)
+        #expect(setup.problem?.contains("tools") == true && setup.news == nil && !setup.knowsAddress)
+        world.models = [Model("hand:4b", "hand:4b")]
+        setup.tryAddress()
+        #expect(await soon { setup.knowsAddress } && setup.problem == nil && setup.address.model == "hand:4b")
+    }
+
     /// It takes keys like the window that somebody works in.
     private final class Front: NSWindow {
         override var isKeyWindow: Bool { true }

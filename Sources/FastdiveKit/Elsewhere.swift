@@ -216,7 +216,7 @@ public enum Elsewhere {
             let all = list["data"].items.isEmpty ? list.items : list["data"].items
             return (all.map { Model($0["id"].string, $0["id"].string, sees: false) }.filter { !$0.id.isEmpty }, nil)
         }
-        if answer.error?.code == .cannotConnectToHost { return ([], "Nothing answers at \(name). Does it run?") }
+        if answer.error?.code == .cannotConnectToHost { return ([], Trouble.silent.words(name)) }
         // Not every program has a list. A request without anything in it costs nothing, and an answer
         // about what it lacks shows that the address is right.
         if answer.status == 200 || answer.status == 404 || answer.status == 405 {

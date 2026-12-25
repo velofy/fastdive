@@ -26,6 +26,8 @@ extension Provider {
     /// What went wrong, or nil.
     func trouble(_ answer: Channel.Answer) -> Trouble? {
         if let error = answer.error {
+            // A program near by that does not run, such as Ollama.
+            if error.code == .cannotConnectToHost, Elsewhere.place(host.host() ?? "") != .far { return .silent }
             return [.notConnectedToInternet, .dataNotAllowed, .cannotFindHost, .dnsLookupFailed].contains(error.code) ? .offline : .broken
         }
         if answer.status == 200 { return nil }
@@ -140,13 +142,13 @@ public enum Trouble: Error, Equatable, Sendable {
     case key, shut, money, model
     /// Too much was asked for the moment, or for the day.
     case limit, day
-    case busy, offline, broken, blocked
+    case busy, offline, broken, silent, blocked
     /// The natural voice is not on this Mac, or it does not know this language.
     case absent, foreign
     case odd(String)
 
     /// Worth another try right away.
-    var passes: Bool { self == .busy || self == .broken }
+    var passes: Bool { [.busy, .broken, .silent].contains(self) }
 
     /// In plain words, for the person. Nothing of the provider's own message is in it.
     public func words(_ who: String) -> String {
@@ -160,6 +162,7 @@ public enum Trouble: Error, Equatable, Sendable {
         case .busy: "\(who) has too much to do right now. Please ask again."
         case .offline: "There is no internet connection."
         case .broken: "The connection to \(who) broke. Please ask again."
+        case .silent: "Nothing answers at \(who). Does it run?"
         case .blocked: "\(who) did not want to answer this. Please ask in another way."
         case .absent: "The voice is not on this Mac yet."
         case .foreign: "The voice does not know this language yet."
