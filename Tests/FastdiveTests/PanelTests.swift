@@ -23,13 +23,16 @@ final class PanelTests {
     private let controls: Controls
     private let login: Login
     private let window: NSWindow
+    /// All windows stay until the end, as the one of the app does. SwiftUI can still have work for one
+    /// after its test, and stops the process if it is gone.
+    private static var kept: [NSWindow] = []
     /// The defaults of the tests, to put back what a test changed.
     private let before: [String: Any]
     private static let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
 
     private nonisolated static func mine(_ key: String) -> Bool {
-        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "brain", "microphone", "voice", "agentsDone", "line", "other.host"].contains(key)
-            || ["model.", "voice.", "away.", "NSWindow Frame Fastdive"].contains { key.hasPrefix($0) }
+        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "brain", "microphone", "voice", "agentsDone", "line"].contains(key)
+            || ["away.", "NSWindow Frame Fastdive"].contains { key.hasPrefix($0) }
     }
 
     init() throws {
@@ -62,7 +65,10 @@ final class PanelTests {
         login = Login(.init(status: { state.status }, turn: { state.status = $0 ? .enabled : .notRegistered }))
         self.state = state
         controls = Controls(dive, setup, phone, features: features, place: place, login: login) {}
+        // Only one at a time can have the name under which macOS keeps its place.
+        Self.kept.forEach { $0.setFrameAutosaveName("") }
         window = controls.make()
+        Self.kept.append(window)
         dive.connect()
     }
 
@@ -184,18 +190,17 @@ final class PanelTests {
     // MARK: Reset
 
     @Test func resetPutsTheSettingsBack() throws {
-        let store = UserDefaults.standard
         (dive.always, dive.formal, dive.aloud, dive.careful, dive.show, dive.hearsYes, dive.narrow) = (false, true, false, true, true, false, true)
         Microphone.chosen = "gone"
         for (key, value) in ["model.claude": "a", "voice.pace": "b", "voice.natural.off": "c", "other.host": "https://models.example", "model.other": "d"] { store.set(value, forKey: key) }
         dive.brain = .codex
         login.on = true
         var voices = 0
-        Reset.all(dive, setup, features, login) { voices += 1 }
+        Reset.all(dive, setup, features, login, store: store) { voices += 1 }
         #expect(dive.always && !dive.formal && dive.aloud && !dive.careful && !dive.show && dive.hearsYes && !dive.narrow)
         #expect(Microphone.chosen == nil && dive.brain == .code && !login.on && voices == 1)
         #expect(store.string(forKey: "model.claude") == nil && store.string(forKey: "voice.pace") == nil)
-        #expect(self.store.stringArray(forKey: "askApps") ?? [] == [] && self.store.stringArray(forKey: "askSites") ?? [] == [])
+        #expect(store.stringArray(forKey: "askApps") ?? [] == [] && store.stringArray(forKey: "askSites") ?? [] == [])
         // A key belongs to its address, and both stay.
         #expect(store.string(forKey: "other.host") == "https://models.example" && store.string(forKey: "model.other") == "d" && store.string(forKey: "voice.natural.off") == "c")
         let routines = try #require(features.compactMap { $0 as? Routines }.first)
@@ -213,6 +218,7 @@ final class PanelTests {
     /// Each time with a new window, because one closes only once.
     private func closes(_ does: (NSWindow) -> Void) -> Bool {
         let window = controls.make()
+        Self.kept.append(window)
         final class Hit: @unchecked Sendable { var hit = false }
         let hit = Hit()
         let watch = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in hit.hit = true }

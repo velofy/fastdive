@@ -355,6 +355,16 @@ struct CodexTests {
         #expect(await play.finish("hello")?.text == "locked, with a room and gpt-test")
         play.session.stop()
         #expect(await play.until { !rooms().contains { $0.hasPrefix("\(getpid())-") } })
+
+        // A job starts with a new Codex too. But without a limit for the web it does not.
+        let signedIn = URL(filePath: "\(place)/home"), box = Box(program: URL(filePath: real), home: signedIn)
+        defer { box.close() }
+        let start = try box.open(prompt: "p", task: "t")
+        #expect(!start.contains { $0.hasPrefix("features.goals=") || $0.hasPrefix("notify=") } && start.contains("web_search=\"indexed\"") && start.contains("features.shell_tool=false"))
+        #expect(Box.obstacle(script.path, home: signedIn) == nil)
+        try Data().write(to: URL(filePath: "\(real)-has-no-search"))
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: real)
+        #expect(Box.obstacle(script.path, home: signedIn)?.contains("newer than Fastdive knows") == true)
     }
 
     private static let source = #"""
@@ -391,8 +401,11 @@ struct CodexTests {
         }
         if (!strcmp(with[1], "debug")) { puts("{\"models\":[{\"slug\":\"gpt-other\",\"tool_mode\":\"code_mode_only\"}]}"); return 0; }
         // As since 0.180: it does not start with a setting that it does not know, and tells of one at a time.
-        for (int i = 1; i < n; i++) for (int k = 0; k < 2; k++) {
-            const char *gone = k ? "notify" : "features.goals";
+        snprintf(path, sizeof path, "%s-has-no-search", with[0]);
+        const char *all[] = {"features.goals", "notify", "web_search"};
+        int count = access(path, F_OK) ? 2 : 3;
+        for (int i = 1; i < n; i++) for (int k = 0; k < count; k++) {
+            const char *gone = all[k];
             if (!strncmp(with[i], gone, strlen(gone)) && with[i][strlen(gone)] == '=') { fprintf(stderr, "Error: unknown configuration field `%s` for -c/--config.\n", gone); return 1; }
         }
         if (!strcmp(with[1], "features")) return 0;

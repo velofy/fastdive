@@ -180,10 +180,11 @@ public enum Codex {
 
     /// Leaves out what this Codex does not know any more, because since 0.180 it does not start with
     /// such a name. It tells one at a time. What macOS does not let it do stays as it is.
-    private static func known(_ settings: [String], to path: String, _ program: String) -> [String] {
+    static func known(_ settings: [String], to path: String, _ program: String) -> [String] {
         func name(_ setting: String) -> String { String(setting.prefix { $0 != "=" }) }
         let date = try? FileManager.default.attributesOfItem(atPath: program)[.modificationDate] as? Date
-        let one = "\(program) \(date?.timeIntervalSince1970 ?? 0)"
+        // A job has other settings than a talk.
+        let one = "\(program) \(date?.timeIntervalSince1970 ?? 0) \(settings.map(name).joined(separator: " "))"
         if let names = strange.withLock({ $0[one] }) { return settings.filter { !names.contains(name($0)) } }
         var (left, names) = (settings, Set<String>())
         while true {

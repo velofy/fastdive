@@ -344,7 +344,7 @@ impl Engine {
         }
         if self.active {
             self.active = false;
-            self.finish(false, "Claude Code closed. Please ask again.");
+            self.finish(false, "The connection closed. Please ask again.");
         }
         if self.deaths < RESTARTS {
             self.spawn();
@@ -1468,7 +1468,7 @@ impl Engine {
         self.active = false;
         let lower = text.to_lowercase();
         if !ok && (lower.contains("/login") || lower.contains("authenticat") || lower.contains("oauth")) {
-            self.finish(false, "Claude Code needs you to sign in.");
+            self.finish(false, "You need to sign in again first.");
             self.tell("signin", json::object());
             // Only a new session knows about the new sign-in.
             self.rest();
@@ -1488,7 +1488,7 @@ impl Engine {
         } else if ok {
             self.voice(true);
         }
-        let said = if said.is_empty() && !ok { String::from("Something went wrong with Claude Code. Please ask again.") } else { said };
+        let said = if said.is_empty() && !ok { String::from("Something went wrong. Please ask again.") } else { said };
         self.finish(ok, &said);
         if self.reads > LONG_SESSION {
             self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(&said, 300)));
