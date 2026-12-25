@@ -143,6 +143,8 @@ public enum Trouble: Error, Equatable, Sendable {
     /// Too much was asked for the moment, or for the day.
     case limit, day
     case busy, offline, broken, silent, blocked
+    /// The longest answer ended before anything came of it.
+    case cut
     /// The natural voice is not on this Mac, or it does not know this language.
     case absent, foreign
     case odd(String)
@@ -164,6 +166,7 @@ public enum Trouble: Error, Equatable, Sendable {
         case .broken: "The connection to \(who) broke. Please ask again."
         case .silent: "Nothing answers at \(who). Does it run?"
         case .blocked: "\(who) did not want to answer this. Please ask in another way."
+        case .cut: "The answer of \(who) got too long, and it stopped in the middle. Ask for less at once."
         case .absent: "The voice is not on this Mac yet."
         case .foreign: "The voice does not know this language yet."
         case .odd(let code): "\(who) had a problem (\(code)). Please ask again."

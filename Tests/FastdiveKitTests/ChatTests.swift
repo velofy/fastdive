@@ -179,6 +179,18 @@ struct ChatTests {
         #expect(sent[2]["tool_calls"].items.map { $0["function"]["name"].string } == ["act"] && sent.filter { $0["role"].string == "tool" }.count == 1)
     }
 
+    /// All the room went into thinking, or into a call that is not complete. That is no request that worked.
+    @Test func anAnswerThatIsCutOffTooEarlySaysSo() async throws {
+        let half = side.grows(#"{"steps":[{"do":"cli"#, at: 0) + [side.ends("length")]
+        for steps in [pieces(side.piece(#"{"reasoning_content":"hmm"}"#), side.piece("{}", "length")), [.head(200)] + side.opens("act", at: 0) + half,
+                      pieces(side.piece(#"{"content":"I write it."}"#)) + side.opens("act", at: 0) + half] {
+            let mock = try await Mock(steps, side.says("Now."))
+            let play = Play(chat(.deepseek, mock))
+            #expect(await play.finish("write a long letter")?.text == Trouble.cut.words("DeepSeek") && play.done?.ok == false)
+            #expect(await play.finish("a short one")?.text == "Now.")
+        }
+    }
+
     /// The first call runs as soon as the next one begins.
     @Test func aWholeCallDoesNotWait() async throws {
         let steps = [.head(200)] + side.call("act", click.input, at: 0) + side.opens("look", at: 1) + [.wait(0.5)] + side.grows("{}", at: 1) + [side.ends]
