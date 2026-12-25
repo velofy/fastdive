@@ -324,7 +324,8 @@ struct CodexTests {
     /// Whole runs with a small program that plays Codex, so that macOS really holds it.
     @Test func itIsLockedInAndLeavesNothing() async throws {
         let files = FileManager.default
-        let all = files.temporaryDirectory.appending(path: "codex-test-\(UUID().uuidString)")
+        // Signs that mean something in the rules of macOS don't open them.
+        let all = files.temporaryDirectory.appending(path: "codex-test \"é\" (it's) [a+b] \\ $x.*-\(UUID().uuidString)")
         let (package, home) = (all.appending(path: "codex"), all.appending(path: "home"))
         let inside = all.appending(path: "codex-darwin-arm64/vendor/aarch64-apple-darwin/bin")
         defer { try? files.removeItem(at: all) }
