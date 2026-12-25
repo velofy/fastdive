@@ -57,7 +57,7 @@ final class Stage: NSObject {
     init(_ dive: Dive) {
         self.dive = dive
         super.init()
-        dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
+        dive.onPhase = { [unowned self] _ in !dive.still || dive.resting ? appear() : leave() }
         dive.onQuestion.append { [unowned self] in ask($0) }
         dive.ink.onChange = { [unowned self] in lay() }
         paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
@@ -74,7 +74,7 @@ final class Stage: NSObject {
     private func appear() {
         if dive.phase == .listening || link == nil { home = screen }
         // At rest it stays out of films and presentations.
-        companion.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, dive.resting ? .fullScreenNone : .fullScreenAuxiliary]
+        companion.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, dive.resting && dive.still ? .fullScreenNone : .fullScreenAuxiliary]
         link?.preferredFrameRateRange = Self.quick
         still = 0
         if link != nil { return }
@@ -152,7 +152,7 @@ final class Stage: NSObject {
     /// Where the mascot wants to be. It listens and thinks at the centre, works beside the
     /// pointer, and rests in a corner. Once it is done it stays put, so that its words can be read.
     private var goal: CGPoint? {
-        if dive.phase == .idle { return corner }
+        if dive.phase == .idle { return dive.guide?.place ?? corner }
         if dive.phase == .listening || (!dive.acting && !dive.drawn && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
         if let caret = dive.caret { return beside(caret) }
         if let target = dive.ink.target { return touching(target) }
@@ -168,7 +168,7 @@ final class Stage: NSObject {
         last = now
         let mouse = NSEvent.mouseLocation
         // At rest it lets the person see and click what is under it.
-        let near = dive.phase == .idle && hypot(mouse.x - place.x, mouse.y - place.y) < 70
+        let near = dive.still && hypot(mouse.x - place.x, mouse.y - place.y) < 70
         let alpha = dive.question != nil ? 0 : near ? 0.12 : 1
         if companion.alphaValue != alpha { companion.alphaValue = alpha }
         // It can go to another screen, but not between them.
@@ -192,18 +192,18 @@ final class Stage: NSObject {
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
-        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && !dive.drawn ? .below : place.x > edge ? .left : .right
+        let best: CompanionView.Side = dive.still ? .left : !dive.acting && !dive.drawn ? .below : place.x > edge ? .left : .right
         if best != side {
             side = best
             view?.rootView = content
         }
         if companion.frame.origin != origin { companion.setFrameOrigin(origin) }
-        if dive.phase == .idle, pen == nil, abs(speed.x) + abs(speed.y) < 1 {
+        if dive.still, pen == nil, abs(speed.x) + abs(speed.y) < 1 {
             still += dt
             let rate = still < 0.5 ? Self.quick : dive.voice.live ? Self.awake : Self.calm
             if link.preferredFrameRateRange != rate { link.preferredFrameRateRange = rate }
         }
-        if dive.phase == .idle, pen == nil { rest.take(dive.pose(at: Date.timeIntervalSinceReferenceDate, look: look)) } else { rest.end() }
+        if dive.still, pen == nil { rest.take(dive.pose(at: Date.timeIntervalSinceReferenceDate, look: look)) } else { rest.end() }
     }
 
     // MARK: The question and the drawings

@@ -77,6 +77,18 @@ private extension Data {
     }
 }
 
+public extension Command {
+    /// A drawing of the app's own: one item as Claude writes it for its pen, such as a circle, on a
+    /// display of this size.
+    static func drawing(_ item: [String: Any], on size: CGSize) -> Command? {
+        guard let json = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+        let command = [UInt8](unsafeUninitializedCapacity: 200_000) { out, count in
+            json.bytes { count = fd_draw($0, $1, size.width, size.height, out.baseAddress, out.count) }
+        }
+        return try? JSONDecoder().decode(Command.self, from: Data(command))
+    }
+}
+
 /// Fastdive's own name in what was said.
 public enum Name {
     /// The words after the name, or nil when nobody said it.
@@ -145,6 +157,14 @@ public enum Talk {
     public static func report(_ text: String) -> Report {
         var text = text
         return text.withUTF8 { Report(rawValue: fd_reports($0.baseAddress, $0.count)) ?? .none }
+    }
+
+    public enum Tour: Int32 { case other, show, news, next, stop }
+
+    /// What the words mean for the tour.
+    public static func tour(_ text: String) -> Tour {
+        var text = text
+        return text.withUTF8 { Tour(rawValue: fd_tour($0.baseAddress, $0.count)) ?? .other }
     }
 
     /// Whether the person wants Fastdive to be quiet.

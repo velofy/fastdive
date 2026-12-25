@@ -14,6 +14,7 @@ use crate::quick;
 use crate::screen::Screen;
 use crate::step::{self, Keys, Verb};
 use crate::talk::{self, Answer, Nod, Report};
+use crate::tour::{self, Said};
 use crate::wire::Reader;
 use crate::words;
 
@@ -67,6 +68,7 @@ pub fn run() -> Vec<&'static str> {
     check(pieces_become_sentences(), "pieces become sentences");
     check(dictation_stays_out(), "dictation stays out of private places");
     check(reports_are_known(), "a question about Fastdive itself is known");
+    check(only_whole_words_move_the_tour(), "only whole words move the tour");
     check(a_question_says_what_it_costs(), "a question says what it costs");
     check(talk_does_not_end_the_work(), "talk does not end the work");
     check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
@@ -796,6 +798,15 @@ fn reports_are_known() -> bool {
         && all(&["What did you do?", "what have you done today", "aaj kya kiya", "तुमने क्या किया?"], Report::Past)
         // These are requests.
         && all(&["", "what", "now", "what is the status of my order", "set my status to away", "what are you doing tonight, ask Paul", "what did you do with the file", "what is going on in the news"], Report::No)
+}
+
+fn only_whole_words_move_the_tour() -> bool {
+    let all = |list: &[&str], to: Said| list.iter().all(|s| tour::said(s) == to);
+    all(&["Show me what you can do.", "demo", "Give me a demo, please", "kya kya kar sakte ho", "Tum kya kya kar sakte ho?", "demo dikhao", "What can you do?", "show me around", "तुम क्या क्या कर सकते हो?"], Said::Show)
+        && all(&["What’s new?", "what's new", "naya kya hai"], Said::News) && all(&["Next.", "skip", "okay next", "aage badho", "go on"], Said::Next)
+        && all(&["Stop.", "ruko", "stop the tour", "That’s enough.", "skip the tour"], Said::Stop)
+        && all(&["", "show me what you can do with this table", "what can you do about it", "is there a demo tomorrow", "send him the demo", "next week", "skip the first row", "the next one is mine", "what’s new in Slack",
+            "kya tum ye kar sakte ho", "stop by the shop", "yes", "no", "mujhe", "show me how to add a folder"], Said::Other)
 }
 
 /// A request at work, with one step done.

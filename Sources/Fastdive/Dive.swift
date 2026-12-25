@@ -107,6 +107,11 @@ final class Dive {
         }
     }
 
+    /// Who performs on the screen now, such as the tour.
+    private(set) var guide: Guide?
+    /// Nobody works, talks or performs, so the mascot rests in its corner.
+    var still: Bool { phase == .idle && guide == nil }
+
     @ObservationIgnored var onPhase: ((Phase) -> Void)?
     @ObservationIgnored var onQuestion: [(Question?) -> Void] = []
     /// What happens in a request, for those who keep a record.
@@ -128,7 +133,7 @@ final class Dive {
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private var session: Session?
     @ObservationIgnored private let hands = Hands()
-    @ObservationIgnored private let watch = Watch()
+    @ObservationIgnored let watch = Watch()
     /// The path of Claude Code, or a key.
     @ObservationIgnored private var means: String?
     @ObservationIgnored private var checking = false
@@ -168,7 +173,7 @@ final class Dive {
     /// Nobody is there: the screen is locked or asleep.
     @ObservationIgnored private var locked = false
     @ObservationIgnored private var asleep = false
-    private var away: Bool { locked || asleep }
+    var away: Bool { locked || asleep }
     /// Who asked for what it does now, if that was not somebody at the Mac.
     @ObservationIgnored private(set) var caller: Caller?
     /// It is free for a request from elsewhere.
@@ -194,7 +199,7 @@ final class Dive {
     /// What stands in for the Mac in a test.
     @ObservationIgnored private let trial: Trial?
     /// Whether others can be heard too.
-    private var isShared: Bool { trial?.shared ?? Room.isShared }
+    var isShared: Bool { trial?.shared ?? Room.isShared }
     private var hears: Bool { trial != nil || Voice.allowed }
 
     init(trial: Trial? = nil) {
@@ -208,6 +213,7 @@ final class Dive {
             stop()
         }
         watch.onEscape = { [unowned self] in
+            if guide?.escapes() == true { return phase == .listening ? leave() : () }
             if question?.outside == true { return answer(nil) }
             if phase == .listening { return leave() }
             stop()
@@ -429,7 +435,7 @@ final class Dive {
         engine.event("start")
         session?.wake()
         eyes.wake(front)
-        Task { await eyes.prepare() }
+        if trial == nil { Task { await eyes.prepare() } }
     }
 
     /// Waits for the person to speak.
@@ -455,6 +461,8 @@ final class Dive {
         // for the rest of a sentence that it took for a whole one.
         if busy { return more && !isShared }
         if !ink.isEmpty, Name.wipes(text) { return true }
+        // People also talk about what they see.
+        if guide != nil { return Name.asks(text) && !isShared }
         // Anything goes while the two are talking, unless others can be heard too. Else it has to
         // sound like a request, and to come from the person and not from a call or a film.
         if mouth.busy || voice.began < talking { return !isShared || Name.asks(text) }
@@ -538,6 +546,10 @@ final class Dive {
             voice.pause = Self.beat
             return scribe.takes(theirs(all))
         }
+        if let guide, !busy, caller == nil, case let said = theirs(all), !said.isEmpty, guide.hears(said) {
+            mouth.held = false
+            return phase == .listening ? leave() : ()
+        }
         if question != nil, phase != .listening { return weigh(all) }
         if mouth.busy, !interrupted(by: all) { return }
         let text = theirs(all)
@@ -607,7 +619,7 @@ final class Dive {
     /// Tells new people how to call it, when they talk to it and forget the name.
     private func teach(_ text: String) {
         let told = UserDefaults.standard.integer(forKey: "told")
-        guard resting, told < 3, formal, text.split(separator: " ").count > 1 else { return }
+        guard resting, guide == nil, told < 3, formal, text.split(separator: " ").count > 1 else { return }
         UserDefaults.standard.set(told + 1, forKey: "told")
         (words, hinting) = ("Say “Fastdive” first", false)
         fade(after: 3)
@@ -855,11 +867,11 @@ final class Dive {
         guard !ink.isEmpty else { return }
         ink.wipe()
         engine.event("wiped")
-        if phase == .idle { watch.mode = .off }
+        if phase == .idle { watch.mode = quiet }
     }
 
     /// Escape wipes the drawings, so it counts for as long as there are any.
-    private var quiet: Watch.Mode { ink.isEmpty ? .off : .escape }
+    private var quiet: Watch.Mode { ink.isEmpty && guide == nil ? .off : .escape }
 
     func setUp() {
         if phase == .listening { leave() }
@@ -1013,7 +1025,7 @@ final class Dive {
             mood = .asking
             put(Self.question(id, ask),
                 aloud: ask.aloud.isEmpty ? Self.spoken(ask.title, ask.about.isEmpty ? ask.detail : ask.about) : ask.aloud)
-        } else if !news.isEmpty {
+        } else if !news.isEmpty, guide == nil {
             announce(news.removeFirst())
         }
     }
@@ -1026,7 +1038,7 @@ final class Dive {
 
     /// Tells the person something that they did not ask for, when nothing else is going on.
     func announce(_ text: String) {
-        guard phase == .idle, !busy, question == nil, !mouth.busy, !text.isEmpty else {
+        guard still, !busy, question == nil, !mouth.busy, !text.isEmpty else {
             if !text.isEmpty { news.append(text) }
             return
         }
@@ -1041,6 +1053,44 @@ final class Dive {
             (words, mood) = ("", question == nil ? .calm : mood)
             next()
         }
+    }
+
+    // MARK: A performance
+
+    /// Gives the screen to a part that performs, if nothing else is going on.
+    func perform(_ new: Guide) -> Bool {
+        // An ear that has heard nothing yet makes room, and so does a request that ended without a word.
+        if !busy, question == nil, phase == .listening && hinting || phase == .working && words.isEmpty { leave() }
+        guard ready, caller == nil, phase == .idle, !busy, question == nil else { return false }
+        wanted = false
+        fading?.cancel()
+        quieten()
+        (guide, words, mood) = (new, "", .calm)
+        watch.mode = quiet
+        onPhase?(phase)
+        return true
+    }
+
+    /// The one that performs shows some words, which stay until the next ones, and says something
+    /// aloud. The answer is whether that can be heard.
+    @discardableResult
+    func tell(_ text: String, _ mood: Face.Mood, aloud: String? = nil) -> Bool {
+        guard guide != nil, caller == nil, phase == .idle, !busy, question == nil else { return false }
+        quieten()
+        (words, hinting, self.mood) = (text, false, mood)
+        guard let aloud, speaks else { return false }
+        mouth.say(aloud)
+        return true
+    }
+
+    /// It still has something to say, and whether some of the last words were not heard.
+    var talks: Bool { mouth.busy }
+    var missed: Bool { mouth.narrator.missed }
+
+    /// The performance is over. If a request ended it, that goes on.
+    func bow() {
+        guide = nil
+        if phase == .idle, !busy, question == nil { leave() }
     }
 
     // MARK: The engine
