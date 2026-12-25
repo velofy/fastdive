@@ -11,6 +11,7 @@ let package = Package(
         .target(name: "CFastdive"),
         .target(name: "FastdiveKit", dependencies: ["CFastdive"], linkerSettings: engine),
         .executableTarget(name: "Fastdive", dependencies: ["FastdiveKit"]),
+        .executableTarget(name: "fastdive-hook"),
         .executableTarget(name: "fastdive-probe", dependencies: ["CFastdive", "FastdiveKit"]),
         .testTarget(name: "FastdiveKitTests", dependencies: ["FastdiveKit"]),
         .testTarget(name: "FastdiveTests", dependencies: ["Fastdive"]),

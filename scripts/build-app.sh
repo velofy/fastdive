@@ -14,7 +14,9 @@ swift build -c release
 .build/release/fastdive-probe icons dist/icons
 iconutil -c icns dist/icons/Fastdive.iconset -o "$app/Contents/Resources/Fastdive.icns"
 cp .build/release/Fastdive "$app/Contents/MacOS/Fastdive"
-strip -x "$app/Contents/MacOS/Fastdive"
+# What coding agents run to ask through Fastdive.
+cp .build/release/fastdive-hook "$app/Contents/MacOS/fastdive-hook"
+strip -x "$app/Contents/MacOS/Fastdive" "$app/Contents/MacOS/fastdive-hook"
 cp dist/icons/MenuBar.png LICENSE NOTICE "$app/Contents/Resources/"
 # The helper for calls on a phone line. Its parts come from npm when the person sets it up.
 mkdir -p "$app/Contents/Resources/line"
@@ -43,8 +45,10 @@ keys=~/.config/fastdive
 if [ -f $keys/signing.keychain-db ]; then
   security unlock-keychain -p "$(cat $keys/password)" $keys/signing.keychain-db
   key=$(security find-identity $keys/signing.keychain-db | awk '/Fastdive by Velofy/ { print $2; exit }')
+  codesign --force --keychain $keys/signing.keychain-db --sign "$key" --identifier co.velofy.fastdive.hook "$app/Contents/MacOS/fastdive-hook"
   codesign --force --keychain $keys/signing.keychain-db --sign "$key" --identifier co.velofy.fastdive "$app"
 else
+  codesign --force --sign - --identifier co.velofy.fastdive.hook "$app/Contents/MacOS/fastdive-hook"
   codesign --force --sign - --identifier co.velofy.fastdive "$app"
 fi
 codesign --verify --strict "$app"
