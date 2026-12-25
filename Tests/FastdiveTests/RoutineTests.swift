@@ -370,6 +370,8 @@ struct RoutineTests {
         #expect(await soon { !dive.words.isEmpty })
         world.still = 0.5
         #expect(await soon { dive.words.isEmpty } && mac.requests.isEmpty)
+        // It looks once more right after the bubble is gone, and has to see the touch then.
+        try? await Task.sleep(for: .milliseconds(60))
         world.still = 60
         #expect(await rests(routines))
         world.now += 61
