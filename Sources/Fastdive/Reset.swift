@@ -9,7 +9,7 @@ enum Reset {
     /// What it does, for the question before it.
     static let words = "All switches, the microphone, the voice, the models and the places where it always asks go back to how they came, and it thinks with Claude Code again. Your keys, your history, your routines, your phone line and your coding agents stay as they are."
 
-    static func all(_ dive: Dive, _ setup: Setup, _ features: [Feature], _ login: Login, voice: @MainActor () -> Void = { Speaks.own.speak(with: .natural) }) {
+    static func all(_ dive: Dive, _ setup: Setup, _ features: [Feature], _ login: Login, store: UserDefaults = .standard, voice: @MainActor () -> Void = { Speaks.own.speak(with: .natural) }) {
         (dive.always, dive.formal, dive.aloud) = (true, false, true)
         (dive.careful, dive.show, dive.hearsYes, dive.narrow) = (false, false, true, false)
         Microphone.chosen = nil
@@ -18,15 +18,14 @@ enum Reset {
         login.on = false
 
         let model = Brain.code.pick
-        clear { $0.hasPrefix("model.") }
+        clear(store) { $0.hasPrefix("model.") }
         if dive.brain != .code { setup.think(with: .code) } else if Brain.code.pick != model { dive.reconnect() }
         // Whether the person wants the download is no choice of a voice.
-        clear { $0.hasPrefix("voice.") && $0 != "voice.natural.off" }
+        clear(store) { $0.hasPrefix("voice.") && $0 != "voice.natural.off" }
         voice()
     }
 
-    private static func clear(_ which: (String) -> Bool) {
-        let store = UserDefaults.standard
+    private static func clear(_ store: UserDefaults, _ which: (String) -> Bool) {
         store.dictionaryRepresentation().keys.filter(which).forEach(store.removeObject)
     }
 }
