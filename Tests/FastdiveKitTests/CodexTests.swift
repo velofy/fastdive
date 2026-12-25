@@ -22,6 +22,8 @@ private final class Played: Session {
     var stubborn = false
     var settings: JSON = ["mcp_servers": ["files.of mine": ["command": "npx"], "web": ["url": "https://example.com"]]]
     private(set) var starts = 0
+    /// What it only answers with an error.
+    var unknown = ""
     private var turn = 0
     private var work: Task<Void, Never>?
 
@@ -42,6 +44,7 @@ private final class Played: Session {
         if method.isEmpty { return answers[String(decoding: id.data, as: UTF8.self)] = line }
         asked.append((method, params))
         switch method {
+        case unknown: tell(["id": id, "error": ["code": -32600, "message": "secret detail"]])
         case "config/read": tell(["id": id, "result": ["config": settings]])
         case "thread/start": tell(["id": id, "result": ["thread": ["id": "t1"], "sandbox": ["type": "readOnly"], "approvalPolicy": "never"]])
         case "turn/start":
@@ -280,6 +283,21 @@ struct CodexTests {
         play.engine.event("stop")
         for _ in 0..<120 where play.closed.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
         #expect(play.closed.last == "Codex did not stop. Please ask again.")
+    }
+
+    /// Codex was removed, is broken, or is too old: it is tried a few times and not for ever.
+    @Test func oneThatNeverWorksIsLeftAlone() async throws {
+        let old = Played()
+        old.unknown = "thread/start"
+        let gone = Play { CodexSession(path: "/nowhere/codex", model: "gpt-6.1-terra", refused: $0) }
+        for play in [play(old), gone] {
+            #expect(await play.until { play.times("offline") == 1 })
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(play.times("spawn") == 3 && play.times("ready") == 0 && play.times("offline") == 1)
+        }
+        // Up is only what can answer.
+        let good = play(Played())
+        #expect(await good.until { good.times("ready") == 1 } && good.times("spawn") == 1)
     }
 
     @Test func aTalkThatIsTooLongStartsOver() async throws {

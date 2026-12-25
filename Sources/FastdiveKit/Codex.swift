@@ -292,8 +292,8 @@ final class AppServer {
         program.onLine = { [weak self] in self?.read($0) }
         program.onClose = { [weak self] _ in
             guard let self, !over else { return }
-            close()
             onClose?()
+            close()
         }
         program.start(arguments: Array(line.dropFirst()), environment: environment)
         // Tools of one's own are still an experiment of the app server, and want this word.
@@ -364,6 +364,9 @@ final class CodexSession: Session {
         /// The servers for tools that the person gave Codex. Nil until Codex told.
         var others: [String]?
         var tools: JSON?
+        /// The engine's question whether all is up. Its answer waits for the thread: the engine starts
+        /// a session that ends again and again only a few times, unless it was up in between.
+        var start: JSON?
         var hooks: [(tools: String, id: JSON)] = []
         var thread: String?
 
@@ -429,8 +432,14 @@ final class CodexSession: Session {
 
     func stop() {
         run += 1
-        server?.close()
+        close()
+    }
+
+    /// Lets go of the program. That answers all that it was asked, and none of these answers counts now.
+    private func close() {
+        let last = server
         (server, now) = (nil, State())
+        last?.close()
     }
 
     private func open(_ server: AppServer) {
@@ -463,6 +472,8 @@ final class CodexSession: Session {
                 return end("Codex does not start a talk. A newer Codex may help.")
             }
             now.thread = result["thread"]["id"].string
+            if let id = now.start { tell(["type": "control_response", "response": ["subtype": "success", "request_id": id]]) }
+            now.start = nil
             go()
         }
     }
@@ -497,8 +508,7 @@ final class CodexSession: Session {
         let result = answer["mcp_response"]["result"]
         switch question {
         case .tools(let id):
-            now.tools = result["tools"]
-            tell(["type": "control_response", "response": ["subtype": "success", "request_id": id]])
+            (now.tools, now.start) = (result["tools"], id)
             think()
         case .call(let number, let tool, let id):
             let failed = result["isError"].bool ?? true
@@ -769,10 +779,8 @@ final class CodexSession: Session {
 
     /// The program is of no use any more. A request that runs hears it first.
     private func end(_ why: String) {
-        server?.close()
-        server = nil
         let busy = now.busy
-        now = State()
+        close()
         if busy { tell(["type": "result", "subtype": "success", "is_error": true, "result": .text(why)]) }
         let run = run
         DispatchQueue.main.async {
