@@ -34,6 +34,8 @@ final class Prompts: Feature {
     private var known: (dialog: Dialog, pid: pid_t)?
     /// How often a dialog changed while the person was being asked. Some never rest.
     private var changes = 0
+    /// Counts what was changed here, for those who show it.
+    @Live private var edits = 0
 
     init(_ dive: Dive, mac: Mac? = nil, store: UserDefaults = .standard, after: Double = 60) {
         (self.dive, self.store, self.after) = (dive, store, after)
@@ -66,10 +68,36 @@ final class Prompts: Feature {
         tend()
     }
 
-    func add(to menu: NSMenu) {
-        menu.addItem(MenuLine("Read Dialogs to Me", on: reads) { [unowned self] in reads.toggle() })
-        guard let place else { return }
-        menu.addItem(MenuLine("Always Ask in \(place.name)", on: asks(in: place)) { [unowned self] in ask(in: place, !asks(in: place)) })
+    var offers: [Offer] {
+        _ = edits
+        let read = Offer("Read Dialogs to Me", .turns(reads) { [unowned self] in reads.toggle() })
+            .with { $0.more = "Each one that asks something, and it presses what you answer. Off, it does so only around its own work." }
+        let here = place.map { place in
+            Offer("Always Ask in \(place.name)", .turns(asks(in: place)) { [unowned self] in ask(in: place, !asks(in: place)) }).with { $0.place = .menu }
+        }
+        let gone = { [unowned self] (saved: String, name: String, key: String) in
+            Offer(name, .does { [unowned self] in self.forget(saved, key) }).with { ($0.short, $0.key) = ("Remove", key + saved) }
+        }
+        let all = apps.map { gone($0, Self.name(of: $0), "askApps") } + sites.map { gone($0, $0, "askSites") }
+        let none = Offer("Nowhere Yet").with { $0.more = "Say “Fastdive, always ask in this app”, or “on this site”." }
+        let places = Offer("Always Ask In", .holds(all.isEmpty ? [none] : all)).with { ($0.more, $0.place, $0.isSafety) = ("It asks before each step there, not only the risky ones.", .panel, true) }
+        return [read, here, places].compactMap(\.self)
+    }
+
+    func reset() {
+        reads = false
+        for key in ["askApps", "askSites"] { store.removeObject(forKey: key) }
+        tell()
+    }
+
+    private static func name(of bundle: String) -> String {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return bundle }
+        return FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+    }
+
+    private func forget(_ saved: String, _ key: String) {
+        store.set(store.stringArray(forKey: key)?.filter { $0 != saved }, forKey: key)
+        tell()
     }
 
     // MARK: Dialogs
@@ -79,6 +107,7 @@ final class Prompts: Feature {
         get { store.bool(forKey: "readsDialogs") }
         set {
             store.set(newValue, forKey: "readsDialogs")
+            edits += 1
             tend()
             if newValue { soon() } else if !wanted { withdraw() }
         }
@@ -208,7 +237,10 @@ final class Prompts: Feature {
     private var apps: [String] { store.stringArray(forKey: "askApps") ?? [] }
     private var sites: [String] { store.stringArray(forKey: "askSites") ?? [] }
 
-    private func tell() { dive.ask(in: apps, sites: sites) }
+    private func tell() {
+        edits += 1
+        dive.ask(in: apps, sites: sites)
+    }
 
     private func fits(_ saved: String, _ site: String) -> Bool { site == saved || site.hasSuffix("." + saved) }
 

@@ -54,9 +54,9 @@ final class History: Feature {
         }
     }
 
-    func add(to menu: NSMenu) {
-        menu.addItem(MenuLine("What It Did…") { [unowned self] in open() })
-        menu.addItem(MenuLine("Keep a History", on: on) { [unowned self] in on.toggle() })
+    var offers: [Offer] {
+        [Offer("What It Did…", .does { [unowned self] in open() }).with { $0.more = "Every request with its steps, its questions and your answers." },
+         Offer("Keep a History", .turns(on) { [unowned self] in on.toggle() }).with { $0.more = "It stays on this Mac, for up to 30 days. Off, nothing new is kept." }]
     }
 
     func begin() {

@@ -3,7 +3,7 @@ import FastdiveKit
 import Observation
 import SwiftUI
 
-/// Watches the permissions while the setup window is open, and tries keys.
+/// Watches the permissions while a window shows them, and tries keys.
 @MainActor
 @Observable
 final class Setup {
@@ -18,10 +18,15 @@ final class Setup {
     private(set) var problem: String?
     @ObservationIgnored private let dive: Dive
     @ObservationIgnored private var timer: Timer?
+    /// The windows that show them now.
+    @ObservationIgnored private var windows: Set<String> = []
 
     init(_ dive: Dive) { self.dive = dive }
 
-    func open() {
+    var isWatching: Bool { timer != nil }
+
+    func open(for window: String = "setup") {
+        windows.insert(window)
         look()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
@@ -29,7 +34,9 @@ final class Setup {
         }
     }
 
-    func close() {
+    func close(for window: String = "setup") {
+        windows.remove(window)
+        guard windows.isEmpty else { return }
         timer?.invalidate()
         timer = nil
     }

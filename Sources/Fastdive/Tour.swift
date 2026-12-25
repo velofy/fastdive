@@ -33,7 +33,7 @@ final class Tour: Feature, Guide {
     }
 
     /// What it shows right now.
-    private(set) var scene: Script.Scene?
+    @Live private(set) var scene: Script.Scene?
     private(set) var place = CGPoint.zero
     private let dive: Dive
     private let around: () async -> Around
@@ -73,14 +73,13 @@ final class Tour: Feature, Guide {
 
     // MARK: The way in
 
-    func add(to menu: NSMenu) {
+    var offers: [Offer] {
         if scene != nil {
-            menu.addItem(MenuLine("Skip This Part") { [weak self] in self?.skip() })
-            menu.addItem(MenuLine("End the Tour") { [weak self] in self?.stop() })
-        } else {
-            menu.addItem(MenuLine("Show Me Around") { [weak self] in self?.start(.tour) })
-            if memory.bool(forKey: "news") { menu.addItem(MenuLine("What’s New") { [weak self] in self?.start(.news) }) }
+            return [Offer("Skip This Part", .does { [weak self] in self?.skip() }).with { $0.short = "Skip" },
+                    Offer("End the Tour", .does { [weak self] in self?.stop() }).with { $0.short = "End" }]
         }
+        let tour = Offer("Show Me Around", .does { [weak self] in self?.start(.tour) }).with { ($0.more, $0.short) = ("A tour on your own screen, in about a minute.", "Start") }
+        return memory.bool(forKey: "news") ? [tour, Offer("What’s New", .does { [weak self] in self?.start(.news) }).with { ($0.more, $0.short) = ("What came with the last update.", "Show") }] : [tour]
     }
 
     /// New people get the tour, once. Others only hear that there is something new.

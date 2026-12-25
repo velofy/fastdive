@@ -46,9 +46,11 @@ final class Keep: Feature {
         dive.ink.onKeep = { [unowned self] in keep() }
     }
 
-    func add(to menu: NSMenu) {
-        if !dive.ink.isEmpty, dive.ink.ties.seen { menu.addItem(MenuLine("Keep the Drawing") { [unowned self] in keep() }) }
-        if FileManager.default.fileExists(atPath: folder.path) { menu.addItem(MenuLine("Kept Drawings") { [unowned self] in open(folder) }) }
+    var offers: [Offer] {
+        var all: [Offer] = []
+        if !dive.ink.isEmpty, dive.ink.ties.seen { all.append(Offer("Keep the Drawing", .does { [unowned self] in keep() }).with { ($0.more, $0.short) = ("What is on the screen now, as a picture.", "Keep") }) }
+        if FileManager.default.fileExists(atPath: folder.path) { all.append(Offer("Kept Drawings", .does { [unowned self] in open(folder) }).with { $0.more = "In Pictures. Say “keep the drawing” to add one." }) }
+        return all
     }
 
     /// Takes a request that is about keeping a drawing. When it could mean something else, Claude gets it.
@@ -94,7 +96,7 @@ final class Keep: Feature {
             defer { busy = false }
             if dive.ink.left > 0 { try? await Task.sleep(for: .seconds(min(dive.ink.left + 0.1, 8))) }
             guard let shot = await shoot(dive.ink, hide) else {
-                return dive.finish(hindi ? "Picture नहीं ले पाया।" : "I couldn’t take the picture. Look at Setup in the menu.", ok: false)
+                return dive.finish(hindi ? "Picture नहीं ले पाया।" : "I couldn’t take the picture. Look at Permissions in the Control Panel.", ok: false)
             }
             if copying {
                 guard let data = shot.png() else { return dive.finish("I couldn’t copy it.", ok: false) }

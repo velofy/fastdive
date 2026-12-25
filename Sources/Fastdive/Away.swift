@@ -8,11 +8,11 @@ final class Away: Feature {
     private let phone: Phone
 
     /// After so many minutes a question goes to the phone too. 0 is never.
-    var after = UserDefaults.standard.object(forKey: "away.after") as? Int ?? 1 { didSet { UserDefaults.standard.set(after, forKey: "away.after") } }
+    @Live var after = UserDefaults.standard.object(forKey: "away.after") as? Int ?? 1 { didSet { UserDefaults.standard.set(after, forKey: "away.after") } }
     /// Nothing goes out at night.
-    var sleeps = UserDefaults.standard.object(forKey: "away.sleeps") as? Bool ?? true { didSet { UserDefaults.standard.set(sleeps, forKey: "away.sleeps") } }
+    @Live var sleeps = UserDefaults.standard.object(forKey: "away.sleeps") as? Bool ?? true { didSet { UserDefaults.standard.set(sleeps, forKey: "away.sleeps") } }
     /// It calls when nobody answers the text.
-    var rings = UserDefaults.standard.bool(forKey: "away.rings") { didSet { UserDefaults.standard.set(rings, forKey: "away.rings") } }
+    @Live var rings = UserDefaults.standard.bool(forKey: "away.rings") { didSet { UserDefaults.standard.set(rings, forKey: "away.rings") } }
 
     private static let night = (from: 22, to: 8)
     /// The most texts and calls in an hour. An agent that asks all the time must not fill the phone.
@@ -43,22 +43,23 @@ final class Away: Feature {
         dive.onNote.append { [weak self] in if case .asked(_, remote: false) = $0 { self?.spoke = Date() } }
     }
 
-    func add(to menu: NSMenu) {
-        guard phone.ready else { return }
-        let sub = NSMenu()
-        for n in [1, 2, 5] {
-            sub.addItem(MenuLine("Text Me After \(n) \(n == 1 ? "Minute" : "Minutes")", on: after == n) { [weak self] in self?.after = n })
+    var offers: [Offer] {
+        guard phone.ready else {
+            return [Offer("When I’m Away", .holds([Offer("It can text you its questions").with { $0.more = "For that it needs a phone line. See Phone Line." }])).with { $0.place = .panel }]
         }
-        sub.addItem(MenuLine("Never Text Me", on: after == 0) { [weak self] in self?.after = 0 })
-        sub.addItem(.separator())
-        sub.addItem(MenuLine("Not from \(Self.clock(Self.night.from)) to \(Self.clock(Self.night.to))", on: sleeps) { [weak self] in self?.sleeps.toggle() })
-        if phone.calls.isSetUp { sub.addItem(MenuLine("Call Me If I Miss the Text", on: rings) { [weak self] in self?.rings.toggle() }) }
-        if let trouble = phone.trouble {
-            sub.addItem(.separator())
-            sub.addItem(withTitle: trouble, action: nil, keyEquivalent: "")
+        var times = [1, 2, 5].map { n in
+            let time = "After \(n) \(n == 1 ? "Minute" : "Minutes")"
+            return Offer("Text Me \(time)", .turns(after == n) { [weak self] in self?.after = n }).with { $0.short = time }
         }
-        menu.addItem(withTitle: "When I’m Away", action: nil, keyEquivalent: "").submenu = sub
+        times.append(Offer("Never Text Me", .turns(after == 0) { [weak self] in self?.after = 0 }).with { $0.short = "Never" })
+        var all = [Offer("Text Me a Question", .picks(times)).with { $0.more = "One that nobody answers at the Mac." }, .gap]
+        all.append(Offer("Not from \(Self.clock(Self.night.from)) to \(Self.clock(Self.night.to))", .turns(sleeps) { [weak self] in self?.sleeps.toggle() }))
+        if phone.calls.isSetUp { all.append(Offer("Call Me If I Miss the Text", .turns(rings) { [weak self] in self?.rings.toggle() })) }
+        if let trouble = phone.trouble { all += [.gap, Offer(trouble)] }
+        return [Offer("When I’m Away", .holds(all))]
     }
+
+    func reset() { (after, sleeps, rings) = (1, true, false) }
 
     private static func clock(_ hour: Int) -> String {
         Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())?.formatted(date: .omitted, time: .shortened) ?? "\(hour):00"

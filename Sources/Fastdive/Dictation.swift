@@ -13,7 +13,7 @@ final class Dictation: Feature, Scribe {
 
     private let dive: Dive
     private let desk: Desk
-    private(set) var on = false
+    @Live private(set) var on = false
     private var spot = Spot()
     /// The field that the last piece went to, and when.
     private var field: AnyHashable?
@@ -47,10 +47,10 @@ final class Dictation: Feature, Scribe {
         }
     }
 
-    func add(to menu: NSMenu) {
-        menu.addItem(MenuLine(on ? "Stop Dictation" : "Take Dictation") { [unowned self] in
+    var offers: [Offer] {
+        [Offer(on ? "Stop Dictation" : "Take Dictation", .does { [unowned self] in
             if on { end() } else if dive.ready { dive.obey("take dictation") } else { dive.setUp() }
-        })
+        }).with { ($0.more, $0.short) = ("It writes what you say where the cursor is. Escape ends it.", on ? "Stop" : "Start") }]
     }
 
     private func begin(_ words: String) {

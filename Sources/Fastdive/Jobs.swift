@@ -15,7 +15,7 @@ final class Jobs: Feature {
 
         let name: String
         let task: String
-        fileprivate(set) var state = State.waiting
+        @Live fileprivate(set) var state = State.waiting
         fileprivate(set) var began = Date()
         fileprivate(set) var folder: URL?
         fileprivate(set) var work: Work?
@@ -36,7 +36,7 @@ final class Jobs: Feature {
     private let open: (URL) -> Void
     private let show: (Job) -> Void
     /// All of this run of the app, the oldest first. Later only their documents are left.
-    private(set) var all: [Job] = []
+    @Live private(set) var all: [Job] = []
     private var running: [Job] { all.filter { $0.state == .working } }
 
     init(_ dive: Dive, root: URL = .documentsDirectory.appending(path: "Fastdive"), limit: Work.Limit = .init(),
@@ -185,7 +185,7 @@ final class Jobs: Feature {
             return
         }
         guard found.state == .ready, let path = found.means else {
-            return end(job, .failed(found.state == .signedOut ? "Claude Code is signed out. Open Setup in the menu." : "I can’t find Claude Code. Open Setup in the menu."))
+            return end(job, .failed(found.state == .signedOut ? "Claude Code is signed out. Open the Control Panel in the menu." : "I can’t find Claude Code. Open the Control Panel in the menu."))
         }
         guard let folder else {
             return end(job, .failed("I can’t write to your Documents folder. Allow it in System Settings, under Privacy and Security, Files and Folders."))
@@ -311,19 +311,15 @@ final class Jobs: Feature {
 
     // MARK: The menu
 
-    func add(to menu: NSMenu) {
-        let list = NSMenu()
-        if all.isEmpty { list.addItem(withTitle: "Say “In the background, find out…”", action: nil, keyEquivalent: "") }
-        for job in all.suffix(12).reversed() {
-            let line = list.addItem(withTitle: job.name, action: nil, keyEquivalent: "")
-            line.subtitle = Self.state(job)
-            let does = NSMenu()
-            if let page = job.page { does.addItem(MenuLine("Open") { [open] in open(page) }) }
-            if job.active { does.addItem(MenuLine("Stop") { [weak self] in self?.stop(job) }) }
-            if let folder = job.folder, job.active || job.page != nil { does.addItem(MenuLine("Show in Finder") { [open] in open(folder) }) }
-            if does.items.isEmpty { line.isEnabled = false } else { line.submenu = does }
-        }
-        menu.addItem(withTitle: "Background Jobs", action: nil, keyEquivalent: "").submenu = list
+    var offers: [Offer] {
+        guard !all.isEmpty else { return [Offer("Background Jobs", .holds([Offer(none: "Say “In the background, find out…”")]))] }
+        return [Offer("Background Jobs", .holds(all.suffix(12).reversed().map { job in
+            var own: [Offer] = []
+            if let page = job.page { own.append(Offer("Open", .does { [open] in open(page) })) }
+            if job.active { own.append(Offer("Stop", .does { [weak self] in self?.stop(job) })) }
+            if let folder = job.folder, job.active || job.page != nil { own.append(Offer("Show in Finder", .does { [open] in open(folder) })) }
+            return Offer(job.name, .holds(own)).with { ($0.state, $0.key) = (Self.state(job), "\(ObjectIdentifier(job))") }
+        }))]
     }
 
     static func state(_ job: Job) -> String {
