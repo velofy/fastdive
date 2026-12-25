@@ -20,6 +20,7 @@ struct BrainPane: View {
                 BrainRow(setup: setup, brain: .other)
             }
         }
+        .buttonStyle(PanelButtons())
         .task { await setup.watch() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in setup.lookAgain() }
         .onDisappear { setup.look(at: nil) }
@@ -77,7 +78,7 @@ struct BrainRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if chosen { line } else {
                 Button { setup.look(at: open ? nil : brain) } label: { line }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlainReach())
                     .accessibilityHint(open ? "Closes it" : "Opens it, and changes nothing yet")
             }
             if open { BrainDetails(setup: setup, brain: brain).padding(EdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14)) }
@@ -108,6 +109,22 @@ struct BrainRow: View {
     }
 }
 
+/// The one button that switches. It has the colour, a little deeper so that white is easy to read on it.
+struct MainButton: PrimitiveButtonStyle {
+    static let color = Color(red: 0.8, green: 0.27, blue: 0.13)
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.borderedProminent).tint(Self.color).reach([.space, .return]) { _ in configuration.trigger() }
+    }
+}
+
+/// A row that one can press, also with the keys.
+private struct PlainReach: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.plain).reach([.space, .return]) { _ in configuration.trigger() }
+    }
+}
+
 /// Where the words would go, and the way there.
 struct BrainDetails: View {
     let setup: Setup
@@ -119,7 +136,7 @@ struct BrainDetails: View {
             if brain == .other { AddressForm(setup: setup) } else if setup.state(of: brain) == .ready {
                 if let news = setup.news { BrainWord(news, good: true) }
                 HStack {
-                    Button("Think with \(brain.name)") { setup.think(with: brain) }.buttonStyle(.borderedProminent)
+                    Button("Think with \(brain.name)") { setup.think(with: brain) }.buttonStyle(MainButton())
                     Spacer(minLength: 8)
                     if !brain.isProgram { Button("Remove Key") { setup.removeKey(of: brain) } }
                 }
@@ -164,6 +181,7 @@ struct KeyField: View {
     let brain: Brain?
     var switching = false
     @FocusState private var typing: Bool
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -186,11 +204,12 @@ struct KeyField: View {
                 Spacer(minLength: 0)
                 if let brain, let page = brain.page {
                     Link("Get a Key", destination: page)
+                        .reach([.space, .return]) { _ in openURL(page) }
                         .font(.system(size: 12, design: .rounded))
                         .accessibilityLabel("Get a key from \(brain.name)")
                 }
             }
-            if let went = setup.went { Button("Think with \(went.name)") { setup.think(with: went) }.buttonStyle(.borderedProminent) }
+            if let went = setup.went { Button("Think with \(went.name)") { setup.think(with: went) }.buttonStyle(MainButton()) }
         }
         .onAppear { typing = true }
         .onChange(of: setup.problem ?? setup.news) { if let word = setup.problem ?? setup.news { AccessibilityNotification.Announcement(word).post() } }
@@ -242,13 +261,20 @@ struct AddressForm: View {
                             }
                             .labelsHidden()
                             .fixedSize()
+                            .reach([.upArrow, .downArrow]) { key in
+                                let to = (models.firstIndex { $0.id == setup.address.model } ?? 0) + (key == .upArrow ? -1 : 1)
+                                if models.indices.contains(to) { setup.choose(models[to]) }
+                            }
                         } else {
                             TextField("Model", text: $setup.address.model, prompt: Text("Its name")).labelsHidden()
                         }
                     }
                     GridRow {
                         Text(verbatim: "")
-                        Toggle("It can see pictures", isOn: $setup.address.sees).font(.system(size: 12, design: .rounded))
+                        Toggle("It can see pictures", isOn: $setup.address.sees)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 12, design: .rounded))
+                            .reach([.space]) { _ in setup.address.sees.toggle() }
                     }
                 }
             }
@@ -257,7 +283,7 @@ struct AddressForm: View {
             if setup.knowsAddress {
                 if let url = setup.address.url, let advice = Elsewhere.advice(for: url) { PanelNote(advice) }
                 HStack {
-                    Button("Think with It") { setup.useAddress() }.buttonStyle(.borderedProminent)
+                    Button("Think with It") { setup.useAddress() }.buttonStyle(MainButton())
                     if setup.brain == .other, setup.given.contains(.other) { Button("Cancel") { setup.look(at: nil) } }
                     Spacer(minLength: 8)
                     if setup.given.contains(.other) { Button("Forget It") { setup.forgetAddress() } }

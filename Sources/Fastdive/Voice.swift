@@ -56,7 +56,8 @@ final class Voice {
     @ObservationIgnored private var last: Utterance?
     /// The microphones that gave nothing since the last good one.
     @ObservationIgnored private var dead: [String] = []
-    @ObservationIgnored private var using: String?
+    /// The microphone that is open.
+    private(set) var using: String?
     @ObservationIgnored private var again: Task<Void, Never>?
     /// The sound comes from a call, and not from a microphone.
     @ObservationIgnored private let phone: Bool
@@ -171,7 +172,7 @@ final class Voice {
         if let using { dead.append(using) }
         using = nil
         if let other = Microphone.order.first(where: { !dead.contains($0.uniqueID) }) { return use(other) }
-        report("No microphone gives any sound. Choose one in the menu.")
+        report("No microphone gives any sound. Choose another one in the Control Panel.")
         again?.cancel()
         again = Task {
             try? await Task.sleep(for: .seconds(15))

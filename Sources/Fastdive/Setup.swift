@@ -23,6 +23,8 @@ final class Setup {
         note()
     }
 
+    var isWatching: Bool { timer != nil }
+
     func open(for window: String = "setup") {
         windows.insert(window)
         look()
@@ -444,6 +446,7 @@ struct SetupView: View {
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Button(action: done) { Text("Start").frame(width: 150) }
                 .buttonStyle(.borderedProminent)
+                .tint(MainButton.color)
                 .controlSize(.large)
                 .disabled(!(dive.link == .ready && setup.hands && setup.eyes && setup.ears))
             Text("Say “Fastdive” and what you want. Escape always stops.")

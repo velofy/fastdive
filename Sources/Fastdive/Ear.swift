@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import Observation
 import Speech
 
 /// The microphones that Fastdive may use.
@@ -8,7 +9,7 @@ enum Microphone {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
     }
 
-    /// The one that the person chose in the menu, or nil for the best one.
+    /// The one that the person chose, or nil for the best one.
     static var chosen: String? {
         get { UserDefaults.standard.string(forKey: "microphone") }
         set { UserDefaults.standard.set(newValue, forKey: "microphone") }
@@ -202,5 +203,37 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
             while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > kept { past.removeFirst() }
             if voice > 0.1 { startFeeding() }
         }
+    }
+}
+
+/// The microphones for a view that stays open, while they come and go and somebody chooses another one.
+@MainActor
+@Observable
+final class Microphones {
+    private(set) var all: [(id: String, name: String)] = []
+    private(set) var chosen: String?
+    @ObservationIgnored private var changes: [NSObjectProtocol] = []
+
+    init() {
+        look()
+        for change in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            changes.append(NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } })
+        }
+    }
+
+    isolated deinit { changes.forEach(NotificationCenter.default.removeObserver) }
+
+    func look() {
+        all = Microphone.all.map { ($0.uniqueID, $0.localizedName) }
+        chosen = Microphone.chosen
+        // One that was chosen and is not connected still counts when it comes back.
+        if let chosen, !all.contains(where: { $0.id == chosen }) { all.append((chosen, "The one you chose, not connected")) }
+    }
+
+    /// Nil is the best one that is there.
+    func choose(_ id: String?, for voice: Voice) {
+        Microphone.chosen = id
+        voice.choose()
+        look()
     }
 }

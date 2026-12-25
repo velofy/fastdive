@@ -1,6 +1,5 @@
 import AppKit
 import FastdiveKit
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -12,7 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var setupWindow: NSWindow?
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
-    private lazy var controls = Controls(dive, setup, phone) { [unowned self] in if NSApp.mainMenu == nil { NSApp.mainMenu = editing() } }
+    private lazy var controls = Controls(dive, setup, phone, features: features, openPhone: { [unowned self] in openPhone() }) { [unowned self] in if NSApp.mainMenu == nil { NSApp.mainMenu = editing() } }
+    /// The person has been through the setup, so what is missing later is for the control panel.
+    private var started = false
     /// They stand in the menu in this order.
     private lazy var features: [Feature] = {
         let routines = Routines(dive), history = History(dive), away = Away(dive, phone)
@@ -26,8 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }()
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Before there is any window that could be clicked.
+        Own.icon = { [unowned self] in status?.button?.window }
+        Own.guardWindows()
         stage = Stage(dive)
-        dive.onSetup = { [unowned self] in showSetup() }
+        dive.onSetup = { [unowned self] in if started { controls.show(Self.allowed ? .brain : .permissions) } else { showSetup() } }
 
         // A new icon starts at the far left, where a full menu bar hides it. This one starts near the clock.
         UserDefaults.standard.register(defaults: ["NSStatusItem Preferred Position Fastdive": 260])
@@ -45,14 +49,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         _ = features
         dive.connect()
         phone.open()
-        if !(Rights.hands && Rights.eyes && Voice.allowed) {
+        if !Self.allowed {
             showSetup()
             return
         }
         fetch()
+        started = true
         if !startedAtLogin { dive.listen() }
         features.forEach { $0.begin() }
     }
+
+    private static var allowed: Bool { Rights.hands && Rights.eyes && Voice.allowed }
 
     /// Gets the natural voice if it is wanted and not here.
     private func fetch() { if dive.aloud { Speaks.own.fetch() } }
@@ -83,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 w.close()
                 NSApp.hide(nil)
                 fetch()
+                started = true
                 dive.listen()
                 features.forEach { $0.begin() }
             })
@@ -133,7 +141,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let app = NSMenu(title: "Fastdive")
+        add(app, "Control Panel…", #selector(openPanel)).keyEquivalent = ","
         let menu = NSMenu()
+        menu.addItem(withTitle: "Fastdive", action: nil, keyEquivalent: "").submenu = app
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         return menu
     }
@@ -142,14 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let state = switch dive.link {
-        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Focus mode: listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
-        case .checking, .starting: "Connecting to \(dive.brain.name)…"
-        case .missing: "\(dive.brain.name) \(dive.brain.isProgram ? "is not installed" : dive.brain == .other ? "is missing" : "needs a key")"
-        case .signedOut: "\(dive.brain.name) \(dive.brain.isProgram ? "is signed out" : "does not accept the key")"
-        case .offline: "\(dive.brain.name) does not start"
-        }
-        menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: dive.status, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         if dive.phase == .working { add(menu, "Stop", #selector(stop)) }
         let ask = add(menu, "Talk to Fastdive", #selector(ask))
@@ -160,24 +164,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Always Listen", #selector(always), on: dive.always)
         if dive.always { add(menu, "Focus Mode: Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
         add(menu, "Speak Its Answers", #selector(aloud), on: dive.aloud)
-        menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
         menu.addItem(withTitle: "Thinks With", action: nil, keyEquivalent: "").submenu = brains()
         if phone.ready { add(menu, "Answer My Phone Line", #selector(phoneOn), on: phone.wanted) }
-        add(menu, phone.ready ? "Phone Line…" : "Set Up a Phone Line…", #selector(openPhone))
-        menu.addItem(.separator())
-        add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
-        add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
-        add(menu, "Take a Spoken Yes", #selector(hearsYes), on: dive.hearsYes)
-        menu.addItem(MenuLine("Show It Only the App in Front", on: dive.narrow) { [dive] in dive.narrow.toggle() })
         menu.addItem(.separator())
         features.forEach { $0.add(to: menu) }
         menu.addItem(.separator())
-        add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
-        let panel = add(menu, "Control Panel…", #selector(openPanel))
-        panel.keyEquivalent = ","
-        add(menu, "Setup…", #selector(openSetup))
+        // All that is set once and then stays is in there.
+        add(menu, "Control Panel…", #selector(openPanel)).keyEquivalent = ","
+        if !started { add(menu, "Setup…", #selector(openSetup)) }
         menu.addItem(.separator())
-        add(menu, "About Fastdive", #selector(about))
         menu.addItem(withTitle: "Quit Fastdive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
@@ -187,21 +182,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         item.target = self
         item.state = on ? .on : .off
         return item
-    }
-
-    private func microphones() -> NSMenu {
-        let menu = NSMenu()
-        add(menu, "Automatic", #selector(microphone), on: Microphone.chosen == nil)
-        menu.addItem(.separator())
-        for device in Microphone.all {
-            add(menu, device.localizedName, #selector(microphone), on: Microphone.chosen == device.uniqueID).representedObject = device.uniqueID
-        }
-        return menu
-    }
-
-    @objc private func microphone(_ item: NSMenuItem) {
-        Microphone.chosen = item.representedObject as? String
-        dive.voice.choose()
     }
 
     private func brains() -> NSMenu {
@@ -227,21 +207,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func ask() { dive.listen() }
     @objc private func stop() { dive.stop() }
     @objc private func forget() { dive.forget() }
-    @objc private func showMe() { dive.show.toggle() }
-    @objc private func careful() { dive.careful.toggle() }
-    @objc private func hearsYes() { dive.hearsYes.toggle() }
     @objc private func openSetup() { dive.setUp() }
     @objc private func openPanel() { controls.show() }
+}
 
-    @objc private func login() {
-        let me = SMAppService.mainApp
-        try? me.status == .enabled ? me.unregister() : me.register()
+extension Dive {
+    /// How things are, in a few words. It is the first line of the menu.
+    var status: String {
+        switch link {
+        case .ready: !ready ? "Needs your permission" : voice.problem ?? (voice.open ? formal ? "Focus mode: listening for “Fastdive”" : "Listening" : "Connected to \(brain.name)")
+        case .checking, .starting: "Connecting to \(brain.name)…"
+        case .missing: "\(brain.name) \(brain.isProgram ? "is not installed" : brain == .other ? "is missing" : "needs a key")"
+        case .signedOut: "\(brain.name) \(brain.isProgram ? "is signed out" : "does not accept the key")"
+        case .offline: "\(brain.name) does not start"
+        }
     }
-
-    @objc private func about() {
-        NSApp.activate(ignoringOtherApps: true)
-        let line = NSAttributedString(string: "fastdive.velofy.co", attributes: [.link: URL(string: "https://fastdive.velofy.co")!, .font: NSFont.systemFont(ofSize: 11)])
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: line])
-    }
-
 }

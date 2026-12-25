@@ -4,6 +4,25 @@ import AppKit
 import SwiftUI
 import Testing
 
+extension Setup.Ways {
+    /// Nobody is asked, and the keychain, the programs and this Mac are left alone.
+    static var quiet: Setup.Ways {
+        var ways = Setup.Ways()
+        ways.terminal = { _ in }
+        ways.program = { _ in (.missing, nil) }
+        ways.has = { $0 == .other && Elsewhere.host != nil }
+        ways.test = { _, _ in "Nobody was asked." }
+        ways.save = { _, _ in false }
+        ways.remove = { _ in }
+        ways.offers = { _ in [] }
+        ways.ask = { _, _ in ([], "Nobody was asked.") }
+        ways.near = { [] }
+        ways.keep = { _, _, _ in false }
+        ways.forget = {}
+        return ways
+    }
+}
+
 /// What the person does about what Fastdive thinks with. No company, keychain or program is real.
 @MainActor
 @Suite(.serialized)

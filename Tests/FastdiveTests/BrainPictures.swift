@@ -17,7 +17,8 @@ struct BrainPictures {
     private func setup(_ brain: Brain = .code, _ link: Dive.Link = .ready, keys: Set<Brain> = [], codex: ClaudeCode.State = .ready, wrong: String? = nil, models: [Model] = [], slow: Bool = false, near: [String] = []) -> (Dive, Setup) {
         UserDefaults.standard.set(brain.rawValue, forKey: "brain")
         let dive = Dive(trial: Trial())
-        var ways = Setup.Ways(link: link)
+        var ways = Setup.Ways.quiet
+        ways.link = link
         ways.program = { $0 == .code ? (.ready, "/usr/local/bin/claude") : (codex, codex == .missing ? nil : "/usr/local/bin/codex") }
         var keys = keys
         ways.has = { keys.contains($0) }
@@ -36,14 +37,28 @@ struct BrainPictures {
         return (dive, Setup(dive, ways: ways))
     }
 
+    /// It looks like the window that somebody works in.
+    private final class Front: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+        // Buttons ask for this too, and are grey without it.
+        @objc func _hasActiveAppearance() -> Bool { true }
+        @objc func _hasKeyAppearance() -> Bool { true }
+        @objc func _hasMainAppearance() -> Bool { true }
+    }
+
     /// Draws a view the way a window would, in both looks.
-    private func draw(_ name: String, width: CGFloat? = 580, _ view: some View) async throws {
+    private func draw(_ name: String, width: CGFloat? = 584, _ view: some View) async throws {
         if let only = Self.only, !name.contains(only) { return }
+        // Only the app in front has buttons with a colour.
+        let (active, looks) = (class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive))!, class_getInstanceMethod(Front.self, #selector(getter: Front.isKeyWindow))!)
+        method_exchangeImplementations(active, looks)
+        defer { method_exchangeImplementations(active, looks) }
         // The first one stays until the second one is drawn. What goes away closes what was open.
         var windows: [NSWindow] = []
         for dark in [false, true] {
-            let host = NSHostingView(rootView: view.frame(width: width).background(Color(nsColor: .windowBackgroundColor)))
-            let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+            let host = NSHostingView(rootView: view.frame(width: width).background(.background).tint(.fastdive).environment(\.controlActiveState, .key))
+            let window = Front(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = host
@@ -64,7 +79,7 @@ struct BrainPictures {
     }
 
     private func pane(_ name: String, _ made: (Dive, Setup)) async throws {
-        try await draw(name, BrainPane(dive: made.0, setup: made.1).padding(24))
+        try await draw(name, BrainPane(dive: made.0, setup: made.1).padding(32))
     }
 
     @Test func panes() async throws {
@@ -115,15 +130,15 @@ struct BrainPictures {
     @Test func address() async throws {
         let empty = setup()
         empty.1.look(at: .other)
-        try await draw("9-address", BrainPane(dive: empty.0, setup: empty.1).padding(24))
+        try await draw("9-address", BrainPane(dive: empty.0, setup: empty.1).padding(32))
         let near = setup(near: ["Ollama", "LM Studio"])
-        try await draw("9-near", BrainPane(dive: near.0, setup: near.1).padding(24))
+        try await draw("9-near", BrainPane(dive: near.0, setup: near.1).padding(32))
         let known = setup(models: [Model("qwen3.5:9b", "qwen3.5:9b"), Model("gpt-oss:20b", "gpt-oss:20b", sees: false)])
         known.1.look(at: .other)
         known.1.address.host = "http://localhost:11434"
         known.1.tryAddress()
         try await Task.sleep(for: .milliseconds(100))
-        try await draw("9-address-known", BrainPane(dive: known.0, setup: known.1).padding(24))
+        try await draw("9-address-known", BrainPane(dive: known.0, setup: known.1).padding(32))
         UserDefaults.standard.set("http://127.0.0.1:11434/v1", forKey: "other.host")
         Brain.other.choose(Model("qwen3.5:9b", "qwen3.5:9b"))
         let before = UserDefaults.standard.string(forKey: "brain")
@@ -133,7 +148,7 @@ struct BrainPictures {
             UserDefaults.standard.set(before, forKey: "brain")
         }
         let used = setup(.other, keys: [.other])
-        try await draw("9-address-used", BrainPane(dive: used.0, setup: used.1).padding(24))
+        try await draw("9-address-used", BrainPane(dive: used.0, setup: used.1).padding(32))
         try await draw("setup-6-address", width: nil, SetupView(dive: used.0, setup: used.1) {})
     }
 

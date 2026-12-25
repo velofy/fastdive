@@ -22,7 +22,7 @@ final class Routines: Feature, Caller {
         var moment = 5.0, patience = 120.0
     }
 
-    private(set) var list: [Routine] = []
+    @Live private(set) var list: [Routine] = []
     /// Everything that it tells the person, and whether they asked for it by text or in a call.
     /// Somebody who is not at the Mac can get it from here.
     var onNews: ((_ text: String, _ remote: Bool) -> Void)?
@@ -507,25 +507,22 @@ final class Routines: Feature, Caller {
 
     // MARK: The menu
 
-    func add(to menu: NSMenu) {
+    var offers: [Offer] {
         let now = around.now(), clock = around.clock()
-        let lines = NSMenu()
-        menu.addItem(withTitle: "Routines", action: nil, keyEquivalent: "").submenu = lines
-        if list.isEmpty { lines.addItem(withTitle: "Say “every weekday at nine, open my calendar”", action: nil, keyEquivalent: "") }
+        guard !list.isEmpty else { return [Offer("Routines", .holds([Offer(none: "Say “every weekday at nine, open my calendar”")]))] }
         // The next one comes first, and those that rest come last.
         func next(_ routine: Routine) -> Date { routine.paused == nil ? routine.due(clock) ?? .distantFuture : .distantFuture }
-        for routine in list.sorted(by: { next($0) < next($1) }) {
-            let line = lines.addItem(withTitle: routine.name, action: nil, keyEquivalent: "")
-            line.subtitle = routine.paused != nil ? "Paused" : routine.due(clock).map { clock.said($0, now).capital }
-            let own = NSMenu()
-            line.submenu = own
-            own.addItem(withTitle: routine.what.count > 60 ? "\(routine.what.prefix(59))…" : routine.what, action: nil, keyEquivalent: "").toolTip = routine.what
-            if !routine.once { own.addItem(withTitle: routine.when(now, clock).capital, action: nil, keyEquivalent: "") }
-            if let why = routine.paused, !why.isEmpty { own.addItem(withTitle: "Did not work three times in a row", action: nil, keyEquivalent: "").toolTip = why }
-            own.addItem(.separator())
-            own.addItem(MenuLine("Run Now") { [weak self] in self?.now(routine) })
-            own.addItem(routine.paused == nil ? MenuLine("Pause") { [weak self] in self?.pause(routine) } : MenuLine("Resume") { [weak self] in self?.resume(routine) })
-            own.addItem(MenuLine("Remove") { [weak self] in self?.remove(routine) })
-        }
+        return [Offer("Routines", .holds(list.sorted { next($0) < next($1) }.map { routine in
+            var own = [Offer(routine.what)]
+            if !routine.once { own.append(Offer(routine.when(now, clock).capital)) }
+            if let why = routine.paused, !why.isEmpty { own.append(Offer("Did not work three times in a row").with { $0.more = why }) }
+            own.append(.gap)
+            own.append(Offer("Run Now", .does { [weak self] in self?.now(routine) }))
+            own.append(routine.paused == nil ? Offer("Pause", .does { [weak self] in self?.pause(routine) }) : Offer("Resume", .does { [weak self] in self?.resume(routine) }))
+            own.append(Offer("Remove", .does { [weak self] in self?.remove(routine) }))
+            return Offer(routine.name, .holds(own)).with {
+                ($0.state, $0.key) = (routine.paused != nil ? "Paused" : routine.due(clock).map { clock.said($0, now).capital } ?? "", routine.id.uuidString)
+            }
+        }))]
     }
 }
