@@ -218,7 +218,6 @@ Choose under **Thinks With** in the control panel, or say "Fastdive, think with 
 
 **How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
 
-<a id="keys"></a>
 ### Keys
 
 Paste a key, and Fastdive asks its company whether it works, for free. Then it's kept in your login keychain and goes only to that company. **Remove Key** deletes it. You pay the company for what you use.
