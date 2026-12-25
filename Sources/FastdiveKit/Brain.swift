@@ -101,12 +101,15 @@ public enum Brain: String, CaseIterable, Sendable {
         return (key == nil ? .missing : .ready, key)
     }
 
-    /// `refused` is called when a key turns out to be no good.
+    /// `refused` is called when a key, or a sign-in, turns out to be no good.
     @MainActor
     public func session(with means: String, refused: @escaping () -> Void) -> Session {
         switch self {
         case .code: ClaudeSession(path: means, model: pick)
-        case .codex: CodexSession(path: means, model: pick)
+        case .codex: CodexSession(path: means, model: pick) {
+                Codex.lose()
+                refused()
+            }
         default: provider.map { DirectSession($0, key: self == .other ? Elsewhere.key(in: means, for: $0.host) : means, refused: refused) } ?? ClaudeSession(path: means)
         }
     }
