@@ -162,7 +162,7 @@ Chert is a separate paid service with a free 24-hour trial. To set it up:
 
 1. Get a shared line in the [Chert app](https://app.chert.dev) and verify your phone.
 2. Make a project key on its Developer page.
-3. In Fastdive's menu, choose **Set Up a Phone Line…** and paste the project ID, the key and your number. Now you can text it.
+3. In Fastdive's menu, open **Control Panel…**, go to **Phone Line**, choose **Set Up…** and paste the project ID, the key and your number. Now you can text it.
 4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24. If it should also call you, make the key with facetime:write and facetime:read.
 
 - **Only your number can text it.** Everybody you verify on the line can call it, so verify only yourself.
@@ -198,17 +198,24 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
   <img alt="OpenAI, with your key" src="https://img.shields.io/badge/OpenAI-your_key-18181A">
 </p>
 
-Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the others, paste a key in the setup window. Fastdive sees whose key it is and connects to that one. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
+Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the others, paste a key in the control panel. Fastdive sees whose key it is and connects to that one. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
 
 ## Choose its voice
 
 Fastdive speaks with one natural voice in every language. It runs on your Mac, for free and without a key, and it can say Hindi and English in one sentence. Fastdive gets it by itself after setup: once, 122 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. Until it's there, you can read the answers.
 
-There are five male voices and five female ones. To pick another one, or to stop or remove the download, open **Setup** and click **Choose** next to **Speaks with**.
+There are five male voices and five female ones. To pick another one, or to stop or remove the download, open **Voice** in the control panel.
 
 The model is [Supertonic 3](https://huggingface.co/FluidInference/supertonic-3-coreml) by Supertone. It learned 31 languages: Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. With the sounds of Hindi, it also says Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam, with an accent. It can't speak Chinese, Thai, Hebrew or Urdu yet, so you read those answers. Its [licence](https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE) has rules for its use. For example, you may not use it to pretend to be somebody else.
 
 You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
+
+## The control panel
+
+Open **Control Panel…** in the menu. Everything there is to set is in this one window: what Fastdive thinks with, its voice, listening, safety, its features, your phone line and its permissions. Under **General** it opens at login, and **Reset the Settings** puts every switch and choice back to how it came. Your keys, history, routines, phone line and coding agents stay as they are.
+
+- **Keys:** Command-1 to Command-8 change the section, Tab goes from one control to the next, and Escape or Command-W closes the window.
+- **Only your own hand works there.** Fastdive can't click or type in its own windows, so no page and no model can turn off a question or change where the picture of your screen goes.
 
 ## The menu
 
@@ -217,11 +224,7 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | Always Listen | Keeps the ear open. When it's off, press or hold **Control-Option-D** and talk. |
 | Focus Mode | For rooms with other people. Then everything needs its name, also "stop" and "yes". |
 | Speak Its Answers | Turns the voice off or on. It's silent by itself during calls and while the sound is muted. |
-| Microphone | Picks one. **Automatic** prefers the one in your Mac. |
-| Only Show Me How | It points, and you press. |
-| Ask Before Every Action | It asks before each step, not only the risky ones. |
-| Take a Spoken Yes | Lets you answer its questions aloud. When it's off, only a click says yes. |
-| Show It Only the App in Front | Everything else in the picture that it gets is grey. |
+| Thinks With | Picks the AI. Keys and models are in the control panel. |
 | Show Me Around | Plays the tour. While it runs, you can skip a part or end it here. |
 | What's New | Is there after an update, until you have seen it. |
 | Take Dictation | Writes what you say where the cursor is. |
@@ -235,6 +238,7 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | What It Did… | Shows every request with its steps, its questions and your answers. |
 | Keep a History | When it's off, nothing new is kept. **Clear**, in the window, deletes what is there. |
 | Answer My Phone Line | Turns your line on or off, once you have one. |
+| Control Panel… | Everything else, such as the microphone, and what it asks before it acts. |
 
 ## If something doesn't work
 
@@ -242,15 +246,15 @@ The first line of the menu says what state Fastdive is in.
 
 | What you see | What to do |
 | --- | --- |
-| It doesn't hear you | Look for the orange dot in the menu bar. If it's missing, turn on **Always Listen**. If it's there, choose another **Microphone** in the menu. Some headsets send no sound. |
+| It doesn't hear you | Look for the orange dot in the menu bar. If it's missing, turn on **Always Listen**. If it's there, choose another microphone under **Listening** in the control panel. Some headsets send no sound. |
 | It hears you but doesn't answer | Say "Fastdive" first. It ignores what doesn't sound like a request, and wants its name while a film or a call is on. |
-| "Needs your permission" | Open **Setup** and allow what's missing. After Screen Recording, reopen Fastdive. |
+| "Needs your permission" | Open **Permissions** in the control panel and allow what's missing. After Screen Recording, reopen Fastdive. |
 | A permission is on, but it still asks | Remove Fastdive from that list in System Settings with the minus button, then allow it again. |
 | "Claude Code is signed out" | Run `claude auth login` in Terminal. |
 | It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
-| It doesn't answer your line | Open **Phone Line…** in the menu. It says what's wrong. Check that the Mac is unlocked. |
+| It doesn't answer your line | Open **Phone Line** in the control panel. It says what's wrong. Check that the Mac is unlocked. |
 | Its voice sounds flat | [Choose another one](#choose-its-voice). |
-| Another voice than the one you chose speaks | Open **Setup**. It says what's wrong under **Speaks with**. |
+| Another voice than the one you chose speaks | Open **Voice** in the control panel. It says what's wrong. |
 
 Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say what the first line of the menu shows.
 
