@@ -8,6 +8,7 @@
 
 mod base64;
 mod checks;
+mod dictate;
 mod engine;
 mod face;
 mod guard;

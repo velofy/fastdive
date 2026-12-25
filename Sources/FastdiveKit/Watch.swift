@@ -42,6 +42,9 @@ public final class Watch: @unchecked Sendable {
         }
     }
 
+    /// When the person last pressed a key or a button, as far as it looked.
+    public var touched: Date { lock.withLock { last } }
+
     public var onStop: (@MainActor () -> Void)?
     public var onEscape: (@MainActor () -> Void)?
     public var onDid: (@MainActor () -> Void)?
@@ -49,6 +52,7 @@ public final class Watch: @unchecked Sendable {
     private let lock = NSLock()
     private var current = Mode.off
     private var busy = false
+    private var last = Date.distantPast
     private var pushed = 0.0
     private var tap: CFMachPort?
 
@@ -82,6 +86,7 @@ public final class Watch: @unchecked Sendable {
         guard event.getIntegerValueField(.eventSourceUserData) != Hands.tag else { return true }
         let key = type == .keyDown ? Int(event.getIntegerValueField(.keyboardEventKeycode)) : nil
         let (mode, grabbed) = lock.withLock { () -> (Mode, Bool) in
+            if [.keyDown, .leftMouseDown, .rightMouseDown].contains(type) { last = Date() }
             if busy, type == .mouseMoved || type == .leftMouseDragged {
                 pushed += abs(event.getDoubleValueField(.mouseEventDeltaX)) + abs(event.getDoubleValueField(.mouseEventDeltaY))
             }

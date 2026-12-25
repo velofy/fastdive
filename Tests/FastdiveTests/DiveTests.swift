@@ -184,6 +184,21 @@ struct DiveTests {
         #expect(await answer == true)
     }
 
+    /// It sees another display, and the next step still goes to the front window.
+    @Test func itLooksAtAnotherDisplay() async throws {
+        mac.screen.merge(["displays": 2, "display": 1]) { $1 }
+        mac.other = ["display": 2, "windows": [["app": "Safari", "title": "Velofy"]]]
+        hear("Fastdive, what is on my other monitor")
+        #expect(await soon { mac.requests.count == 1 })
+        let count = mac.sent.count
+        mac.calls("look", #"{"screen":2}"#)
+        #expect(await soon { mac.sent.count > count })
+        let line = try #require(String(data: JSONSerialization.data(withJSONObject: mac.sent.last!), encoding: .utf8))
+        #expect(line.contains("Display 2 of 2") && line.contains("Velofy") && line.contains(Data("other".utf8).base64EncodedString()))
+        mac.calls("act", #"{"steps":[{"do":"click","id":1}]}"#)
+        #expect(await soon { mac.steps == ["Click New Note"] })
+    }
+
     @Test func nobodyAnswers() async {
         #expect(await dive.ask(.init(title: "Push to main?", patience: 0.1)) == nil)
         #expect(dive.question == nil && dive.open == 0)

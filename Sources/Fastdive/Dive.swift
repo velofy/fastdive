@@ -14,6 +14,17 @@ protocol Caller: AnyObject {
     func ends(_ text: String)
 }
 
+/// Writes down what is said, so that none of it is a request.
+@MainActor
+protocol Scribe: AnyObject {
+    /// All words so far of somebody who speaks. The last ones can still change.
+    func hears(_ text: String)
+    /// All words, after a pause.
+    func takes(_ text: String)
+    /// Somebody else ended it, such as the person with Escape.
+    func stops()
+}
+
 /// Joins the parts: the engine decides, and this carries out its commands on the Mac.
 @MainActor
 @Observable
@@ -60,6 +71,8 @@ final class Dive {
     var drawing: Bool { ink.moving && phase != .listening }
     /// Whether steps have run, so that the mascot belongs beside the pointer.
     private(set) var acting = false
+    /// Where it writes down what is said, in the coordinates of events.
+    private(set) var caret: CGRect?
     /// Listens all the time for its name.
     var always = UserDefaults.standard.object(forKey: "always") as? Bool ?? true {
         didSet {
@@ -164,6 +177,8 @@ final class Dive {
     @ObservationIgnored var takers: [(String) -> Bool] = []
     /// Parts of the app that do the work of a tool. They get its input as JSON.
     @ObservationIgnored var tools: [String: (Data) async -> (ok: Bool, text: String)] = [:]
+    /// While somebody dictates, all that is said goes there.
+    @ObservationIgnored private(set) var scribe: Scribe?
     /// The person spoke to it while it worked, so that work still waits.
     @ObservationIgnored private var paused = false
     /// When the question came up. What was said before is no answer to it.
@@ -384,7 +399,7 @@ final class Dive {
         if always, ready, !away {
             voice.start(names: ["Fastdive"] + names)
         } else if away || (phase == .idle && Date() >= talking) {
-            if phase == .listening { leave() }
+            if phase == .listening || scribe != nil { leave() }
             voice.stop()
             mouth.held = false
         }
@@ -465,6 +480,7 @@ final class Dive {
 
     private func heard(_ all: String) {
         let text = theirs(all)
+        if let scribe { return scribe.hears(text) }
         if text.isEmpty || (phase != .listening && Talk.nod(text) == .hum) { return }
         // An answer counts only as a whole, so `ended` weighs it.
         if question != nil, phase != .listening { return }
@@ -516,6 +532,10 @@ final class Dive {
 
     private func ended(_ all: String) {
         voice.pause = Voice.short
+        if let scribe {
+            voice.pause = Self.beat
+            return scribe.takes(theirs(all))
+        }
         if question != nil, phase != .listening { return weigh(all) }
         if mouth.busy, !interrupted(by: all) { return }
         let text = theirs(all)
@@ -593,6 +613,7 @@ final class Dive {
 
     /// Goes back to its corner, or away.
     private func leave() {
+        dismiss()
         fading?.cancel()
         quieten()
         // Somebody may just begin to answer.
@@ -621,6 +642,80 @@ final class Dive {
             }
         }
     }
+
+    // MARK: Dictation
+
+    /// A silence of this many seconds ends a piece of dictation. The words have to be there soon.
+    private static let beat = 0.38
+
+    /// Gives all that is said to `scribe`, until somebody ends that.
+    func follow(_ scribe: Scribe, hint: String) {
+        fading?.cancel()
+        dozing?.cancel()
+        quieten()
+        if trial == nil, !voice.open { voice.start(names: ["Fastdive"] + names) }
+        (voice.eager, voice.pause) = (true, Self.beat)
+        // The person can type in between. Only Escape ends it.
+        watch.mode = .escape
+        (self.scribe, caret) = (scribe, nil)
+        (busy, acting, drawn) = (false, true, false)
+        (words, hinting) = (hint, true)
+        mood = .working
+        phase = .working
+    }
+
+    /// Shows what is not certain yet, beside the place where it is written.
+    func shows(_ text: String, at place: CGRect?) {
+        guard scribe != nil else { return }
+        if words != text { (words, hinting) = (text, true) }
+        if caret != place { caret = place }
+    }
+
+    /// Words that may be said now, and that dictionaries do not know.
+    func expects(_ rare: [String]) {
+        if trial == nil, voice.open { voice.start(names: ["Fastdive"] + rare + names) }
+    }
+
+    /// The scribe is done. What is said after that is for nobody.
+    func unfollow(_ text: String, ok: Bool) {
+        guard scribe != nil else { return }
+        (scribe, caret) = (nil, nil)
+        voice.eager = false
+        // The rest of a sentence that was dictated is no request.
+        voice.drop()
+        end(text, ok ? .calm : .sorry)
+        talking = .distantPast
+    }
+
+    private func dismiss() {
+        guard let last = scribe else { return }
+        (scribe, caret) = (nil, nil)
+        voice.drop()
+        note(.done("", ok: true))
+        last.stops()
+    }
+
+    /// Does what somebody said after its name, also in the middle of a dictation.
+    func obey(_ text: String) {
+        dismiss()
+        if busy { pause() }
+        attend()
+        if let on = Talk.focus(text) {
+            leave()
+            focus(on)
+        } else if text.isEmpty {
+            wait(for: "I’m listening")
+        } else {
+            send(text)
+        }
+    }
+
+    /// Nothing that somebody asked for is still to do or to say.
+    var isDone: Bool { !busy && !paused && question == nil && phase != .listening && !mouth.busy }
+    /// When the person last pressed a key or a button.
+    var touched: Date { watch.touched }
+    /// Another app listens to the microphone.
+    var isInCall: Bool { trial?.call ?? Room.isInCall }
 
     // MARK: Somebody elsewhere
 
@@ -961,6 +1056,12 @@ final class Dive {
         case "see":
             if let trial { return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 }) }
             see(c)
+        case "peek":
+            if let trial { return engine.event("peeked", trial.other.merging(["n": c.n ?? 0]) { $1 }, picture: Data("other".utf8)) }
+            Task.detached(priority: .userInitiated) { [eyes, engine] in
+                let sight = await eyes.peek(at: c.screen ?? 0, hide: c.hide ?? [], part: Self.part(c))
+                await MainActor.run { engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
+            }
         case "where":
             let app = front
             let n = c.n ?? 0
@@ -1008,9 +1109,13 @@ final class Dive {
         "listening": .listening, "thinking": .thinking, "working": .working, "asking": .asking, "happy": .happy, "sorry": .sorry,
     ]
 
+    private nonisolated static func part(_ c: Command) -> CGRect? {
+        c.part.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+    }
+
     private func see(_ c: Command) {
         let app = front
-        let part = c.part.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+        let part = Self.part(c)
         Task.detached(priority: .userInitiated) { [eyes, engine] in
             let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }

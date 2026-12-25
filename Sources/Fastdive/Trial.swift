@@ -9,11 +9,15 @@ final class Trial: Session {
     var onClose: ((String) -> Void)?
     /// Others can be heard too.
     var shared = false
+    /// Another app listens to the microphone.
+    var call = false
     var apps = ["Notes", "Safari"]
     /// What the engine sees each time, and what is under the place of a step.
     var screen: [String: Any] = ["app": "Notes", "bundle": "com.apple.Notes", "window": "Notes", "w": 1000, "h": 800, "pw": 500, "nodes": [
         ["i": 1, "r": "AXButton", "n": "New Note", "x": 10, "y": 10, "w": 80, "h": 20], ["i": 2, "r": "AXButton", "n": "Place Order", "x": 10, "y": 50, "w": 80, "h": 20],
     ]]
+    /// What it finds on another display.
+    var other: [String: Any] = [:]
     /// The lines that went to Claude, and the steps that ran.
     private(set) var sent: [[String: Any]] = []
     private(set) var steps: [String] = []

@@ -190,7 +190,11 @@ struct VoiceTests {
         let long = Take(speaker, "Long.")
         #expect(await soon { long.first != nil })
         long.stop()
-        #expect(await soon { studio.visits[0].gone } && long.ends == 0)
+        // The connection of this sentence and the one for the next were opened together, and either
+        // can arrive first. Only the one that waits stays open.
+        let spoken = { studio.visits.first { $0.got.contains { !$0["inputs"].items.isEmpty } } }
+        #expect(await soon { spoken()?.gone == true } && long.ends == 0)
+        #expect(await soon { studio.visits.count == 2 && studio.visits.filter { !$0.gone }.count == 1 })
         let bad = Take(speaker, "Bad.")
         #expect(await soon { bad.end != nil } && bad.end == .some(.money) && bad.ends == 1)
     }

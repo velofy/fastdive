@@ -141,11 +141,20 @@ final class Stage: NSObject {
         dive.drawing ? dive.ink.tip(at: Date.timeIntervalSinceReferenceDate).map(touching) : nil
     }
 
+    /// Its place while the person dictates: below the line that it writes, or above it where the
+    /// screen ends.
+    private func beside(_ caret: CGRect) -> CGPoint {
+        let line = Self.flip(caret)
+        let low = NSScreen.screens.first { $0.frame.contains(CGPoint(x: line.midX, y: line.midY)) }?.visibleFrame.minY ?? 0
+        return CGPoint(x: line.midX + 30, y: line.minY - low > 90 ? line.minY - 38 : line.maxY + 38)
+    }
+
     /// Where the mascot wants to be. It listens and thinks at the centre, works beside the
     /// pointer, and rests in a corner. Once it is done it stays put, so that its words can be read.
     private var goal: CGPoint? {
         if dive.phase == .idle { return corner }
         if dive.phase == .listening || (!dive.acting && !dive.drawn && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
+        if let caret = dive.caret { return beside(caret) }
         if let target = dive.ink.target { return touching(target) }
         // Beside what it drew it stays too, as long as all of it is on the screen.
         guard dive.acting, dive.mood == .working || dive.mood == .thinking else { return dive.drawn ? place : nil }
@@ -162,7 +171,9 @@ final class Stage: NSObject {
         let near = dive.phase == .idle && hypot(mouse.x - place.x, mouse.y - place.y) < 70
         let alpha = dive.question != nil ? 0 : near ? 0.12 : 1
         if companion.alphaValue != alpha { companion.alphaValue = alpha }
-        let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
+        // It can go to another screen, but not between them.
+        let ends = [goal, place].compactMap(\.self).lazy.compactMap { at in NSScreen.screens.first { $0.frame.contains(at) } }
+        let frame = (ends.first ?? screen).frame
         let pen = pen
         holds = pen.map { holds || hypot($0.x - place.x, $0.y - place.y) < 6 } ?? false
         if let pen {
@@ -176,7 +187,8 @@ final class Stage: NSObject {
             speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
             place.x += speed.x * dt
             place.y += speed.y * dt
-            if hypot(to.x - place.x, to.y - place.y) < 0.1, hypot(speed.x, speed.y) < 1 { (place, speed) = (to, .zero) }
+            let still = dive.caret != nil && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if still || hypot(to.x - place.x, to.y - place.y) < 0.1 && hypot(speed.x, speed.y) < 1 { (place, speed) = (to, .zero) }
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)

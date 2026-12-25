@@ -10,7 +10,7 @@ public struct Command: Decodable, Sendable {
     public let settle: Int?
     public let hide: [String]?
     public let part: [Double]?
-    public let node: Int?
+    public let node, screen: Int?
     public let x, y, x2, y2, w, h: Double?
     public let verb, label, text, key: String?
     public let cmd, ctrl, opt, shift, replace: Bool?

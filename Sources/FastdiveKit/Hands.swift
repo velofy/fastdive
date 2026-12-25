@@ -200,6 +200,41 @@ public final class Hands: @unchecked Sendable {
         try flush()
     }
 
+    /// Writes letters for as long as `fine` says so, for dictation. A new line is not for the keys to
+    /// make, because Return sends what stands in a chat. Whether all of it was written.
+    func write(_ text: String, while fine: @escaping () -> Bool, newLine: @escaping () -> Void) async -> Bool {
+        await whole(fine) { [self] check in
+            for (i, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                if i > 0 {
+                    try check()
+                    newLine()
+                    pause(0.01)
+                }
+                try write(line.replacingOccurrences(of: "\t", with: " "), check)
+            }
+            return true
+        }
+    }
+
+    /// Takes letters back in the way that `how` knows, for as long as `fine` says so.
+    func erase(while fine: @escaping () -> Bool, _ how: @escaping () -> Bool) async -> Bool {
+        await whole(fine) { check in
+            try check()
+            return how()
+        }
+    }
+
+    private func whole(_ fine: @escaping () -> Bool, _ work: @escaping (() throws -> Void) throws -> Bool) async -> Bool {
+        let mine = now
+        return await withCheckedContinuation { done in
+            queue.async { [self] in
+                done.resume(returning: (try? work { if now != mine || !fine() { throw Stopped() } }) ?? false)
+            }
+        }
+    }
+
+    func press(_ name: String, _ held: CGEventFlags) { try? key(name, held) }
+
     private func key(_ name: String, _ held: CGEventFlags) throws {
         if let code = Self.named[name] { return press(CGKeyCode(code), held) }
         guard let code = Layout.code(for: name) else { throw Failure(why: "this keyboard has no \(name) key") }

@@ -3,6 +3,7 @@
 //!
 //! Most checks play a whole request: they take the part of the person, the Mac and Claude.
 use crate::base64;
+use crate::dictate::{self, Part};
 use crate::engine::{Engine, Out};
 use crate::face::{Face, Mood};
 use crate::json::{self, Value};
@@ -58,6 +59,13 @@ pub fn run() -> Vec<&'static str> {
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(answers_are_clear(), "answers are clear");
     check(focus_mode_is_heard(), "focus mode is heard");
+    check(other_displays_are_only_looked_at(), "other displays are only looked at");
+    check(dictation_is_heard(), "dictation is heard");
+    check(dictation_knows_its_commands(), "dictation knows its commands");
+    check(dictation_writes_what_is_text(), "dictation writes what is text");
+    check(dictation_hears_its_name(), "dictation hears its name");
+    check(pieces_become_sentences(), "pieces become sentences");
+    check(dictation_stays_out(), "dictation stays out of private places");
     check(a_question_says_what_it_costs(), "a question says what it costs");
     check(talk_does_not_end_the_work(), "talk does not end the work");
     check(a_plain_request_in_between_ends_nothing(), "a plain request in between ends nothing");
@@ -1196,6 +1204,182 @@ fn a_dead_session_comes_back() -> bool {
     let gives_up = p.last("offline") && p.times("spawn") == 3;
     p.event("{\"type\":\"ask\",\"text\":\"again\"}");
     told && gives_up && p.times("spawn") == 4
+}
+
+// Other displays
+
+fn other_displays_are_only_looked_at() -> bool {
+    let two = format!("{},\"displays\":2,\"display\":1", NOTES);
+    let request = |p: &Play| match p.lines.last() {
+        Some(v) => json::write(v),
+        None => String::new(),
+    };
+    let look = |p: &mut Play, more: &str| p.call("look", &format!("{{\"screen\":{}}}", more));
+    let mut p = Play::new("what is on my other monitor", "");
+    p.screen(&two, NODES);
+    let told = request(&p).contains("There are 2 displays. The front window is on number 1 from the left");
+    look(&mut p, "2,\"x\":10,\"y\":20,\"w\":300,\"h\":200");
+    let c = p.newest("peek");
+    let asks = p.last("peek") && c.get("screen").uint() == Some(2) && c.get("part").list().len() == 4 && c.get("hide").list().len() > 5 && p.times("see") == 1;
+    let n = p.n();
+    p.event(&format!("{{\"type\":\"peeked\",\"n\":{},\"display\":2,\"windows\":[{{\"app\":\"Safari\",\"title\":\"Velofy\"}},{{\"app\":\"Music\",\"title\":\"\"}}]}}", n));
+    let (text, failed) = p.result();
+    let shown = !failed && text.contains("Display 2 of 2") && text.contains("Safari \"Velofy\"\nMusic\n") && text.contains("work on display 1") && request(&p).contains("image");
+    // The numbers still mean the controls of the front window.
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    p.here(NOTES, "");
+    let acts = p.newest("step").get("label").str() == "Click New Note" && p.newest("step").get("x").num() == Some(50.0);
+    // Behind a private app the other display can still be seen.
+    let mut r = Play::new("what is on my other monitor", "");
+    r.screen("\"app\":\"1Password\",\"bundle\":\"com.1password.1password\",\"displays\":2,\"display\":1", "[]");
+    look(&mut r, "2");
+    let behind = r.last("peek");
+    // Its own number is the usual look, and one that is not there is none.
+    let mut q = Play::new("look at it", "");
+    q.screen(&two, NODES);
+    look(&mut q, "1");
+    let same = q.last("see") && q.times("peek") == 0;
+    q.screen(&two, NODES);
+    look(&mut q, "3");
+    q.screen(&two, NODES);
+    let (none, wrong) = q.result();
+    // It was unplugged in the meantime.
+    look(&mut q, "2");
+    let n = q.n();
+    q.e.event(&format!("{{\"type\":\"peeked\",\"n\":{}}}", n), &[]);
+    q.drain();
+    let (gone, lost) = q.result();
+    // With one display nobody hears of others, and a stop counts here too.
+    let mut s = Play::new("look at it", "");
+    s.screen(NOTES, NODES);
+    let quiet = !request(&s).contains("displays");
+    look(&mut s, "2");
+    let only = s.last("see") && s.times("peek") == 0;
+    let mut t = Play::new("look at it", "");
+    t.screen(&two, NODES);
+    look(&mut t, "2");
+    let late = t.n();
+    t.event("{\"type\":\"stop\"}");
+    let lines = t.lines.len();
+    t.event(&format!("{{\"type\":\"peeked\",\"n\":{},\"display\":2}}", late));
+    told && asks && shown && acts && behind && same && wrong && none.contains("only 2 displays") && lost && gone.contains("could not be seen") && quiet && only && t.lines.len() == lines
+}
+
+// Dictation
+
+fn dictation_is_heard() -> bool {
+    let starts = ["Take dictation.", "start dictation", "Write what I say.", "dictation shuru karo", "please take a dictation", "Can you write down what I say?", "jo main bolun woh likho", "डिक्टेशन शुरू करो", "Dictation"];
+    let others = ["stop dictation", "write what I said yesterday", "take the dictation to Paul", "write a note", "what is dictation", "start the music", "", "dictation is hard", "write it down"];
+    starts.iter().all(|t| dictate::starts(t)) && !others.iter().any(|t| dictate::starts(t)) && name::is_request("start dictation") && name::is_request("take dictation")
+}
+
+/// The parts of what was said, in short: `|` is a new line, `¶` a paragraph, `<` takes back, `.` stops and `>` asks.
+fn parts(text: &str) -> String {
+    let all: Vec<String> = dictate::read(text)
+        .iter()
+        .map(|p| match p {
+            Part::Text(t) => t.clone(),
+            Part::Line => String::from("|"),
+            Part::Paragraph => String::from("¶"),
+            Part::Scratch => String::from("<"),
+            Part::Stop => String::from("."),
+            Part::Ask(t) => format!(">{}", t),
+        })
+        .collect();
+    all.join("/")
+}
+
+fn dictation_knows_its_commands() -> bool {
+    let all = [
+        ("New line.", "|"),
+        ("Dear Paul, new line, thank you for the quotes.", "Dear Paul,/|/thank you for the quotes."),
+        ("Dear Paul new line thank you", "Dear Paul/|/thank you"),
+        ("That is all. New paragraph. And now the prices.", "That is all./¶/And now the prices."),
+        ("New line, new line.", "|/|"),
+        ("milk नई लाइन bread", "milk/|/bread"),
+        // As the recognizer really writes it.
+        ("main kal office aaunga nai line aur phir call karunga", "main kal office aaunga/|/aur phir call karunga"),
+        ("Scratch that.", "<"),
+        ("My name is Ben. Scratch that.", ""),
+        ("My name is Ben, scratch that, my name is Paul.", "my name is Paul."),
+        ("Scratch that. My name is Paul.", "</My name is Paul."),
+        ("Stop dictation.", "."),
+        ("Okay, stop dictation.", "."),
+        ("See you soon. Stop dictation.", "See you soon./."),
+        ("See you soon stop dictation", "See you soon/."),
+        ("dictation band karo", "."),
+        ("Um.", ""),
+        ("", ""),
+        ("...", ""),
+    ];
+    all.iter().all(|(said, does)| parts(said) == *does)
+}
+
+fn dictation_writes_what_is_text() -> bool {
+    let all = [
+        "We opened a new line of hats.", "This is our new line.", "The new line is cheaper.", "It needs a new paragraph.", "You can scratch that itch.", "I would not scratch that.", "Please send it.", "Send it.",
+        "I told him to stop dictation.", "Stop.", "Cancel.", "Something new. Line them up.", "Go to velofy.co and look.", "Yes, go ahead.", "Delete everything.", "Click Send.", "Press return.", "Open Safari.", "Stop it, please.",
+        "I use Fastdive every day.", "Fastdive is a pointer with a face.", "We made an app. Fastdive listens to you.", "Fast five minutes later he was there.",
+    ];
+    all.iter().all(|t| parts(t) == *t) && parts("one\ttwo\u{1b}three") == "one two three"
+}
+
+fn dictation_hears_its_name() -> bool {
+    let all = [
+        ("Fastdive, send it.", ">send it."),
+        ("Hey fast dive, make that bold", ">make that bold"),
+        ("Fastdive", ">"),
+        ("Fastdive, stop.", "."),
+        ("Fastdive, stop dictation.", "."),
+        ("Fastdive ruko", "."),
+        ("Fastdive, I'm done.", "."),
+        ("See you tomorrow. Fastdive, send it.", "See you tomorrow./>send it."),
+        ("See you tomorrow. Fastdive, stop.", "See you tomorrow./."),
+        ("Fastdive, is it raining?", ">is it raining?"),
+        ("Fast drive open Safari", ">open Safari"),
+    ];
+    all.iter().all(|(said, does)| parts(said) == *does)
+}
+
+fn pieces_become_sentences() -> bool {
+    let all = [
+        // What stands there, the full stop that waits, the new piece, what is written, and what waits then.
+        ("", "", "Hello there.", "Hello there", "."),
+        ("Hello there", ".", "How are you?", ". How are you?", ""),
+        ("I went home", ".", "And then I slept.", " and then I slept", "."),
+        ("I would like to", ".", "The big one.", " the big one", "."),
+        ("I would like to", ".", "Order it.", " order it", "."),
+        ("I talked to", ".", "Mark and Paul.", " Mark and Paul", "."),
+        ("It was Anish", "", "The other one", " the other one", ""),
+        ("Dear Paul,\n", "", "thank you.", "Thank you", "."),
+        ("Dear Paul,\n", "", "velofy.co is up.", "velofy.co is up", "."),
+        ("Hello. ", "", "How are you?", "How are you?", ""),
+        ("Hello.", "", "How are you?", " How are you?", ""),
+        ("Look (", "", "The big one", "the big one", ""),
+        ("Hello", ".", "I am here.", ". I am here", "."),
+        ("wait", "", "I am here...", " I am here...", ""),
+        ("こんにちは", "。", "元気ですか。", "。元気ですか", "。"),
+        ("मैं घर गया", "।", "और सो गया।", " और सो गया", "।"),
+    ];
+    all.iter().all(|(before, held, piece, writes, waits)| {
+        let (text, stop) = dictate::fit(before, held, piece);
+        text == *writes && stop == *waits
+    })
+}
+
+fn dictation_stays_out() -> bool {
+    let shut = |here: &str| dictate::answer(&format!("{{\"do\":\"shut\",{}}}", here));
+    let field = "\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Body\"}";
+    let secret = "\"focus\":{\"r\":\"AXTextField\",\"s\":\"AXSecureTextField\"}";
+    let built_in = "\"bundle\":\"com.microsoft.VSCode\",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Terminal 1, zsh\"}";
+    shut(&format!("{},{}", NOTES, field)) == "null"
+        && shut(&format!("{},{}", NOTES, secret)) == "\"password\""
+        && shut(&format!("{},{},\"locked\":true", NOTES, field)) == "\"password\""
+        && shut(&format!("\"bundle\":\"com.1password.1password\",{}", field)) == "\"private\""
+        && shut(&format!("\"bundle\":\"com.apple.SecurityAgent\",{}", field)) == "\"private\""
+        && shut(&format!("\"bundle\":\"com.apple.UserNotificationCenter\",{}", field)) == "\"question\""
+        && shut(&format!("\"bundle\":\"com.mitchellh.ghostty\",{}", field)) == "\"terminal\""
+        && shut(built_in) == "\"terminal\""
 }
 
 // Fast ends and fast starts
