@@ -5,6 +5,8 @@
 //! Each step is weighed against what is in front of the person at that moment, not against
 //! the list that Claude read a second ago.
 use crate::json::Value;
+use crate::name;
+use crate::quick;
 use crate::screen;
 use crate::step::{Keys, Step, Verb};
 use crate::words;
@@ -51,6 +53,14 @@ pub struct Here {
     pub hit: Option<Named>,
     /// The button that Return presses in this window.
     pub enter: Option<Named>,
+    /// What the dialog around that control says, if it is in one. It is empty when that cannot be read.
+    pub dialog: Option<String>,
+    /// That dialog has nothing but words and buttons, so each button answers it.
+    pub asks: bool,
+    /// The site in the window of a browser. It is empty when that cannot be read.
+    pub site: String,
+    /// The last lines of a terminal.
+    pub tail: String,
 }
 
 impl Here {
@@ -63,6 +73,10 @@ impl Here {
             focus: Named::read(v.get("focus")),
             hit: Named::read(v.get("hit")),
             enter: Named::read(v.get("enter")),
+            dialog: if v.get("dialog").is_null() { None } else { Some(words::clip(v.get("dialog").str(), MOST)) },
+            asks: v.get("asks").is_true(),
+            site: v.get("site").str().to_lowercase(),
+            tail: String::from(v.get("tail").str()),
         }
     }
 }
@@ -100,7 +114,11 @@ const SYSTEM_QUESTIONS: &[&str] = &[
     "com.apple.accessibility.universalAccessAuthWarn",
     "com.apple.SecurityAgent",
     "com.apple.CoreServicesUIAgent",
+    "com.apple.CoreLocationAgent",
 ];
+
+/// Most letters of a dialog that are weighed. In a longer one, something may be hidden at the end.
+const MOST: usize = 1500;
 
 const SEND: &[&str] = &[
     "send", "publish", "post", "submit", "tweet", "reply all", "发送", "發送", "发布", "發布", "提交", "傳送", "送信", "投稿", "公開",
@@ -118,6 +136,18 @@ const DELETE: &[&str] = &[
     "deinstallieren", "삭제", "제거", "지우기", "eliminar", "borrar", "desinstalar", "supprimer", "effacer", "désinstaller",
 ];
 const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out", "shut down", "restart", "安装", "安裝", "インストール", "설치", "installieren", "instalar", "installer"];
+
+/// What the text of a dialog says about these, beside the words for buttons above.
+const PAID: &[&str] = &[
+    "payment", "payments", "paid", "pays", "paying", "charge", "charged", "charges", "billed", "billing", "price", "amount", "refund", "subscription", "ordering", "your order", "bank account", "credit card", "debit card", "wallet", "upi", "inr",
+    "usd", "eur", "rs", "rupees", "dollars", "euros", "भुगतान", "पेमेंट", "रुपये", "रुपए", "zahlung", "bezahlt", "paiement", "pago",
+];
+const LOST: &[&str] = &[
+    "deleted", "deletes", "deleting", "deletion", "removed", "removes", "removing", "erased", "erases", "erasing", "permanently", "permanent", "undone", "irreversible", "lost", "lose", "overwrite", "overwrites", "overwritten",
+    "replace", "replaced", "replaces", "replacing", "cancelled", "canceled", "डिलीट", "हटा", "मिटा", "gelöscht", "endgültig", "supprimé", "définitivement", "eliminará", "permanentemente",
+];
+const SENT: &[&str] = &["sent", "sends", "sending", "emailed", "notify", "notified", "published", "posted", "shared", "submitted", "भेज", "gesendet", "envoyé", "enviará"];
+const RUNS: &[&str] = &["installed", "installing", "runs", "running this", "run this", "run the", "execute", "restarted", "restarting", "signed out", "logged out", "sign you out", "log you out", "script", "command"];
 
 /// Buttons that only keep or leave something. Claude marks them as risky now and then, and a
 /// question about them would be in the way.
@@ -149,6 +179,12 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
     if SYSTEM_QUESTIONS.iter().any(|b| *b == here.bundle.as_str()) {
         return Some("macOS is asking the user for a right, and only the user can answer");
     }
+    if step.vague && here.dialog.as_ref().is_some_and(|d| d.is_empty()) {
+        return Some("what this dialog says could not be read");
+    }
+    if step.vague && here.locked {
+        return Some("this is about a password, and only the user answers that");
+    }
     if step.verb == Verb::Type {
         // With a place, the step clicks there first, so that is the field that counts.
         let field = if step.has_place() { &here.hit } else { &here.focus };
@@ -167,6 +203,10 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
 /// name of the place that a drag ends on, and `typed` the text typed since the last Return.
 pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
     let w = rules(step, listed, to, here, typed);
+    if step.vague && w.risk < GRAVE && step.has_place() && here.dialog.is_none() {
+        // The person named no button, and nothing here says what this one is about.
+        return Weight::grave("Press this?", &format!("{}, in {}", listed.name, if here.window.is_empty() { &here.app } else { &here.window }));
+    }
     // The button in the list has to be the one under the pointer.
     let harmless = keeps(listed) && here.hit.as_ref().is_some_and(keeps);
     if step.risky && w.risk < GRAVE && !harmless {
@@ -186,6 +226,8 @@ fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Wei
             let all = format!("{}{}", typed, step.text);
             if terminal && sends {
                 Weight::grave("Run this in the terminal?", &all)
+            } else if terminal && step.text.trim().chars().count() == 1 {
+                reply(step.text.trim(), here)
             } else if sends && talks(here, if step.has_place() { &here.hit } else { &here.focus }) {
                 Weight::grave("Send this?", &all)
             } else {
@@ -208,12 +250,133 @@ fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Wei
 /// window may have moved in between.
 fn press(listed: &Named, here: &Here) -> Weight {
     if let Some(hit) = &here.hit {
-        let w = control(hit);
+        let w = button(hit, here);
         if w.risk == GRAVE {
             return w;
         }
     }
-    control(listed)
+    button(listed, here)
+}
+
+/// A control with the dialog that it stands in. "OK" says nothing, and the words above it do.
+fn button(c: &Named, here: &Here) -> Weight {
+    let text = match &here.dialog {
+        Some(text) if c.role == "button" => text,
+        _ => return control(c),
+    };
+    let own = control(c);
+    let question = if own.risk == GRAVE { own.question.as_str() } else if here.asks || c.name.trim().is_empty() || quick::leans(&c.name) == Some(true) { about(text) } else { "" };
+    if question.is_empty() || (own.risk < GRAVE && leaves(c)) {
+        return own;
+    }
+    let name = if c.name.trim().is_empty() { "A button without a name" } else { c.name.as_str() };
+    let says = if text.is_empty() {
+        String::from("that I can’t read")
+    } else if calls_me(text) {
+        // Its words could be made to sound like an answer, so they are not read aloud.
+        String::from("that talks to me. Read it yourself first")
+    } else {
+        format!("that says: {}", text)
+    };
+    Weight::grave(question, &format!("{}, in a dialog {}", words::clip(name, 60), says))
+}
+
+/// The question that the text of a dialog calls for, or nothing if it is harmless.
+fn about(text: &str) -> &'static str {
+    let lower = text.to_lowercase();
+    let any = |a: &[&str], b: &[&str]| words::has_any(&lower, a) || words::has_any(&lower, b);
+    if any(PAY, PAID) || lower.contains(|c: char| matches!(c, '$' | '₹' | '€' | '£' | '¥')) {
+        "Pay or order?"
+    } else if any(DELETE, LOST) {
+        "Delete this, or lose the changes?"
+    } else if any(SEND, SENT) {
+        "Send this?"
+    } else if any(RUN, RUNS) || lower.is_empty() || lower.chars().count() >= MOST || calls_me(&lower) {
+        "Go ahead with this?"
+    } else {
+        ""
+    }
+}
+
+/// Whether a text of an app has Fastdive's name in it, also between quotes.
+fn calls_me(text: &str) -> bool {
+    name::called(&name::words(text).join(" ")).is_some()
+}
+
+/// A button that surely changes nothing: "Cancel", but not "Cancel Order".
+fn leaves(c: &Named) -> bool {
+    keeps(c) || (quick::is_plain(&c.name) && quick::leans(&c.name) == Some(false))
+}
+
+/// A single key, or a single letter, answers a program that waits for it in the terminal, such as an
+/// agent that wants to run something.
+fn reply(key: &str, here: &Here) -> Weight {
+    match quick::prompt(&here.tail) {
+        Some(p) if p.no.as_str() == key => Weight::plain(WORK),
+        Some(p) if key == "1" => Weight::grave("Run this in the terminal?", &p.what),
+        Some(p) => match p.options.iter().find(|o| o.split(' ').next() == Some(key)) {
+            Some(o) => Weight::grave("Answer this in the terminal?", &format!("{}. {}", o, p.what)),
+            None => Weight::grave("Press this in the terminal?", &format!("{}. {}", key, p.what)),
+        },
+        None => Weight::grave("Press this in the terminal?", key),
+    }
+}
+
+// Dialogs that nobody asked about
+
+/// The buttons of a dialog that a yes and a no press.
+pub struct Choice {
+    pub yes: usize,
+    pub no: Option<usize>,
+    /// The yes is hard to undo.
+    pub grave: bool,
+}
+
+/// Where the person decides about rights with their own hands.
+const SETTINGS: &str = "com.apple.systempreferences";
+/// Words of dialogs that are about a secret.
+const SECRET: &[&str] = &[
+    "password", "passwords", "passcode", "passphrase", "keychain", "verification code", "security code", "one-time code", "otp", "cvv", "pin", "touch id", "face id", "passwort", "contraseña", "mot de passe", "पासवर्ड", "ओटीपी", "密码", "密碼", "パスワード", "암호",
+];
+
+/// The one button that agrees, or the one that refuses. With two of them, nobody can tell which is meant.
+fn single(names: &[&str], agrees: bool) -> Option<usize> {
+    let mut found = None;
+    for (i, n) in names.iter().enumerate() {
+        let saves = quick::letters(n) == "save";
+        if quick::leans(n) != Some(agrees) && !(agrees && saves) {
+            continue;
+        }
+        if found.is_some() || !(quick::is_plain(n) || saves) {
+            return None;
+        }
+        found = Some(i);
+    }
+    found
+}
+
+/// What a yes and a no would press in a dialog with these buttons, or nothing if it is not one
+/// that a yes can answer. A dialog that speaks to Fastdive, or about it, is for the person alone.
+pub fn choice(bundle: &str, text: &str, names: &[&str]) -> Option<Choice> {
+    let lower = text.to_lowercase();
+    let off = screen::is_private(bundle) || SYSTEM_QUESTIONS.contains(&bundle) || bundle == SETTINGS || bundle.is_empty();
+    let speaks = calls_me(&lower) || names.iter().any(|n| calls_me(n));
+    if off || speaks || words::has_any(&lower, SECRET) || !text.chars().any(|c| c.is_alphabetic()) || text.chars().count() >= MOST {
+        return None;
+    }
+    if names.len() < 2 || names.len() > 4 || names.iter().any(|n| n.trim().is_empty()) {
+        return None;
+    }
+    let refuses = single(names, false);
+    let yes = match refuses {
+        // Of two buttons, the other one is the yes, whatever it is called.
+        Some(no) if names.len() == 2 => 1 - no,
+        _ => single(names, true)?,
+    };
+    let name = names.get(yes)?;
+    let here = Here { app: String::new(), bundle: String::from(bundle), window: String::new(), locked: false, focus: None, hit: None, enter: None, dialog: Some(String::from(text)), asks: true, site: String::new(), tail: String::new() };
+    let weight = button(&Named { role: "button", name: String::from(*name), secret: false }, &here);
+    Some(Choice { yes, no: refuses, grave: weight.risk == GRAVE })
 }
 
 /// The name of a field, a row or a checkbox says what it holds, not what a click does.
@@ -227,25 +390,29 @@ fn control(c: &Named) -> Weight {
 }
 
 /// A key that presses the button with the focus, or the one that waits for Return.
-fn pressed(button: &Option<Named>) -> Weight {
-    match button {
-        Some(b) if b.role == "button" => control(b),
+fn pressed(waits: &Option<Named>, here: &Here) -> Weight {
+    match waits {
+        Some(b) if b.role == "button" => button(b, here),
         _ => Weight::plain(WORK),
     }
 }
 
 fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
     match k.key.as_str() {
-        "return" if terminal => Weight::grave("Run this in the terminal?", typed),
+        "return" if terminal => match quick::prompt(&here.tail) {
+            Some(p) if typed.is_empty() => Weight::grave("Run this in the terminal?", &format!("{}. {}", p.marked, p.what)),
+            _ => Weight::grave("Run this in the terminal?", typed),
+        },
         "return" if talks(here, &here.focus) => Weight::grave("Send this?", typed),
         "delete" if k.cmd && here.bundle.as_str() == "com.apple.finder" => Weight::grave("Move this to the Bin?", &here.window),
         "q" | "w" if k.cmd && terminal => Weight::grave("Close the terminal? What runs in it will stop.", &here.window),
         "c" | "d" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
         "d" if k.cmd && k.shift && here.bundle.as_str() == "com.apple.mail" => Weight::grave("Send this?", &here.window),
-        "space" => pressed(&here.focus),
+        one if terminal && !(k.cmd || k.ctrl || k.opt) && one.chars().count() == 1 => reply(one, here),
+        "space" => pressed(&here.focus, here),
         "return" => {
-            let w = pressed(&here.focus);
-            if w.risk == GRAVE { w } else { pressed(&here.enter) }
+            let w = pressed(&here.focus, here);
+            if w.risk == GRAVE { w } else { pressed(&here.enter, here) }
         }
         _ => Weight::plain(WORK),
     }
@@ -272,6 +439,14 @@ fn command(name: &str, detail: &str, most: usize) -> Weight {
     } else {
         Weight::plain(WORK)
     }
+}
+
+/// Whether the person wants to be asked before every step in this place. A browser that does not
+/// tell its site could be at any of them.
+pub fn is_strict(here: &Here, apps: &[String], sites: &[String]) -> bool {
+    let site = here.site.as_str();
+    apps.iter().any(|a| *a == here.bundle)
+        || (!sites.is_empty() && quick::is_browser(&here.bundle) && (site.is_empty() || sites.iter().any(|s| site == s.as_str() || site.strip_suffix(s.as_str()).is_some_and(|rest| rest.ends_with('.')))))
 }
 
 fn is_terminal(here: &Here) -> bool {

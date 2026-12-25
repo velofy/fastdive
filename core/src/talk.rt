@@ -129,7 +129,7 @@ pub enum Answer {
 
 /// Words that say yes by themselves.
 const YES: &[&str] = &[
-    "yes", "yeah", "yep", "yup", "approve", "approved", "confirm", "confirmed", "allow", "proceed", "haan", "haa", "han", "हाँ", "हां", "ja", "oui", "sí", "si", "sim", "はい", "네", "是",
+    "yes", "yeah", "yep", "yup", "approve", "approved", "confirm", "confirmed", "allow", "accept", "agree", "proceed", "haan", "haa", "han", "हाँ", "हां", "ja", "oui", "sí", "si", "sim", "はい", "네", "是",
 ];
 /// They do too, but people also say them to each other all day. So they are not enough for what is hard to undo.
 const FINE: &[&str] = &["ok", "okay", "sure", "fine", "alright", "right", "theek", "thik", "accha", "achha", "acha", "ठीक", "अच्छा"];
@@ -178,6 +178,33 @@ pub fn focus(text: &str) -> Option<bool> {
         "focus mode off" | "off focus mode" | "stop focus mode" | "end focus mode" | "exit focus mode" | "leave focus mode" | "disable focus mode" | "no focus mode" | "focus mode band karo" | "focus mode band kar do"
         | "focus mode off karo" | "focus mode hatao" | "normal mode" | "back normal mode" => Some(false),
         _ => None,
+    }
+}
+
+/// Whether the words ask it to ask before every step in the app or on the site in front, or to
+/// stop that. All of them have to belong to it, because "ask them in this app" is a request.
+pub fn strict(text: &str) -> Option<bool> {
+    let words = name::words(text);
+    let (mut asks, mut place, mut on, mut off) = (false, false, false, 0);
+    for w in words.iter() {
+        match w.as_str() {
+            "ask" | "asking" | "asks" | "pucho" | "poocho" | "puchna" | "poochna" | "puchho" | "पूछो" | "पूछना" | "पूछा" => asks = true,
+            "app" | "application" | "site" | "website" | "page" | "here" | "yahan" | "yaha" | "yahaan" | "ऐप" | "एप" | "साइट" | "यहाँ" | "यहां" => place = true,
+            "always" | "every" | "everything" | "anything" | "first" | "hamesha" | "humesha" | "हमेशा" => on = true,
+            "stop" | "don" | "dont" | "not" | "never" | "mat" | "मत" => off += 1,
+            "please" | "me" | "in" | "on" | "this" | "now" | "you" | "do" | "t" | "step" | "time" | "action" | "before" | "from" | "any" | "more" | "anymore" | "have" | "need" | "to" | "is" | "iss" | "mein" | "main" | "pe" | "par" | "karo"
+            | "ab" | "se" | "mujhse" | "yaar" | "इस" | "में" | "पर" | "मुझसे" | "अब" | "से" | "करो" => {}
+            _ => return None,
+        }
+    }
+    if !asks || !place || off > 1 {
+        None
+    } else if off == 1 {
+        Some(false)
+    } else if on {
+        Some(true)
+    } else {
+        None
     }
 }
 

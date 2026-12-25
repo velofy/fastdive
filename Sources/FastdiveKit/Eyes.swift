@@ -107,6 +107,7 @@ public final class Eyes: @unchecked Sendable {
         fields["bundle"] = id
         fields["pw"] = shot?.width ?? 0
         fields["locked"] = IsSecureEventInputEnabled()
+        fields["tail"] = Self.tail(of: element, id)
         return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: nodes)
     }
 
@@ -141,6 +142,8 @@ public final class Eyes: @unchecked Sendable {
         var found: [Node] = []
         var visits = 0
         var busy = false
+        // The dialog in front of the rest is the last one.
+        var box = window.flatMap { Dialog.isBox($0) ? AX.frame($0) : nil }
         let deadline = Date().addingTimeInterval(Self.mostSeconds)
 
         func walk(_ element: AXUIElement, _ clip: CGRect, _ depth: Int) {
@@ -154,6 +157,7 @@ public final class Eyes: @unchecked Sendable {
             if let p = AX.point(v[5]), let s = AX.size(v[6]) { frame = CGRect(origin: p, size: s) }
             let sized = !frame.isNull && frame.width > 0 && frame.height > 0
             if sized && !frame.intersects(clip) { return }
+            if depth > 0, sized, Dialog.isBox(role, sub, modal: false) { box = frame }
             if role == "AXWebArea", let loaded = v[14] as? Bool, !loaded { busy = true }
 
             let text = { (i: Int) in (v[i] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
@@ -214,7 +218,7 @@ public final class Eyes: @unchecked Sendable {
                 return numbers[control]!
             }
         }
-        let fields: [String: Any] = [
+        var fields: [String: Any] = [
             "window": window.map { AX.text($0, kAXTitleAttribute) } ?? "",
             "w": display.width, "h": display.height, "busy": busy,
             "nodes": zip(ids, found).map { id, n -> [String: Any] in
@@ -222,13 +226,15 @@ public final class Eyes: @unchecked Sendable {
                  "x": n.frame.minX - display.minX, "y": n.frame.minY - display.minY, "w": n.frame.width, "h": n.frame.height]
             },
         ]
+        if let box { fields["box"] = [box.minX - display.minX, box.minY - display.minY, box.width, box.height] }
         return (fields, found.map(\.element))
     }
 
     // MARK: Right now
 
     /// What is in front at this moment, for the engine's rules. It takes a few milliseconds.
-    public func here(app: NSRunningApplication?, node: Int?, point: CGPoint?) -> [String: Any] {
+    /// `site` asks for the site in a browser too.
+    public func here(app: NSRunningApplication?, node: Int?, point: CGPoint?, site: Bool = false) -> [String: Any] {
         guard let app else { return ["app": "", "bundle": ""] }
         let element = AX.app(app.processIdentifier)
         let display = display, window = AX.window(of: element)
@@ -239,9 +245,16 @@ public final class Eyes: @unchecked Sendable {
         ]
         let focus = AX.element(element, kAXFocusedUIElementAttribute)
         if let focus { out["focus"] = Self.named(focus) }
+        out["tail"] = Self.tail(of: element, app.bundleIdentifier ?? "")
+        // The button that the step presses, by a click or by a key.
+        var pressed: AXUIElement?
         // Return presses this button of a dialog, or of a sheet on the window.
         let dialog = focus.flatMap { AX.element($0, kAXTopLevelUIElementAttribute) } ?? window
-        if let enter = dialog.flatMap({ AX.element($0, kAXDefaultButtonAttribute) }) { out["enter"] = Self.named(enter) }
+        if let enter = dialog.flatMap({ AX.element($0, kAXDefaultButtonAttribute) }) {
+            out["enter"] = Self.named(enter)
+            pressed = enter
+        }
+        if let focus, AX.text(focus, kAXRoleAttribute) == kAXButtonRole { pressed = focus }
         var spot = point.map { CGPoint(x: $0.x + display.minX, y: $0.y + display.minY) }
         let target = node.flatMap { node in lock.withLock { nodes.indices.contains(node) ? nodes[node] : nil } }
         if let target {
@@ -255,15 +268,32 @@ public final class Eyes: @unchecked Sendable {
         }
         if let spot {
             var hit: AXUIElement?
+            pressed = nil
             if AXUIElementCopyElementAtPosition(element, Float(spot.x), Float(spot.y), &hit) == .success, let hit {
-                out["hit"] = Self.named(Self.control(around: hit))
+                let control = Self.control(around: hit)
+                out["hit"] = Self.named(control)
+                pressed = control
             }
             // The items of a closed menu still say where they were.
             if let target, AX.text(target, kAXRoleAttribute) == kAXMenuItemRole, hit.map({ AX.text($0, kAXRoleAttribute) }) != kAXMenuItemRole {
                 out["gone"] = true
             }
         }
+        // "OK" says nothing without the words of the dialog that it stands in.
+        if let pressed, AX.text(pressed, kAXRoleAttribute) == kAXButtonRole, let dialog = Dialog(around: pressed) {
+            out["dialog"] = dialog.text
+            out["asks"] = dialog.asks
+        }
+        if site { out["site"] = Site.name(of: app, around: spot == nil ? focus : pressed) ?? "" }
         return out
+    }
+
+    /// The last lines of a terminal, where a program may wait for an answer.
+    private static func tail(of app: AXUIElement, _ bundle: String) -> String {
+        guard ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty"].contains(bundle),
+              let focus = AX.element(app, kAXFocusedUIElementAttribute), AX.text(focus, kAXRoleAttribute) == kAXTextAreaRole else { return "" }
+        let text = AX.text(focus, kAXValueAttribute).suffix(8000)
+        return text.split(separator: "\n", omittingEmptySubsequences: false).suffix(80).joined(separator: "\n")
     }
 
     private static func named(_ element: AXUIElement) -> [String: Any] {

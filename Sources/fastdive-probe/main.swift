@@ -7,6 +7,7 @@
 //   fastdive-probe speed "words"   times requests to Claude Code on a Mac that is only played
 //   fastdive-probe icons <folder>  the app icon and the menu bar glyph
 //   fastdive-probe window          a window to try things on, which prints what happens in it
+//   fastdive-probe dialog <kind>   a dialog that nobody sees, for the tests. See Dialogs.swift
 import AppKit
 import CFastdive
 import FastdiveKit
@@ -219,6 +220,12 @@ case "window":
     let form = MainActor.assumeIsolated { Form() }
     NSApplication.shared.delegate = form
     NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.run()
+case "dialog" where words.count > 1:
+    let stand = MainActor.assumeIsolated { Stand(words[1]) }
+    NSApplication.shared.delegate = stand
+    // It has no icon in the Dock, and never comes to the front.
+    NSApplication.shared.setActivationPolicy(.accessory)
     NSApplication.shared.run()
 case "eyes":
     Task { @MainActor in

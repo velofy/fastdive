@@ -155,6 +155,43 @@ pub unsafe extern "C" fn fd_focus(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Whether the words ask it to ask before every step in the place in front (1), or to stop that (2).
+#[no_mangle]
+pub unsafe extern "C" fn fd_strict(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).ok().and_then(talk::strict) {
+        Some(true) => 1,
+        Some(false) => 2,
+        None => 0,
+    }
+}
+
+#[repr(C)]
+pub struct FdChoice {
+    yes: i32,
+    no: i32,
+    grave: bool,
+}
+
+/// Which buttons of a dialog a yes and a no press, or -1. `names` has one on each line.
+#[no_mangle]
+pub unsafe extern "C" fn fd_choice(bundle: *const u8, bundle_len: usize, text: *const u8, len: usize, names: *const u8, names_len: usize) -> FdChoice {
+    let read = |start, len| std::str::from_utf8(slice(start, len)).unwrap_or("");
+    let names: Vec<&str> = read(names, names_len).split('\n').collect();
+    match guard::choice(read(bundle, bundle_len), read(text, len), &names) {
+        Some(c) => FdChoice { yes: c.yes as i32, no: c.no.map_or(-1, |n| n as i32), grave: c.grave },
+        None => FdChoice { yes: -1, no: -1, grave: true },
+    }
+}
+
+/// Whether two texts of a dialog are the same one, whatever its clock says.
+#[no_mangle]
+pub unsafe extern "C" fn fd_alike(a: *const u8, a_len: usize, b: *const u8, b_len: usize) -> bool {
+    match (std::str::from_utf8(slice(a, a_len)), std::str::from_utf8(slice(b, b_len))) {
+        (Ok(a), Ok(b)) => words::alike(a, b),
+        _ => false,
+    }
+}
+
 /// Whether the person wants it to be quiet.
 #[no_mangle]
 pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {

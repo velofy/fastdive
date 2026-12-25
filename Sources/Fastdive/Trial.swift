@@ -23,7 +23,7 @@ final class Trial: Session {
 
     func here(_ node: Int?) -> [String: Any] {
         let nodes = screen["nodes"] as? [[String: Any]] ?? []
-        var here = screen.filter { ["app", "bundle", "window"].contains($0.key) }
+        var here = screen.filter { ["app", "bundle", "window", "dialog", "asks", "site", "tail"].contains($0.key) }
         if let node, nodes.indices.contains(node) { here["hit"] = ["r": nodes[node]["r"], "n": nodes[node]["n"]] }
         return here
     }

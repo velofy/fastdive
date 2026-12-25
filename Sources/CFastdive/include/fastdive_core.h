@@ -6,6 +6,7 @@
 typedef struct FdEngine FdEngine;
 typedef struct FdFace FdFace;
 typedef struct { double x, y; } FdPoint;
+typedef struct { int32_t yes, no; _Bool grave; } FdChoice;
 typedef struct { float eyes, joy, look_x, look_y, tilt, size, smile, mouth, red, green, blue; } FdPose;
 
 FdEngine *fd_new(void);
@@ -20,6 +21,9 @@ _Bool fd_unfinished(const uint8_t *text, size_t len);
 int32_t fd_nods(const uint8_t *text, size_t len);
 int32_t fd_answers(const uint8_t *text, size_t len, _Bool grave);
 int32_t fd_focus(const uint8_t *text, size_t len);
+int32_t fd_strict(const uint8_t *text, size_t len);
+FdChoice fd_choice(const uint8_t *bundle, size_t bundle_len, const uint8_t *text, size_t len, const uint8_t *names, size_t names_len);
+_Bool fd_alike(const uint8_t *a, size_t a_len, const uint8_t *b, size_t b_len);
 _Bool fd_hushes(const uint8_t *text, size_t len);
 _Bool fd_hindi(const uint8_t *text, size_t len);
 size_t fd_shown(const uint8_t *text, size_t len, const uint8_t *ask, size_t ask_len, uint8_t *out, size_t room);

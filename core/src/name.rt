@@ -1,6 +1,8 @@
 //! Whether words are meant for Fastdive. While the ear is always open, that is what comes
 //! after its name, and what sounds like a request.
 
+use crate::{quick, talk};
+
 /// Greetings that may come before the name.
 const HELLO: &[&str] = &["hey", "hi", "hello", "ok", "okay", "yo"];
 /// How a recognizer spells the two halves of the name.
@@ -110,6 +112,11 @@ pub fn is_request(text: &str) -> bool {
         (Some(a), Some(b)) => (a.as_str(), b.as_str()),
         _ => return false,
     };
+    // "Yes, allow it." To cancel something can mean anything, so that needs the name.
+    // To be asked less needs it too.
+    if quick::verdict(text).is_some_and(|(what, _)| what != "cancel") || talk::strict(text) == Some(true) {
+        return true;
+    }
     // "Check it out" and "show off" are talk between people.
     let talk = (first == "check" && words.iter().any(|w| w == "out")) || (first == "show" && second == "off");
     if talk {

@@ -73,6 +73,8 @@ struct Call {
     trusted: bool,
     /// The request was so plain that the engine made this call itself.
     own: bool,
+    /// It goes on in a place where the person wants to see all of it first.
+    wary: bool,
 }
 
 impl Call {
@@ -91,6 +93,7 @@ impl Call {
             input: Value::Null,
             trusted: false,
             own: false,
+            wary: false,
         }
     }
 
@@ -107,6 +110,8 @@ impl Call {
 pub struct Engine {
     out: Vec<Out>,
     apps: Vec<String>,
+    /// The apps and the sites where it asks before every step.
+    strict: (Vec<String>, Vec<String>),
     /// The session: running, and ready.
     spawned: bool,
     up: bool,
@@ -177,6 +182,7 @@ impl Engine {
         Engine {
             out: Vec::new(),
             apps: Vec::new(),
+            strict: (Vec::new(), Vec::new()),
             spawned: false,
             up: false,
             deaths: 0,
@@ -259,6 +265,10 @@ impl Engine {
                 self.rest();
             }
             "apps" => self.apps = v.get("names").list().iter().map(|n| String::from(n.str())).collect(),
+            "strict" => {
+                let all = |list: &Value| list.list().iter().map(|n| String::from(n.str())).collect();
+                self.strict = (all(v.get("apps")), all(v.get("sites")));
+            }
             "ask" => {
                 if !self.held {
                     self.cut(v.get("cut").str());
@@ -704,7 +714,7 @@ impl Engine {
         let complete = call.reply.is_some();
         match call.name.as_str() {
             // The person sees all of a call before they say yes to it.
-            "act" if self.careful && !complete => {}
+            "act" if (self.careful || call.wary) && !complete => {}
             "act" if call.failed.is_none() && call.next < call.steps.len() => self.place(),
             "act" if call.own => self.taken(),
             "act" if complete => {
@@ -793,7 +803,8 @@ impl Engine {
             };
             with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
         }
-        self.request("where", with, Doing::Placing);
+        // Finding the site takes the app a moment, so it is asked for only when it matters.
+        self.request("where", with.with("site", Value::Bool(!self.strict.1.is_empty())), Doing::Placing);
     }
 
     fn step(&self) -> Result<Step, String> {
@@ -842,16 +853,24 @@ impl Engine {
             self.advance();
             return;
         }
-        let (turn, trusted) = match self.calls.first() {
-            Some(call) => (call.turn, call.trusted),
+        let (turn, trusted, complete) = match self.calls.first() {
+            Some(call) => (call.turn, call.trusted, call.reply.is_some() || call.own),
             None => return,
         };
         let weight = guard::weigh(&step, &listed, &to, &here, &self.typed);
-        let allowed = if self.careful && !trusted { guard::LOOK } else { guard::WORK };
+        let strict = self.careful || guard::is_strict(&here, &self.strict.0, &self.strict.1);
+        if strict && !trusted && !complete && weight.risk > guard::LOOK {
+            // The rest of the steps is still being written. See `advance`.
+            if let Some(call) = self.calls.first_mut() {
+                call.wary = true;
+            }
+            return;
+        }
+        let allowed = if strict && !trusted { guard::LOOK } else { guard::WORK };
         // A yes counts for the question that was asked. If the screen changed since, ask again.
         let question = format!("{} {}", weight.question, weight.detail);
         let yes = match self.yes.take() {
-            Some(asked) => asked == question,
+            Some(asked) => words::alike(&asked, &question),
             None => false,
         };
         if kernel::permit(weight.risk, allowed, yes) {

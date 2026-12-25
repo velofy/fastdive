@@ -50,6 +50,8 @@ pub struct Step {
     pub risky: bool,
     /// What a risky step does, in Claude's words. The person reads it beside the name of the control.
     pub about: String,
+    /// The person only said yes or no to what is in front, without the name of this button.
+    pub vague: bool,
 }
 
 impl Step {
@@ -70,6 +72,7 @@ impl Step {
             replace: v.get("replace").is_true(),
             risky: v.get("risky").is_true(),
             about: words::clip(v.get("about").str(), 120),
+            vague: false,
         };
         step.check()?;
         Ok(step)
@@ -87,6 +90,7 @@ impl Step {
             replace: false,
             risky: false,
             about: String::new(),
+            vague: false,
         }
     }
 
