@@ -114,8 +114,9 @@ extension Company {
         page: URL(string: "https://console.x.ai/team/default/api-keys"),
         // https://docs.grok.com/developers/models
         models: [Model("grok-4.3", "Grok 4.3"), Model("grok-4.7", "Grok 4.7")],
+        // Its pages have the new name of the company, and its keys and addresses the old one.
         // https://docs.grok.com/developers/faq/security
-        goes: "It keeps them for 30 days, and does not train on them unless you allow it.",
+        onward: ", now called SpaceXSI", goes: "It keeps them for 30 days, and does not train on them unless you allow it.",
         // https://docs.grok.com/developers/models/grok-4.3
         calm: ["grok-4.3": ["reasoning_effort": "none"], "grok-4.7": ["reasoning_effort": "low"]],
         most: ("max_completion_tokens", 16000),
@@ -168,7 +169,8 @@ extension Company {
         goes: "It does not keep them.",
         // https://inference-docs.cerebras.ai/capabilities/reasoning
         calm: ["qwen-3.8-27b": ["reasoning_effort": "none"], "inkling-2-small": ["reasoning_effort": "none"], "gpt-oss-120b": ["reasoning_effort": "low"]],
-        // All of it counts against the limit for a minute, also what is not used.
+        // All of it is taken from the limit for a minute until the answer is there, also what is not
+        // used in the end.
         // https://inference-docs.cerebras.ai/support/rate-limits
         most: ("max_completion_tokens", 8000),
         // A free key takes no more. https://inference-docs.cerebras.ai/capabilities/image-inputs
