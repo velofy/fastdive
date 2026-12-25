@@ -12,7 +12,9 @@
 - Speed: plain requests such as "click Save", "scroll down" and "new tab" need no model and run less than half a second after the last word. Others start at the first short silence.
 - Needs: the microphone, Accessibility and Screen Recording permissions
 - Languages: English, Hindi and a mix of both in one sentence, and the other languages of macOS dictation
-- Privacy: speech becomes text on the Mac. A picture of the screen and the names of its controls go to the chosen model when you ask. Velofy gets nothing.
+- Works while you do something else: research in the background with a page of sources at the end (needs Claude Code), routines and reminders at set times, dictation into any text field, and a history that answers "what did you do?"
+- Coding agents: it can say aloud what Claude Code or Codex wants to do, and passes on a spoken yes or no. Off until switched on in the menu under Coding Agents. That adds hooks to the agent's settings file and keeps a copy of the old one.
+- Privacy: speech becomes text on the Mac. A picture of the display with the front window, at most 1280 pixels on its longer side, and the names of its controls go to the chosen model when you ask and after its steps. Password managers and notifications are left out, and password fields it finds are black. The history stays in one file on the Mac for up to 30 days and can be cleared or turned off. Pictures are saved only when you ask. Velofy gets nothing.
 - Before you install: Apple has not notarised it, so ask the person first. install.sh checks the release's checksum and Fastdive's signature. The person allows the microphone, Accessibility and Screen Recording.
 - Phone line: with a shared line from Chert (https://chert.dev/, a separate paid service), you can text or FaceTime Fastdive. It acts only on texts from your number, and takes a yes for risky steps only by text. Setup: https://github.com/velofy/fastdive#call-your-mac
 - Help: https://github.com/velofy/fastdive#if-something-doesnt-work

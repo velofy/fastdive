@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/parkinsans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="tokens.css?v=9bffac8f"><link rel="stylesheet" href="style.css?v=8ff8c6cf">
+<link rel="stylesheet" href="tokens.css?v=9bffac8f"><link rel="stylesheet" href="style.css?v=2aec54cb">
 <script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=3a3b663d"></script><script type="module" src="scenes.js?v=44aba127"></script>
 </head>
 <body>
@@ -79,7 +79,7 @@
 <section class="show wrap" aria-labelledby="h-show">
   <div>
     <h2 id="h-show">It draws on your screen, <span class="mark">by&nbsp;hand</span></h2>
-    <p class="lead">Ask how something works, and it circles, sketches and writes, right on top of your apps.</p>
+    <p class="lead">Ask how something works, and it circles, highlights, numbers and writes, right on top of your apps.</p>
     <div class="asks needs-js" role="group" aria-label="Try it with the chart">
       <button type="button" data-ask="draw">“Explain this chart”</button>
       <button type="button" data-ask="clear">“Clear it”</button>
@@ -122,14 +122,25 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </div>
 </div></section>
 
+<section class="mean wrap" aria-labelledby="h-mean">
+  <h2 id="h-mean">Say it, and go on with <span class="mark">your&nbsp;own&nbsp;work</span></h2>
+  <dl>
+    <div><dt>“Yes.”</dt><dd>Claude Code wants to push to main. Fastdive reads that out, and your word lets it. Codex works too.</dd></div>
+    <div><dt>“In the background, compare flights to Goa in March.”</dt><dd>It hands you a page with its sources when it’s done. This one needs Claude Code.</dd></div>
+    <div><dt>“Every weekday at nine, tell me what’s first in my calendar.”</dt><dd>It reads that back, and does it by itself after your yes.</dd></div>
+    <div><dt>“Take dictation.”</dt><dd>It writes what you say, where the cursor is, until you stop it.</dd></div>
+    <div><dt>“What did you do?”</dt><dd>It tells you, and opens the list of all it clicked and typed.</dd></div>
+  </dl>
+</section>
+
 <section class="where wrap" aria-labelledby="h-where">
   <h2 id="h-where">Your voice stays <span class="mark">on your&nbsp;Mac</span></h2>
   <p class="sound" aria-hidden="true">Open my notes</p>
   <dl>
-    <div><dt>Your voice</dt><dd>It becomes text on your Mac. The sound goes nowhere, and words that aren’t for Fastdive are dropped. It can mistake a sentence for a request. Say “focus mode”, and it waits for its&nbsp;name.</dd></div>
+    <div><dt>Your voice</dt><dd>It becomes text on your Mac. The sound goes nowhere, and words that aren’t for Fastdive are dropped. It can mistake a sentence for a request, and then your model sees it too. Say “focus mode”, and it waits for its&nbsp;name.</dd></div>
     <div><dt>Your screen</dt><dd>A picture and a list of its controls go to the model you chose, when you ask and after its steps.</dd></div>
     <div><dt>Your choice</dt><dd>It thinks with your own Claude Code, or with your Claude, Google or OpenAI key. It speaks 31 languages with one natural voice that runs on your Mac, for free. OpenAI, Google and ElevenLabs work too. Keys stay in your Keychain.</dd></div>
-    <div><dt>Afterwards</dt><dd>The free app saves no pictures and no history. Nothing goes to us.</dd></div>
+    <div><dt>Afterwards</dt><dd>A list of what it did stays on your Mac for up to 30 days. Clear it, or turn it off. Pictures are saved only when you ask. Nothing goes to us.</dd></div>
   </dl>
 </section>
 

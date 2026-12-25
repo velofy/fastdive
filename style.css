@@ -137,6 +137,13 @@ html:not(.js) .needs-js { display: none !important; }
 .stop details p { margin-top: var(--space-xs); color: var(--color-field-muted); }
 .stop pre { margin: var(--space-md) 0; padding: var(--space-lg); overflow-x: auto; border-radius: var(--radius-inner); background: var(--color-field-deep); font: 400 0.875rem/1.6 var(--font-code); }
 
+/* What to say, and what happens while you do something else */
+.mean { display: grid; gap: var(--space-2xl); padding-top: var(--section-gap); }
+.mean h2 { max-width: 17ch; }
+.mean dl div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs) var(--space-2xl); align-items: baseline; padding-block: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
+.mean dt { max-width: 26ch; font-size: var(--text-title); font-weight: 500; line-height: 1.25; letter-spacing: -0.015em; text-indent: -0.42em; }
+.mean dd { max-width: 44ch; color: var(--color-muted); text-wrap: balance; }
+
 .where { display: grid; gap: var(--space-2xl); padding-block: var(--section-gap); }
 .sound { max-width: none; font-size: clamp(2.125rem, 8.6vw, 7.75rem); font-weight: 650; line-height: 1.1; letter-spacing: var(--tracking-display); min-height: 1.1em; white-space: nowrap; }
 .sound span { white-space: nowrap; }
@@ -267,6 +274,7 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
   .top nav { gap: var(--space-md); }
   .top nav .lab, .top nav a svg { display: none; }
   .lists, .where dl, .more, .get ol, .said dl { grid-template-columns: minmax(0, 1fr); }
+  .mean dl div { grid-template-columns: minmax(0, 1fr); }
   .stop { gap: var(--space-lg); }
   .key { width: 76px; border-radius: 14px; }
   .key span { font-size: 1.0625rem; }
