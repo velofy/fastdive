@@ -204,8 +204,8 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
 
 | Thinks with | What you need | Your words and the screen go to |
 | --- | --- | --- |
-| **Claude Code** | A Claude plan | Anthropic |
-| **Codex** | A ChatGPT plan | OpenAI |
+| **Claude Code** | Claude Pro or higher | Anthropic |
+| **Codex** | ChatGPT Plus or higher | OpenAI |
 | **The API of a company** | A key from one of the [companies below](#keys) | That company |
 | **A model on your Mac** | [Ollama](https://docs.ollama.com/) or [LM Studio](https://lmstudio.ai/docs/) with a model in it | Nowhere. They stay on your Mac. |
 | **Any other address** that takes OpenAI's Chat Completions | The address, and a key if it wants one | That address |
@@ -228,7 +228,7 @@ Paste a key, and Fastdive asks its company whether it works, for free. Then it's
 | --- | --- | --- |
 | [Anthropic](https://platform.claude.com/keys/api-keys) | Sonnet 5.6 | [Deletes them within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data). Trains on them [only if you allow it](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). |
 | [OpenAI](https://platform.openai.com/settings/organization/api-keys) | GPT-6.1 Terra | [Keeps them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data). Trains on them only if you allow it. |
-| [Google](https://aistudio.google.com/apikey) | Gemini Helium | With a free key, it may use them, and people there may read them. |
+| [Google](https://aistudio.google.com/apikey) | Gemini Helium | With a free key, it [may use them](https://aistudio.google.com/docs/terms), and people there may read them. Not if you live in the European Economic Area, Switzerland or the UK. [Keeps them for 55 days](https://aistudio.google.com/docs/usage-policies) to look for misuse. |
 | [DeepSeek](https://platform.deepseek.com/api_keys) | DeepSeek Flash | [Keeps them in China](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html), and may train on them unless you object. |
 | [Together AI](https://api.together.ai/settings/projects/~current/api-keys) | Kimi K3 | [Doesn't keep them](https://docs.together.ai/docs/administration/zero-data-retention) for new accounts. Trains on them only if you allow it. |
 | [Groq](https://console.groq.com/keys) | Qwen3.8 27B | [Doesn't keep them](https://console.groq.com/docs/your-data), except for up to 30 days to look into a fault or misuse. A free key is too small for this work. |
@@ -238,7 +238,9 @@ Paste a key, and Fastdive asks its company whether it works, for free. Then it's
 | [Fireworks](https://app.fireworks.ai/settings/users/api-keys) | DeepSeek V4.1 Flash | [Doesn't keep them](https://docs.fireworks.ai/guides/security_compliance/data_handling) unless you allow it. |
 | [Cerebras](https://cloud.cerebras.ai) | Qwen3.8 27B | [Doesn't keep them](https://www.cerebras.ai/privacy-policy). |
 
-That's what their own pages said in December 2026. A name leads to where you make a key.
+That's what their own pages said in December 2026. Some keep words longer if the law or a case of misuse asks for it. A name leads to where you make a key.
+
+With Claude Code or Codex, the settings of your own account count. On a personal plan, both may train on your words while that is on: look at [Claude](https://claude.ai/settings/data-privacy-controls) and [ChatGPT](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt). At ChatGPT, it's on until you turn it off.
 
 ## Choose its voice
 
@@ -306,7 +308,7 @@ The first line of the menu says what state Fastdive is in.
 | "Claude Code is signed out", or Codex | Open **Thinks With** in the control panel and click **Sign In**. In Terminal, `claude auth login` or `codex login` does the same. |
 | It "needs a key" or "does not accept the key" | Paste a new one under **Thinks With**. Look there too whether the key has credit left. |
 | A company doesn't offer the model | Pick another one under **Thinks With**. Companies end old models now and then. |
-| It works, but doesn't see what's in a picture | Your model can't. Pick one without "no pictures" next to its name. |
+| It works, but doesn't see what's in a picture | Your model can't. Pick one without "No pictures" next to its name. |
 | A model on your Mac doesn't answer | Look whether Ollama or LM Studio runs and has the model. Small ones often can't do what Fastdive asks. Try a larger one. |
 | A background job doesn't start | It needs Claude Code or Codex on the Mac, signed in, whatever Fastdive thinks with. |
 | It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
