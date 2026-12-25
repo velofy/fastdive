@@ -1,6 +1,6 @@
 # Fastdive
 
-> A free, open source voice companion for the Mac by Velofy. It is always listening on the Mac itself, looks at the screen when you ask, does what you said, talks back and draws on the screen by hand. It asks before it sends, pays or deletes.
+> A free, open source voice companion for the Mac by Velofy. It is always listening on the Mac itself, looks at the screen when you ask, does what you said, talks back and draws on the screen by hand. It asks before it sends, pays or deletes, and takes a click or a spoken yes. Talk in the room does not stop its work, and in focus mode it listens only for its name.
 
 - Site: https://fastdive.velofy.co/
 - Source: https://github.com/velofy/fastdive (Apache 2.0)
