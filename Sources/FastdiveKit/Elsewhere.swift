@@ -138,7 +138,7 @@ public enum Elsewhere {
         let what = "Your words" + (sees ? " and a picture of the screen" : "")
         guard let address else { return "\(what) go to the address that you give. With a model on this Mac, nothing leaves it." }
         // https://docs.ollama.com/cloud
-        if isOllama(address), isAway(model) { return "\(what) go to the servers of Ollama on the internet, because this model runs there." }
+        if isOllama(address), isNear(address), isAway(model) { return "\(what) go to the servers of Ollama on the internet, because this model runs there." }
         let name = name(address)
         switch place(address) {
         case .mac where isOllama(address): return "\(what) go to Ollama on this Mac, and nothing leaves it."
@@ -250,6 +250,9 @@ public enum Elsewhere {
         var models: [Model] = []
         for one in list["models"].items.prefix(100) {
             let name = one["name"].string
+            // One can run on the servers of Ollama under any name. Only a name that says so is taken, as
+            // `goes` would promise that nothing leaves this Mac.
+            guard one["remote_host"].string.isEmpty || isAway(name) else { continue }
             let more = JSON(await send(whole(address, "/api/show"), key, channel, body: ["model": .text(name)]).body) ?? .null
             let can = more["capabilities"].items.map(\.string)
             if can.contains("tools") { models.append(Model(name, name, sees: can.contains("vision"))) }

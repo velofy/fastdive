@@ -128,6 +128,7 @@ final class ElsewhereTests {
         #expect(goes("http://localhost:8080/v1").contains("on this Mac, and nothing leaves it"))
         // Ollama passes these on.
         #expect(!goes("http://localhost:11434/v1", "gpt-oss:120b-cloud").contains("nothing leaves") && goes("http://localhost:11434/v1", "x:cloud").contains("internet"))
+        #expect(goes("https://example.com:11434/v1", "x:cloud") == "Your words go to example.com:11434, the address that you gave.")
         #expect(goes("http://192.168.1.2:8000/v1").contains("others there could read along") && !goes("https://192.168.1.2/v1").contains("read along"))
         #expect(goes("https://example.com/v1") == "Your words go to example.com, the address that you gave.")
         #expect(Elsewhere.advice(for: url("http://localhost:11434/v1")) != nil && Elsewhere.advice(for: url("http://localhost:1234/v1")) == nil)
@@ -206,15 +207,16 @@ final class ElsewhereTests {
 
     @Test func programsOnThisMacAreFound() async throws {
         let ollama = try await Mock([.head(200), .send(#"{"capabilities":["completion","tools","vision"]}"#)], [.head(200), .send(#"{"capabilities":["completion"]}"#)],
-                                    [.head(200), .send(#"{"capabilities":["completion","tools"]}"#)])
-        ollama.page("GET /api/tags", #"{"models":[{"name":"seer:9b"},{"name":"old:1b"},{"name":"hand:4b"}]}"#)
+                                    [.head(200), .send(#"{"capabilities":["completion","tools"]}"#)], [.head(200), .send(#"{"capabilities":["tools","vision"]}"#)])
+        ollama.page("GET /api/tags", #"{"models":[{"name":"seer:9b"},{"name":"old:1b"},{"name":"hand:4b"},{"name":"mine","remote_model":"big","remote_host":"https://ollama.com"},{"name":"big:cloud","remote_model":"big","remote_host":"https://ollama.com"}]}"#)
         let studio = try await Mock()
         studio.page("GET /api/v1/models", #"{"models":[{"type":"llm","key":"a/b","display_name":"B","capabilities":{"vision":true,"trained_for_tool_use":true}},{"type":"llm","key":"c","display_name":"C","capabilities":{"vision":false,"trained_for_tool_use":false}},{"type":"embedding","key":"e","display_name":"E"}]}"#)
         let found = await Elsewhere.near([("Ollama", ollama.url.appending(path: "v1")), ("LM Studio", studio.url.appending(path: "v1")), ("LM Studio", url("http://127.0.0.1:9/v1"))])
         #expect(found.map(\.name) == ["Ollama", "LM Studio"])
         // Fastdive needs a model that can use tools.
-        #expect(found.first?.models == [Model("seer:9b", "seer:9b"), Model("hand:4b", "hand:4b", sees: false)])
-        #expect(ollama.requests.map { $0.line } == Array(repeating: "POST /api/show HTTP/1.1", count: 3) && ollama.requests.map { $0.body["model"].string } == ["seer:9b", "old:1b", "hand:4b"])
+        // And it can't promise that nothing leaves this Mac for one that runs elsewhere under a name of its own.
+        #expect(found.first?.models == [Model("seer:9b", "seer:9b"), Model("hand:4b", "hand:4b", sees: false), Model("big:cloud", "big:cloud")])
+        #expect(ollama.requests.map { $0.line } == Array(repeating: "POST /api/show HTTP/1.1", count: 4) && ollama.requests.map { $0.body["model"].string } == ["seer:9b", "old:1b", "hand:4b", "big:cloud"])
         #expect(found.last?.models == [Model("a/b", "B")])
         #expect((ollama.all + studio.all).allSatisfy { $0.headers["authorization"] == nil })
     }
