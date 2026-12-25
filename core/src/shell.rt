@@ -1,0 +1,373 @@
+//! Takes a command line apart, the way that a shell does.
+//!
+//! It reads only what it can be sure of. Where something is filled in or decided when the line
+//! runs, it says that the line is open, and nobody may give such a line a harmless name.
+
+/// One word of a command, without its quotes.
+#[derive(Clone)]
+pub struct Word {
+    pub text: String,
+    /// Some of it stood in quotes, so no sign in it means anything to the shell.
+    pub quoted: bool,
+}
+
+/// One command of a line, up to a sign such as && or |.
+pub struct Part {
+    pub words: Vec<Word>,
+    /// The files that it writes.
+    pub writes: Vec<String>,
+    /// It gets text that stands in the line itself.
+    pub fed: bool,
+    /// It gets what the one before it puts out.
+    pub piped: bool,
+    /// The next one runs only if this one worked.
+    pub leads: bool,
+}
+
+pub struct Line {
+    pub parts: Vec<Part>,
+    /// Some of it is filled in or decided only when it runs.
+    pub open: bool,
+    /// It holds characters that nobody can see.
+    pub hidden: bool,
+}
+
+/// Where the next word belongs.
+#[derive(Clone, Copy, PartialEq)]
+enum Goes {
+    Words,
+    Writes,
+}
+
+struct Reader {
+    c: Vec<char>,
+    at: usize,
+    line: Line,
+    part: Part,
+    word: Option<Word>,
+    goes: Goes,
+    /// Texts that follow on the next lines, each up to a line with only this word.
+    docs: Vec<String>,
+}
+
+fn part(piped: bool) -> Part {
+    Part { words: Vec::new(), writes: Vec::new(), fed: false, piped, leads: false }
+}
+
+/// Whether nobody can see this character, or it changes how others look.
+pub fn is_hidden(c: char) -> bool {
+    let n = c as u32;
+    (c.is_control() && c != '\n' && c != '\t')
+        || (c.is_whitespace() && !c.is_ascii())
+        || matches!(n, 0xad | 0x34f | 0x61c | 0x115f | 0x1160 | 0x17b4 | 0x17b5 | 0x180b..=0x180f | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0x2800 | 0x3164 | 0xfe00..=0xfe0e | 0xfeff | 0xffa0 | 0xfff0..=0xfffb | 0xe0000..=0xe0fff)
+}
+
+pub fn read(command: &str) -> Line {
+    let mut r = Reader {
+        c: command.chars().collect(),
+        at: 0,
+        line: Line { parts: Vec::new(), open: false, hidden: false },
+        part: part(false),
+        word: None,
+        goes: Goes::Words,
+        docs: Vec::new(),
+    };
+    r.line.hidden = command.chars().any(is_hidden);
+    while r.at < r.c.len() {
+        r.step();
+    }
+    r.end_part(false, false);
+    // The text that a command waits for never came.
+    if !r.docs.is_empty() || r.goes != Goes::Words {
+        r.line.open = true;
+    }
+    r.line
+}
+
+impl Reader {
+    fn peek(&self, ahead: usize) -> char {
+        match self.c.get(self.at + ahead) {
+            Some(c) => *c,
+            None => '\0',
+        }
+    }
+
+    fn push(&mut self, c: char, quoted: bool) {
+        match &mut self.word {
+            Some(w) => {
+                w.text.push(c);
+                w.quoted = w.quoted || quoted;
+            }
+            None => {
+                let mut text = String::new();
+                text.push(c);
+                self.word = Some(Word { text, quoted });
+            }
+        }
+    }
+
+    /// Empty quotes are a word too.
+    fn quote(&mut self) {
+        match &mut self.word {
+            Some(w) => w.quoted = true,
+            None => self.word = Some(Word { text: String::new(), quoted: true }),
+        }
+    }
+
+    fn end_word(&mut self) {
+        let word = match self.word.take() {
+            Some(w) => w,
+            None => return,
+        };
+        match self.goes {
+            Goes::Words => self.part.words.push(word),
+            Goes::Writes => self.part.writes.push(word.text),
+        }
+        self.goes = Goes::Words;
+    }
+
+    fn end_part(&mut self, piped: bool, leads: bool) {
+        self.end_word();
+        if self.goes != Goes::Words {
+            self.line.open = true;
+        }
+        let empty = self.part.words.is_empty() && self.part.writes.is_empty() && !self.part.fed;
+        // After a sign such as |, the command may stand on the next line.
+        if empty {
+            self.part.piped = self.part.piped || piped;
+            return;
+        }
+        let mut done = std::mem::replace(&mut self.part, part(piped));
+        done.leads = leads;
+        self.line.parts.push(done);
+    }
+
+    fn step(&mut self) {
+        let c = self.peek(0);
+        self.at += 1;
+        match c {
+            ' ' | '\t' => self.end_word(),
+            '\n' => {
+                self.end_part(false, false);
+                self.skip_docs();
+            }
+            '\'' => self.single(),
+            '"' => self.double(),
+            '\\' => {
+                let next = self.peek(0);
+                self.at += 1;
+                // A sign at the very end of a line only goes on with it.
+                if next != '\n' && next != '\0' {
+                    self.push(next, true);
+                }
+            }
+            '$' => self.dollar(false),
+            '`' | '(' | ')' => self.line.open = true,
+            ';' => self.end_part(false, false),
+            '&' if self.peek(0) == '>' => {
+                self.at += 1;
+                self.end_word();
+                if self.peek(0) == '>' {
+                    self.at += 1;
+                }
+                self.goes = Goes::Writes;
+            }
+            '&' => {
+                let and = self.peek(0) == '&';
+                if and {
+                    self.at += 1;
+                }
+                self.end_part(false, and);
+            }
+            '|' => {
+                let or = self.peek(0) == '|';
+                if or || self.peek(0) == '&' {
+                    self.at += 1;
+                }
+                self.end_part(!or, false);
+            }
+            '>' => self.output(),
+            '<' => self.input(),
+            '#' if self.word.is_none() => {
+                while self.at < self.c.len() && self.peek(0) != '\n' {
+                    self.at += 1;
+                }
+            }
+            // The home folder of somebody else, or a folder that only the shell remembers.
+            '~' if self.word.is_none() && !(matches!(self.peek(0), '/' | '\0') || self.peek(0).is_whitespace()) => self.line.open = true,
+            // "stash@{0}" is a name. All other braces make more words, or a group.
+            '{' if !self.after_at() && !(self.word.is_none() && self.peek(0) == '}') => self.line.open = true,
+            c => self.push(c, false),
+        }
+    }
+
+    fn after_at(&self) -> bool {
+        self.word.as_ref().is_some_and(|w| w.text.ends_with('@'))
+    }
+
+    fn single(&mut self) {
+        self.quote();
+        loop {
+            if self.at >= self.c.len() {
+                self.line.open = true;
+                return;
+            }
+            let c = self.peek(0);
+            self.at += 1;
+            if c == '\'' {
+                return;
+            }
+            self.push(c, true);
+        }
+    }
+
+    fn double(&mut self) {
+        self.quote();
+        loop {
+            if self.at >= self.c.len() {
+                self.line.open = true;
+                return;
+            }
+            let c = self.peek(0);
+            self.at += 1;
+            match c {
+                '"' => return,
+                '`' => self.line.open = true,
+                '$' => self.dollar(true),
+                '\\' => {
+                    let next = self.peek(0);
+                    if matches!(next, '"' | '\\' | '$' | '`') {
+                        self.at += 1;
+                        self.push(next, true);
+                    } else if next == '\n' {
+                        self.at += 1;
+                    } else {
+                        self.push('\\', true);
+                    }
+                }
+                c => self.push(c, true),
+            }
+        }
+    }
+
+    /// A value, or what another command puts out. Only one kind is as good as plain text:
+    /// `$(cat <<'EOF'` with the text on its own lines, which agents use for long messages.
+    fn dollar(&mut self, quoted: bool) {
+        let next = self.peek(0);
+        if next == '(' {
+            match self.plain_doc() {
+                Some(text) => {
+                    self.quote();
+                    for c in text.chars() {
+                        self.push(c, true);
+                    }
+                    // Outside quotes, the text would fall apart into words.
+                    if !quoted {
+                        self.line.open = true;
+                    }
+                }
+                None => self.line.open = true,
+            }
+        } else if next.is_ascii_alphanumeric() || matches!(next, '_' | '{' | '@' | '*' | '#' | '?' | '!' | '-' | '$') || (!quoted && matches!(next, '\'' | '"')) {
+            self.line.open = true;
+        } else {
+            self.push('$', quoted);
+        }
+    }
+
+    fn plain_doc(&mut self) -> Option<String> {
+        let back = self.at;
+        let end = self.doc_in("(cat ").filter(|_| self.peek(0) == '\n');
+        self.at += 1;
+        let text = end.and_then(|end| self.body(&end));
+        while text.is_some() && matches!(self.peek(0), '\n' | ' ') {
+            self.at += 1;
+        }
+        if text.is_none() || self.peek(0) != ')' {
+            self.at = back;
+            return None;
+        }
+        self.at += 1;
+        text
+    }
+
+    /// The word of `<<'EOF'` after `start`.
+    fn doc_in(&mut self, start: &str) -> Option<String> {
+        for c in start.chars().chain("<<".chars()) {
+            if self.peek(0) != c {
+                return None;
+            }
+            self.at += 1;
+        }
+        let quote = self.peek(0);
+        self.at += 1;
+        let mut end = String::new();
+        while self.peek(0).is_ascii_alphanumeric() || self.peek(0) == '_' {
+            end.push(self.peek(0));
+            self.at += 1;
+        }
+        let shut = self.peek(0) == quote;
+        self.at += 1;
+        if matches!(quote, '\'' | '"') && shut && !end.is_empty() { Some(end) } else { None }
+    }
+
+    /// The lines up to the one that is only `end`.
+    fn body(&mut self, end: &str) -> Option<String> {
+        let mut all = String::new();
+        while self.at < self.c.len() {
+            let mut line = String::new();
+            while self.at < self.c.len() && self.peek(0) != '\n' {
+                line.push(self.peek(0));
+                self.at += 1;
+            }
+            if line == end {
+                return Some(all);
+            }
+            self.at += 1;
+            all.push_str(&line);
+            all.push('\n');
+        }
+        None
+    }
+
+    fn skip_docs(&mut self) {
+        let docs = std::mem::take(&mut self.docs);
+        for end in docs.iter() {
+            if self.body(end).is_none() {
+                self.line.open = true;
+            }
+        }
+    }
+
+    /// Forgets a number such as the 2 of `2>`, which is no word.
+    fn number(&mut self) {
+        let number = self.word.as_ref().is_some_and(|w| !w.quoted && w.text.chars().all(|c| c.is_ascii_digit()));
+        if number { self.word = None } else { self.end_word() }
+    }
+
+    fn output(&mut self) {
+        self.number();
+        match self.peek(0) {
+            '(' => self.line.open = true,
+            // "2>&1" writes no file.
+            '&' if self.peek(1).is_ascii_digit() => self.at += 2,
+            '&' => self.line.open = true,
+            '>' | '|' => {
+                self.at += 1;
+                self.goes = Goes::Writes;
+            }
+            _ => self.goes = Goes::Writes,
+        }
+    }
+
+    /// Text that stands in the line itself, `<<'EOF'`. No other input is followed.
+    fn input(&mut self) {
+        self.end_word();
+        self.at -= 1;
+        self.part.fed = true;
+        match self.doc_in("") {
+            Some(end) => self.docs.push(end),
+            None => self.line.open = true,
+        }
+    }
+}

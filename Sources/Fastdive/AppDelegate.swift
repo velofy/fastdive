@@ -14,12 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var phoneWindow: NSWindow?
     /// They stand in the menu in this order.
     private lazy var features: [Feature] = {
-        let routines = Routines(dive), history = History(dive)
+        let routines = Routines(dive), history = History(dive), away = Away(dive, phone)
+        let helpers = Helpers(dive, place: .init(texts: { [unowned away] in away.reaches }))
         // What somebody asked for by text or in a call goes back to them, wherever they are by then.
         routines.onNews = { [phone] text, remote in if remote { phone.bring(news: text) } }
         phone.recent = { [unowned history] in history.recent(3) }
         return [
-            Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, Jobs(dive), Helpers(dive), Away(dive, phone), history,
+            Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, Jobs(dive), helpers, away, history,
         ]
     }()
 

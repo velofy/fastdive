@@ -68,7 +68,7 @@ struct TourTests {
     /// Nothing is left of the tour, and Claude has heard nothing of it.
     private func isOver() async -> Bool { await soon { tour.scene == nil && dive.guide == nil && dive.ink.isEmpty && dive.question == nil && dive.open == 0 } }
 
-    static let all = Script.Show.tour.scenes
+    nonisolated static let all = Script.Show.tour.scenes
 
     @Test func withoutAWordItGoesOnByItself() async {
         tour.start(.tour)
@@ -309,7 +309,7 @@ struct TourTests {
 
     // MARK: Where things go
 
-    static let displays = [(1024, 640), (1280, 800), (1512, 982), (1920, 1080), (3440, 1440), (3840, 2160), (1080, 1920)]
+    nonisolated static let displays = [(1024, 640), (1280, 800), (1512, 982), (1920, 1080), (3440, 1440), (3840, 2160), (1080, 1920)]
 
     @Test(arguments: displays) func everythingFits(_ w: Int, _ h: Int) {
         let display = CGRect(x: 0, y: 0, width: w, height: h)

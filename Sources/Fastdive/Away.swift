@@ -87,7 +87,7 @@ final class Away: Feature {
         for question in open where question.who != Script.practice {
             let began = since[question.ticket] ?? now
             since[question.ticket] = began
-            guard after > 0, phone.state == .on, !(sleeps && isNight) else { continue }
+            guard reaches else { continue }
             if let letter = phone.letters.open(in: [question]).first {
                 call(about: letter)
             } else if !texted.contains(question.ticket), texts.count < Self.most.texts {
@@ -102,6 +102,9 @@ final class Away: Feature {
             }
         }
     }
+
+    /// Whether a question goes to the phone now, if nobody answers it here.
+    var reaches: Bool { after > 0 && phone.state == .on && !(sleeps && isNight) }
 
     private var isNight: Bool {
         let hour = hour()
