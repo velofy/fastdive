@@ -105,6 +105,9 @@ struct Round {
     var said: [JSON] = []
     var text = ""
     var calls: [Call] = []
+
+    /// Nothing came of it that a person would hear or see.
+    var isEmpty: Bool { calls.isEmpty && text.isEmpty }
 }
 
 /// A request of the person, and all that was done for it.
@@ -145,6 +148,8 @@ public enum Trouble: Error, Equatable, Sendable {
     case busy, offline, broken, silent, blocked
     /// The longest answer ended before anything came of it.
     case cut
+    /// The model can't use tools, so it could only talk.
+    case tools
     /// The natural voice is not on this Mac, or it does not know this language.
     case absent, foreign
     case odd(String)
@@ -158,7 +163,8 @@ public enum Trouble: Error, Equatable, Sendable {
         case .key: "\(who) does not accept this key."
         case .shut: "\(who) does not let this key in. Its page tells you why."
         case .money: "This key has no credit left. Add some where you made the key."
-        case .model: "\(who) does not offer this model for your key."
+        case .model: "\(who) does not offer this model to you. Please choose another one."
+        case .tools: "This model can’t use tools, and Fastdive needs them. Please choose another one."
         case .limit: "That was too much for \(who) at once. Wait a minute and ask again."
         case .day: "This key has used up what \(who) gives it for a day."
         case .busy: "\(who) has too much to do right now. Please ask again."

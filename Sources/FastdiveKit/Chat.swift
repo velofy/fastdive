@@ -142,6 +142,8 @@ struct Chat: Provider {
         if !error["metadata"]["reasons"].items.isEmpty || says("content exists risk") { return .blocked }
         if status == 400, says("incorrect api key", "invalid api key") { return .key }
         if status == 400, says("model not exist", "invalid model") { return .model }
+        // Ollama, for a model that somebody typed.
+        if status == 400, says("does not support tools") { return .tools }
         switch status {
         case 401: return .key
         case 402: return .money

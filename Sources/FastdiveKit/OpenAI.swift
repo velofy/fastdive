@@ -155,7 +155,9 @@ private final class OpenAIReader: Reader {
         case "response.completed":
             return [.ends(nil)]
         case "response.incomplete":
-            return [.ends(event["response"]["incomplete_details"]["reason"].string == "content_filter" ? .blocked : nil)]
+            if event["response"]["incomplete_details"]["reason"].string == "content_filter" { return [.ends(.blocked)] }
+            // Also a call that was cut off never runs.
+            return [.ends(round.isEmpty || round.calls.isEmpty && at != nil ? .cut : nil)]
         case "response.failed":
             return [.ends(trouble(event["response"]["error"]))]
         case "error":

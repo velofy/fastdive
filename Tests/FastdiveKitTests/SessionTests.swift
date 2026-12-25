@@ -216,6 +216,7 @@ struct SessionTests {
                 Case(name: "529", steps: error(529, "overloaded_error"), words: Trouble.busy.words("Claude"), tries: 3),
                 Case(name: "error in the stream", steps: partly + [side.breaks("overloaded_error")], words: Trouble.busy.words("Claude")),
                 Case(name: "refusal", steps: partly + [side.ends("refusal")], words: Trouble.blocked.words("Claude")),
+                Case(name: "cut before a word", steps: [.head(200), side.ends("max_tokens")], words: Trouble.cut.words("Claude")),
                 Case(name: "drop", steps: partly + [.drop], words: Trouble.broken.words("Claude")),
                 Case(name: "short", steps: partly, words: Trouble.broken.words("Claude")),
                 Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("Claude"), tries: 3),
@@ -237,6 +238,7 @@ struct SessionTests {
                 Case(name: "503", steps: error(503, "service_unavailable"), words: Trouble.busy.words("Google"), tries: 3),
                 Case(name: "error in the stream", steps: partly + [side.breaks("api_error")], words: Trouble.busy.words("Google")),
                 Case(name: "blocked", steps: partly + [side.breaks("safety")], words: Trouble.blocked.words("Google")),
+                Case(name: "cut before a word", steps: [.head(200), .send(side.sse(#"{"interaction":{"id":"","status":"incomplete","object":"interaction"},"event_type":"interaction.completed"}"#))], words: Trouble.cut.words("Google")),
                 Case(name: "drop", steps: partly + [.drop], words: Trouble.broken.words("Google")),
                 Case(name: "short", steps: partly, words: Trouble.broken.words("Google")),
                 Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("Google"), tries: 3),
@@ -247,6 +249,7 @@ struct SessionTests {
                 answer(status, #"{"error":{"message":"\#(message) \#(secret)","type":"\#(type)","param":null,"code":\#(code.isEmpty ? "null" : "\"\(code)\"")}}"#)
             }
             func ends(_ event: String) -> [Mock.Step] { partly + [.send(side.sse(event))] }
+            let cut = #"{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}"#
             return [
                 Case(name: "401", steps: error(401, "invalid_api_key", "invalid_request_error", "Incorrect API key provided:"), words: "OpenAI does not accept this key."),
                 Case(name: "a key without the right", steps: error(401, "missing_scope", "invalid_request_error", "You have insufficient permissions."), words: Trouble.shut.words("OpenAI")),
@@ -269,6 +272,8 @@ struct SessionTests {
                 Case(name: "failed in a new way", steps: ends(#"{"type":"response.failed","response":{"status":"failed","error":{"code":"new_code","message":"secret detail"}}}"#), words: "OpenAI had a problem (new_code). Please ask again."),
                 Case(name: "refusal", steps: ends(#"{"type":"response.refusal.delta","item_id":"msg_1","output_index":1,"content_index":0,"delta":"I can’t"}"#) + [side.ends], words: Trouble.blocked.words("OpenAI")),
                 Case(name: "filter", steps: ends(#"{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}"#), words: Trouble.blocked.words("OpenAI")),
+                Case(name: "cut before a word", steps: [.head(200), .send(side.sse(cut))], words: Trouble.cut.words("OpenAI")),
+                Case(name: "cut in a call", steps: [.head(200), .send(side.sse(#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"c1","name":"act","arguments":""}}"#)), .send(side.sse(cut))], words: Trouble.cut.words("OpenAI")),
                 Case(name: "drop", steps: partly + [.drop], words: Trouble.broken.words("OpenAI")),
                 Case(name: "short", steps: partly, words: Trouble.broken.words("OpenAI")),
                 Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("OpenAI"), tries: 3),
@@ -289,6 +294,7 @@ struct SessionTests {
                 Case(name: "402", steps: error(402, "invalid_request_error", "Insufficient Balance"), words: Trouble.money.words("DeepSeek")),
                 Case(name: "403", steps: answer(403, #"{"code":"permission-denied","error":"no \#(secret)"}"#), words: Trouble.shut.words("DeepSeek")),
                 Case(name: "404", steps: error(404, "not_found"), words: Trouble.model.words("DeepSeek")),
+                Case(name: "model of Ollama without tools", steps: error(400, "api_error", "registry.ollama.ai/library/gemma:2b does not support tools"), words: Trouble.tools.words("DeepSeek")),
                 Case(name: "model of DeepSeek", steps: error(400, "invalid_request_error", "Model Not Exist"), words: Trouble.model.words("DeepSeek")),
                 Case(name: "model of Mistral", steps: answer(400, #"{"object":"error","message":"Invalid model: x","type":"invalid_model","param":null,"code":"1500"}"#), words: Trouble.model.words("DeepSeek")),
                 Case(name: "400", steps: error(400, "invalid_request_error"), words: "DeepSeek had a problem (400). Please ask again."),

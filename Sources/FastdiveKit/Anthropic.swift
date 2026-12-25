@@ -138,7 +138,8 @@ private final class AnthropicReader: Reader {
         case "message_delta":
             stop = event["delta"]["stop_reason"].string
         case "message_stop":
-            return [.event(event), .ends(stop == "refusal" ? .blocked : nil)]
+            let isCut = ["max_tokens", "model_context_window_exceeded"].contains(stop) && round.isEmpty
+            return [.event(event), .ends(stop == "refusal" ? .blocked : isCut ? .cut : nil)]
         case "error":
             return [.ends(Anthropic.trouble(event["error"]) ?? .odd(event["error"]["type"].string))]
         case "ping":

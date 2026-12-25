@@ -151,6 +151,7 @@ private final class GoogleReader: Reader {
             return close()
         case "interaction.completed":
             let status = event["interaction"]["status"].string
+            if status == "incomplete", round.isEmpty { return [.ends(.cut)] }
             return [.ends(["failed", "cancelled"].contains(status) ? .odd(status) : nil)]
         case "error":
             let code = event["error"]["code"].string
