@@ -111,7 +111,7 @@ struct SetupView: View {
             VStack(spacing: 0) {
                 choice
                 Divider()
-                if dive.brain == .code { claude } else { online }
+                if dive.brain.isProgram { program } else { online }
                 Divider()
                 SpeaksView()
                 Divider()
@@ -153,8 +153,6 @@ struct SetupView: View {
             Picker("Thinks with", selection: Binding { dive.brain } set: { setup.think(with: $0) }) {
                 ForEach(Brain.allCases, id: \.self) { Text($0.name) }
             }
-            .pickerStyle(.segmented)
-            .buttonSizing(.flexible)
             .labelsHidden()
             detail(dive.brain.goes)
         }
@@ -188,22 +186,24 @@ struct SetupView: View {
         }
     }
 
-    @ViewBuilder private var claude: some View {
+    /// The state of a program on this Mac.
+    @ViewBuilder private var program: some View {
+        let brain = dive.brain
         switch dive.link {
         case .ready:
-            row("Claude Code", "Connected, with Sonnet 5.6.", true) {}
+            row(brain.name, "Connected, with \(brain.model).", true) {}
         case .checking, .starting:
-            row("Claude Code", "Connecting…", false) { ProgressView().controlSize(.small) }
+            row(brain.name, "Connecting…", false) { ProgressView().controlSize(.small) }
         case .missing:
-            row("Claude Code", "Not on this Mac yet. This runs Anthropic’s installer in Terminal.", false) {
-                Button("Install") { setup.terminal(ClaudeCode.install) }
+            row(brain.name, "Not on this Mac yet. This installs it, in Terminal.", false) {
+                Button("Install") { setup.terminal(brain.install) }
             }
         case .signedOut:
-            row("Claude Code", "Sign in with your Claude account, in Terminal.", false) {
+            row(brain.name, "Sign in with your own account, in Terminal.", false) {
                 Button("Sign In") { setup.terminal(dive.signIn) }
             }
         case .offline(let why):
-            row("Claude Code", why.isEmpty ? "It does not start." : why, false) {
+            row(brain.name, why.isEmpty ? "It does not start." : why, false) {
                 Button("Try Again") { dive.connect() }
             }
         }

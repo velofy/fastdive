@@ -172,7 +172,7 @@ final class Dive {
     @ObservationIgnored private var session: Session?
     @ObservationIgnored private let hands = Hands()
     @ObservationIgnored let watch = Watch()
-    /// The path of Claude Code, or a key.
+    /// The path of the program, or a key.
     @ObservationIgnored private var means: String?
     @ObservationIgnored private var checking = false
     /// The person wants to talk, and the brain is still being looked for.
@@ -403,20 +403,21 @@ final class Dive {
         connect()
     }
 
-    /// Looks again, without a sign of it, while the person installs Claude Code or signs in.
+    /// Looks again, without a sign of it, while the person installs the program or signs in.
     func recheck() {
-        guard brain == .code, !checking else { return }
+        guard brain.isProgram, !checking else { return }
         checking = true
+        let brain = brain
         Task {
-            let found = await Task.detached { ClaudeCode.check() }.value
+            let found = await Task.detached { brain.check() }.value
             checking = false
-            guard brain == .code else { return }
+            guard brain == self.brain else { return }
             if found.state == .ready || (found.state == .signedOut) != (link == .signedOut) { connect() }
         }
     }
 
     /// The command that signs in, for Terminal.
-    var signIn: String { "'\(means ?? "claude")' auth login" }
+    var signIn: String { brain.signIn(means) }
 
     /// Starts over with an empty conversation.
     func forget() {
@@ -1243,10 +1244,10 @@ final class Dive {
             hide = c.hide
         case "offline":
             link = .offline(c.why ?? "")
-            if phase == .working { end("Claude Code does not start. See Setup in the menu.", .sorry) }
+            if phase == .working { end("\(brain.name) does not start. See Setup in the menu.", .sorry) }
         case "signin":
             link = .signedOut
-            if caller != nil { end("Claude Code on your Mac is signed out. Open Fastdive’s Setup there.", .sorry) }
+            if caller != nil { end("\(brain.name) on your Mac is signed out. Open Fastdive’s Setup there.", .sorry) }
             onSetup?()
         case "begin":
             ink.wipe(points: true)

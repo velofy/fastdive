@@ -64,6 +64,8 @@ public enum ClaudeCode {
 public final class ClaudeSession: Session {
     private let path: String
     private let folder: URL
+    /// The model that the person picked. Without one it is the engine's own.
+    private let model: String?
     private var process: Process?
     private var input: FileHandle?
     private let writer = DispatchQueue(label: "co.velofy.fastdive.write")
@@ -72,8 +74,8 @@ public final class ClaudeSession: Session {
     public var onLine: ((Data) -> Void)?
     public var onClose: ((String) -> Void)?
 
-    public init(path: String, folder: URL = FileManager.default.temporaryDirectory) {
-        (self.path, self.folder) = (path, folder)
+    public init(path: String, folder: URL = FileManager.default.temporaryDirectory, model: String? = nil) {
+        (self.path, self.folder, self.model) = (path, folder, model)
         // Writing to a process that just died must not take the app with it.
         signal(SIGPIPE, SIG_IGN)
     }
@@ -85,6 +87,8 @@ public final class ClaudeSession: Session {
         let p = Process()
         let (stdin, stdout, stderr) = (Pipe(), Pipe(), Pipe())
         p.executableURL = URL(fileURLWithPath: path)
+        var arguments = arguments
+        if let model, let i = arguments.firstIndex(of: "--model"), i + 1 < arguments.count { arguments[i + 1] = model }
         p.arguments = arguments
         p.environment = ClaudeCode.environment(for: path, adding: environment)
         p.currentDirectoryURL = folder

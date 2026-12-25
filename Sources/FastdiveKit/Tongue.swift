@@ -1,5 +1,8 @@
 import Foundation
 
+/// How a voice sounds.
+public enum Gender: String, CaseIterable, Sendable { case female, male }
+
 /// What Fastdive speaks with. The person chooses.
 public enum Tongue: String, CaseIterable, Sendable {
     case natural, openai, google, elevenlabs
@@ -74,6 +77,11 @@ public enum Tongue: String, CaseIterable, Sendable {
             return picked.flatMap { id in self == .natural && !voices.contains { $0.id == id } ? nil : id } ?? voices[0].id
         }
         nonmutating set { UserDefaults.standard.set(newValue, forKey: "voice.\(rawValue)") }
+    }
+
+    /// Whether a voice sounds like a man or a woman, when that is known.
+    public func gender(of id: String) -> Gender? {
+        self == .natural ? id.hasPrefix("F") ? .female : .male : nil
     }
 
     // MARK: Keys

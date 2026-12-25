@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var setupWindow: NSWindow?
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
+    private lazy var controls = Controls(dive, setup, phone) { [unowned self] in if NSApp.mainMenu == nil { NSApp.mainMenu = editing() } }
     /// They stand in the menu in this order.
     private lazy var features: [Feature] = {
         let routines = Routines(dive), history = History(dive), away = Away(dive, phone)
@@ -144,9 +145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let state = switch dive.link {
         case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Focus mode: listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
         case .checking, .starting: "Connecting to \(dive.brain.name)…"
-        case .missing: dive.brain == .code ? "Claude Code is not installed" : "\(dive.brain.name) needs a key"
-        case .signedOut: dive.brain == .code ? "Claude Code is signed out" : "\(dive.brain.name) does not accept the key"
-        case .offline: "Claude Code does not start"
+        case .missing: "\(dive.brain.name) \(dive.brain.isProgram ? "is not installed" : dive.brain == .other ? "is missing" : "needs a key")"
+        case .signedOut: "\(dive.brain.name) \(dive.brain.isProgram ? "is signed out" : "does not accept the key")"
+        case .offline: "\(dive.brain.name) does not start"
         }
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
@@ -172,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         features.forEach { $0.add(to: menu) }
         menu.addItem(.separator())
         add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
+        let panel = add(menu, "Control Panel…", #selector(openPanel))
+        panel.keyEquivalent = ","
         add(menu, "Setup…", #selector(openSetup))
         menu.addItem(.separator())
         add(menu, "About Fastdive", #selector(about))
@@ -228,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func careful() { dive.careful.toggle() }
     @objc private func hearsYes() { dive.hearsYes.toggle() }
     @objc private func openSetup() { dive.setUp() }
+    @objc private func openPanel() { controls.show() }
 
     @objc private func login() {
         let me = SMAppService.mainApp
