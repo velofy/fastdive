@@ -6,7 +6,7 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fastdive by Velofy: talk to your Mac and watch it work</title>
-<meta name="description" content="A small companion for the Mac. Say what you want: it looks at your screen, does it, draws on it and talks back. It runs on the Claude Code you already have, or on your own Claude, Google or OpenAI key. Free and open source.">
+<meta name="description" content="A small companion for the Mac. Say what you want: it looks at your screen, does it, draws on it and talks back. It thinks with your own Claude Code or Codex, with your key for any of eleven companies, or with a model on your Mac. Free and open source.">
 <link rel="canonical" href="https://fastdive.velofy.co/">
 <meta name="author" content="Velofy">
 <meta name="theme-color" content="#f7f4ec" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1a1712" media="(prefers-color-scheme: dark)">
@@ -18,8 +18,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/parkinsans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="tokens.css?v=9bffac8f"><link rel="stylesheet" href="style.css?v=bc759bda">
-<script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=7885ab1a"></script><script type="module" src="scenes.js?v=d4f6dd8c"></script>
+<link rel="stylesheet" href="tokens.css?v=66626896"><link rel="stylesheet" href="style.css?v=eca1bb56">
+<script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=60d1d6cf"></script><script type="module" src="scenes.js?v=1a1b9a47"></script>
 </head>
 <body>
 <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><defs>
@@ -135,13 +135,55 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </dl>
 </section>
 
+<section class="minds panel" id="models" data-ink="listening" data-free="corner" aria-labelledby="h-minds">
+  <canvas class="field" aria-hidden="true"></canvas>
+  <div class="wrap">
+  <h2 id="h-minds">Bring your own&nbsp;AI</h2>
+  <div class="names" role="group" aria-label="What it can think with">
+    <button type="button" aria-pressed="true" data-need="Your Claude plan" data-to="Anthropic" data-with="Sonnet 5.6">Claude&nbsp;Code</button>
+    <button type="button" data-need="Your ChatGPT plan" data-to="OpenAI" data-with="">Codex</button>
+    <button type="button" data-with="Sonnet 5.6">Anthropic</button>
+    <button type="button" data-with="GPT-6.1 Terra">OpenAI</button>
+    <button type="button" data-with="Gemini Helium">Google</button>
+    <button type="button" data-with="">DeepSeek</button>
+    <button type="button" data-with="">Together&nbsp;AI</button>
+    <button type="button" data-with="">Groq</button>
+    <button type="button" data-with="">Mistral</button>
+    <button type="button" data-with="">xAI</button>
+    <button type="button" data-with="">OpenRouter</button>
+    <button type="button" data-with="">Fireworks</button>
+    <button type="button" data-with="">Cerebras</button>
+    <button type="button" data-need="Ollama or LM Studio" data-to="Nowhere but your&nbsp;Mac" data-with="Any that you&nbsp;have">A&nbsp;model on your&nbsp;Mac</button>
+    <button type="button" data-need="Its address, maybe a&nbsp;key" data-to="That address" data-with="Any that it&nbsp;offers">Any&nbsp;other address</button>
+  </div>
+  <dl class="needs-js" aria-live="polite">
+    <div><dt>You need</dt><dd data-fact="need">Your Claude plan</dd></div>
+    <div><dt>Your words and screen go to</dt><dd data-fact="to">Anthropic</dd></div>
+    <div><dt>You start with</dt><dd data-fact="with">Sonnet 5.6</dd></div>
+  </dl>
+  <div class="set">
+    <div>
+      <h3>A voice you like</h3>
+      <p>Say “use a female voice”, or a male one. It’s free, and it runs on your&nbsp;Mac.</p>
+      <div class="asks needs-js" role="group" aria-label="Hear a voice">
+        <button type="button" data-voice="female"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 2.500v9l7-4.500Z"/></svg>Female</button>
+        <button type="button" data-voice="male"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 2.500v9l7-4.500Z"/></svg>Male</button>
+      </div>
+    </div>
+    <div>
+      <h3>One control&nbsp;panel</h3>
+      <p>All of it is in one window. Say “open the control panel”, or press <span class="whole">Command-comma</span>.</p>
+    </div>
+  </div>
+</div></section>
+
 <section class="where wrap" aria-labelledby="h-where">
   <h2 id="h-where">Your voice stays <span class="mark">on your&nbsp;Mac</span></h2>
   <p class="sound" aria-hidden="true">Open my notes</p>
   <div class="facts">
     <details class="fold" open data-first><summary><h3>Your voice</h3></summary><p>It becomes text on your Mac. The sound goes nowhere, and words that aren’t for Fastdive are dropped. It can mistake a sentence for a request, and then your model sees it too. Say “focus mode”, and it waits for its&nbsp;name.</p></details>
     <details class="fold" open data-first><summary><h3>Your screen</h3></summary><p>A picture and a list of its controls go to the model you chose, when you ask and after its steps.</p></details>
-    <details class="fold" open><summary><h3>Your choice</h3></summary><p>It thinks with your own Claude Code, or with your Claude, Google or OpenAI key. It speaks 31 languages with one natural voice that runs on your Mac, for free. OpenAI, Google and ElevenLabs work too. Keys stay in your Keychain.</p></details>
+    <details class="fold" open><summary><h3>Your choice</h3></summary><p>It thinks with your own plan, your own key, or a model on your Mac, which keeps your words and your screen there. A key stays in your Keychain and goes only to its own&nbsp;company. The voice runs on your Mac, in 31&nbsp;languages.</p></details>
     <details class="fold" open><summary><h3>Afterwards</h3></summary><p>A list of what it did stays on your Mac for up to 30 days. Clear it, or turn it off. Pictures are saved only when you ask. Nothing goes to us.</p></details>
   </div>
 </section>
@@ -159,7 +201,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </dl>
   <ol>
     <li><h3>Install it</h3><p>Paste one of the lines into Terminal and press Return.</p></li>
-    <li><h3>Let it in</h3><p>It finds your Claude Code, or takes your key. Allow the microphone, Accessibility and Screen Recording.</p></li>
+    <li><h3>Let it in</h3><p>It finds your Claude Code or Codex, or takes your key. Allow the microphone, Accessibility and Screen Recording.</p></li>
     <li><h3>Say it</h3><p>“Fastdive, open my notes.” It’s always listening, until you turn that off in the menu.</p></li>
   </ol>
   <div class="prompt">
@@ -209,14 +251,14 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
       <h3>Free</h3>
       <p class="price">$0</p>
       <p class="small">The whole app, open source</p>
-      <ul><li>Thinks with your Claude Code or your&nbsp;own&nbsp;key</li><li>Ten voices, in 31 languages</li><li>No limits from us</li></ul>
+      <ul><li>Thinks with your own plan, key or&nbsp;model</li><li>Ten voices, in 31 languages</li><li>No limits from us</li></ul>
       <button type="button" class="btn quiet needs-js send" data-send><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#send"/></svg><span>Send to my Mac</span></button><button type="button" class="btn quiet needs-js at-mac" data-copy="#line" data-then="Paste it into Terminal."><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy to install</span></button>
     </li>
     <li>
       <h3>Pro</h3>
       <p class="price">$20 <span>a month</span></p>
       <p class="small">Or $16 a month, billed yearly</p>
-      <ul><li>Everything in Free</li><li>The AI is included: no key, no Claude plan</li><li>Faster answers</li><li>A memory</li></ul>
+      <ul><li>Everything in Free</li><li>The AI is included: no key, no other&nbsp;plan</li><li>Faster answers</li><li>A memory</li></ul>
       <a class="btn" href="https://cal.com/anishfyi" aria-label="Book a call about Pro">Book a call</a>
     </li>
     <li>
@@ -240,7 +282,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
 <footer class="foot"><div class="wrap">
   <a class="velofy" href="https://velofy.co/"><svg width="30" height="30" aria-hidden="true" focusable="false"><use href="#velofy"/></svg>Made by Velofy</a>
   <nav aria-label="More from Velofy"><a href="https://recoon.velofy.co/">Recoon</a><a href="https://recuva.velofy.co/">Recuva</a><a href="https://velofy.co/open-source/">All open source</a></nav>
-  <p class="small">© 2026 Velofy. Apache License 2.0. Not affiliated with Anthropic, Google, OpenAI, ElevenLabs or Apple.</p>
+  <p class="small">© 2026 Velofy. Apache License 2.0. Not affiliated with Apple, Anthropic, OpenAI, Google or any other company named here.</p>
 </div></footer>
 
 <dialog class="question" aria-labelledby="h-question">

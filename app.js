@@ -178,6 +178,10 @@ export async function lend(place, work) {
   return perform(mine => { appear(place); return work(mine) })
 }
 
+/** For what somebody asks for down there: the small mascot drops what it does and comes. */
+export const take = (place, work, mood) => perform(mine => { appear(place, mood); return work(mine) })
+export const loud = much => { small.voice = much }
+
 /** Calls `each` with 0 to 1 while `ms` pass. */
 export async function over(mine, ms, each) {
   for (let start = performance.now(), t = 0; t < 1;) {

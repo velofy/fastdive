@@ -1,5 +1,5 @@
 /* What happens further down the page, when it comes into view. */
-import { $, all, fly, lend, move, over, pause, say, scribble, still, stop, trace, underline, wait } from './app.js?v=7885ab1a'
+import { $, all, fly, lend, loud, middle, move, over, pause, say, scribble, still, stop, take, trace, underline, wait } from './app.js?v=60d1d6cf'
 
 /** Calls `back` once, when `el` is well inside the window. */
 const enter = (el, back, threshold = .9) => {
@@ -14,23 +14,85 @@ const shape = (name, more = {}) => {
 
 // The mascot comes by and underlines a word. When it is busy, the line draws itself.
 
-for (const word of all('.mark')) {
+const line = () => {
   const sheet = shape('svg', { class: 'line off', 'aria-hidden': 'true', focusable: 'false', preserveAspectRatio: 'none' })
   sheet.append(shape('path', { class: 'edge' }), shape('path'))
+  return sheet
+}
+/** Lays the line under all of `sheet`, and says how. */
+const under = sheet => {
+  const { width: w, height: h } = sheet.getBoundingClientRect()
+  sheet.setAttribute('viewBox', `0 0 ${w} ${h}`)
+  return underline(w, h)
+}
+/** Without the mascot, the line draws itself. */
+const alone = (sheet, points) => { for (const line of trace(sheet, points)) { line.classList.add('alone'); line.getBoundingClientRect(); line.style.strokeDashoffset = 0 } }
+
+for (const word of all('.mark')) {
+  const sheet = line()
   word.append(sheet)
   enter(word, async () => {
-    const { width: w, height: h } = word.getBoundingClientRect(), points = underline(w, h)
-    sheet.setAttribute('viewBox', `0 0 ${w} ${h}`)
-    const there = word.getBoundingClientRect()
+    const points = under(sheet), there = word.getBoundingClientRect()
     const drawn = await lend([innerWidth, there.top + 180], async mine => {
       await fly(mine, word, [0, 1], 560)
       await scribble(mine, sheet, points, 520)
       await fly(mine, word, [1.25, 1.5], 420)
       await pause(mine, 200)
     })
-    if (!drawn) for (const line of trace(sheet, points)) { line.classList.add('alone'); line.getBoundingClientRect(); line.style.strokeDashoffset = 0 }
+    if (!drawn) alone(sheet, points)
   })
 }
+
+// What it thinks with: the mascot underlines the name that somebody presses, and the facts follow.
+
+const names = all('.names button'), chosen = line()
+const choose = name => {
+  for (const other of names) other.setAttribute('aria-pressed', other === name)
+  const who = name.textContent
+  for (const [fact, text] of [['need', `A key from ${who}`], ['to', who], ['with', '']]) $(`[data-fact="${fact}"]`).textContent = name.dataset[fact] ?? text
+  chosen.classList.add('off')
+  for (const path of all('path', chosen)) path.classList.remove('alone')
+  name.append(chosen)
+  return under(chosen)
+}
+for (const name of names) name.addEventListener('click', async () => {
+  const points = choose(name), r = name.getBoundingClientRect()
+  if (still.matches || !await take([r.left - 40, r.bottom + 90], async mine => {
+    await fly(mine, name, [0, 1], 260)
+    await scribble(mine, chosen, points, 420)
+    await pause(mine, 900)
+  }) && name.contains(chosen)) alone(chosen, points)
+})
+enter(names[0], async () => {
+  if (chosen.isConnected) return
+  const points = choose(names[0])
+  if (!await lend([innerWidth, names[0].getBoundingClientRect().top + 180], async mine => {
+    await fly(mine, names[0], [0, 1], 560)
+    await scribble(mine, chosen, points, 420)
+    await pause(mine, 500)
+  }) && names[0].contains(chosen)) alone(chosen, points)
+})
+// Lines are drawn for one width of the window.
+addEventListener('resize', () => { const name = chosen.parentElement; if (name) alone(chosen, choose(name)) })
+
+// The two voices are the app's own, made on a Mac. Escape stops them, as it stops the mascot.
+
+for (const b of all('[data-voice]')) b.addEventListener('click', async () => {
+  const sound = new Audio(`assets/voice-${b.dataset.voice}.m4a`), [x, y] = middle(b)
+  if (b.getAttribute('aria-pressed') === 'true') return stop()
+  await take([x, y + 34], async mine => {
+    b.setAttribute('aria-pressed', 'true')
+    try {
+      await sound.play()
+      for (const text of ['This is how I sound now.', 'What shall we do first?']) {
+        say(text)
+        for (let n = 0; n < 11; n++) { loud(.3 + Math.random() * .7); await pause(mine, 150) }
+      }
+      while (!sound.ended) await pause(mine, 60)
+    } catch (e) { if (e.name === 'NotAllowedError' || e.name === 'NotSupportedError') say('No sound here.'); else throw e }
+    finally { sound.pause(); loud(0); b.removeAttribute('aria-pressed') }
+  })
+})
 
 // The recording plays while it is on the screen. The sentence follows it: what is heard lights up, what is done gets a line.
 

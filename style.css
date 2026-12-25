@@ -141,11 +141,30 @@ html:not(.js) .needs-js { display: none !important; }
 .stop pre { margin: var(--space-md) 0; padding: var(--space-lg); overflow-x: auto; border-radius: var(--radius-inner); background: var(--color-field-deep); font: 400 0.875rem/1.6 var(--font-code); }
 
 /* What to say, and what happens while you do something else */
-.mean { display: grid; gap: var(--space-2xl); padding-top: var(--section-gap); }
+.mean { display: grid; gap: var(--space-2xl); padding-block: var(--section-gap); }
 .mean h2 { max-width: 17ch; }
 .mean dl div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs) var(--space-2xl); align-items: baseline; padding-block: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
 .mean dt { max-width: 26ch; font-size: var(--text-title); font-weight: 500; line-height: 1.25; letter-spacing: -0.015em; text-indent: -0.42em; }
 .mean dd { max-width: 44ch; color: var(--color-muted); text-wrap: balance; }
+
+/* What it thinks with. The names are the picture: the mascot underlines the one you press, and the facts under them change. */
+.minds { background: var(--field-listening); }
+.minds .wrap { display: grid; gap: var(--space-2xl); padding-block: var(--section-gap); }
+.names { display: flex; flex-wrap: wrap; gap: 0 0.75em; margin-left: -0.06em; font-size: var(--text-names); font-weight: 650; line-height: 1.1; letter-spacing: var(--tracking-display); }
+.names button { position: relative; min-height: 44px; padding: 0.16em 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-align: left; }
+.js .names button { color: var(--color-field-faint); cursor: pointer; transition: color var(--dur-short) var(--ease-out); }
+.js .names button:is(:hover, [aria-pressed="true"]) { color: var(--color-field); }
+.names .line { inset: 0.16em 0 auto; height: calc(100% - 0.32em); }
+.minds dl, .set { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-lg) var(--gap-columns); }
+.minds dl div { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-field-rule); }
+.minds dt { font-size: var(--text-sm); color: var(--color-field-muted); }
+.minds dd { min-height: 1.35em; font-size: var(--text-title); font-weight: 550; line-height: 1.35; letter-spacing: -0.015em; color: var(--color-field); text-wrap: balance; }
+.set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.set > div { display: grid; align-content: start; gap: var(--space-xs); }
+.set p { max-width: 40ch; color: var(--color-field-muted); }
+.whole { white-space: nowrap; }
+.set .asks button { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.set .asks { margin-top: var(--space-sm); }
 
 .where { display: grid; gap: var(--space-2xl); padding-block: var(--section-gap); }
 .sound { max-width: none; font-size: clamp(2.125rem, 8.6vw, 7.75rem); font-weight: 650; line-height: 1.1; letter-spacing: var(--tracking-display); min-height: 1.1em; white-space: nowrap; }
@@ -300,7 +319,11 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
   .run { position: absolute; left: -14%; top: -14%; width: 128%; max-width: none; border-radius: 0; }
   .replay { right: var(--space-sm); bottom: var(--space-sm); }
 
-  .lists, .facts, .more, .get ol, .said dl, .mean dl div { grid-template-columns: minmax(0, 1fr); }
+  .lists, .facts, .more, .get ol, .said dl, .mean dl div, .minds dl, .set { grid-template-columns: minmax(0, 1fr); }
+  .minds .wrap { gap: var(--space-xl); }
+  .minds dl { gap: var(--space-md); }
+  .minds dl div { padding-top: var(--space-sm); }
+  .set { gap: var(--space-xl); }
   .mean, .where, .pricing .wrap { gap: var(--space-xl); }
   .mean dt { text-indent: 0; }
   .get ol, .lists, .said dl { gap: var(--space-lg); }
