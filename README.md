@@ -238,7 +238,7 @@ Paste a key, and Fastdive asks its company whether it works, for free. Then it's
 | [Fireworks](https://app.fireworks.ai/settings/users/api-keys) | DeepSeek V4.1 Flash | [Doesn't keep them](https://docs.fireworks.ai/guides/security_compliance/data_handling) unless you allow it. |
 | [Cerebras](https://cloud.cerebras.ai) | Qwen3.8 27B | [Doesn't keep them](https://www.cerebras.ai/privacy-policy). |
 
-That's what their own pages said in December 2026. Some keep words longer if the law or a case of misuse asks for it. A name leads to where you make a key.
+That's what their own pages said in December 2026. Some keep words longer if the law or a case of misuse asks for it. A name leads to where you make a key. In the app, Anthropic is called Claude API, and Google is Google Gemini.
 
 With Claude Code or Codex, the settings of your own account count. On a personal plan, both may train on your words while that is on: look at [Claude](https://claude.ai/settings/data-privacy-controls) and [ChatGPT](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt). At ChatGPT, it's on until you turn it off.
 
