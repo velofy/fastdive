@@ -265,6 +265,19 @@ struct DiveTests {
         #expect(await soon { mac.steps == ["Click New Note"] })
     }
 
+    /// Somebody calls it in the middle of work, and picks another brain in the menu then.
+    @Test func anotherSessionEndsTheWorkOfTheOld() async {
+        await work()
+        hear("Fastdive")
+        #expect(dive.phase == .listening)
+        dive.reconnect()
+        #expect(await soon { dive.link == .ready })
+        #expect(dive.phase == .idle && mac.requests.count == 1)
+        mac.go()
+        hear("Fastdive, what is on my screen")
+        #expect(await soon { mac.requests.count == 2 })
+    }
+
     @Test func nobodyAnswers() async {
         #expect(await dive.ask(.init(title: "Push to main?", patience: 0.1)) == nil)
         #expect(dive.question == nil && dive.open == 0)

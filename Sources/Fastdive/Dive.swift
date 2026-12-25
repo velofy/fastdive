@@ -397,6 +397,8 @@ final class Dive {
 
     /// Lets go of the session, because the brain or its key is another one now.
     func reconnect() {
+        // Called in the middle of work, it would go on with it, and the old session would stay.
+        if paused { stop() }
         if phase == .listening { leave() } else { stop() }
         engine.event("rest")
         // No session starts before the new one is found, or a key could go to the wrong place.
