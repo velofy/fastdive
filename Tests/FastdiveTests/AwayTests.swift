@@ -79,7 +79,7 @@ final class AwayTests {
     @Test func aYesByTextCounts() async {
         async let answer = dive.ask(push)
         await out(1)
-        #expect(stand[0] == "Claude Code asks: Push to main?\n\nsends 3 commits to GitHub\n\ngit push origin main\n\nReply yes or no.")
+        #expect(stand[0] == "Claude Code asks: Push to main?\n\ngit push origin main\n\nsends 3 commits to GitHub\n\nReply yes or no.")
         #expect(dive.question?.title == "Push to main?")
         stand.text("Yes")
         #expect(await answer == true)
@@ -323,7 +323,7 @@ final class AwayTests {
     @Test func itsOwnQuestionGoesOutAndSoDoesTheResult() async {
         await order()
         await out(1)
-        #expect(stand[0] == "Fastdive on your Mac asks: Pay or order?\n\npays 499 rupees to Amazon\n\nPlace Order\n\nReply yes or no.")
+        #expect(stand[0] == "Fastdive on your Mac asks: Pay or order?\n\nPlace Order\n\nAs I read it: pays 499 rupees to Amazon\n\nReply yes or no.")
         stand.text("yes")
         #expect(await soon { mac.steps == ["Click Place Order"] })
         mac.ends("It's ordered.")
@@ -542,11 +542,21 @@ struct LettersTests {
         let q = question(1), letter = letters.add(q)
         #expect(means(letters, "yes", [q]) == "unclear [1]")
         letters.went([letter], true)
-        for yes in ["yes", "Yes!", "y", "ok", "Go ahead", "haan", "yes \(letter.number)", "\(letter.number) yes"] { #expect(means(letters, yes, [q]) == "1 true", "\(yes)") }
+        for yes in ["yes", "Yes!", "y", "Go ahead", "haan", "yes \(letter.number)", "\(letter.number) yes"] { #expect(means(letters, yes, [q]) == "1 true", "\(yes)") }
         for no in ["no", "No, don’t", "stop", "ok but not now", "no \(letter.number)"] { #expect(means(letters, no, [q]) == "1 false", "\(no)") }
-        for odd in ["nice", "got it", "I see", "yes 5", "yes for 200 dollars"] { #expect(means(letters, odd, [q]) == "unclear [1]", "\(odd)") }
+        for odd in ["ok", "ok \(letter.number)", "nice", "got it", "I see", "yes 5", "yes for 200 dollars"] { #expect(means(letters, odd, [q]) == "unclear [1]", "\(odd)") }
         for other in ["what does it cost", "yes and then also open the second one", "open Safari", ""] { #expect(means(letters, other, [q]) == "other", "\(other)") }
         #expect(means(letters, "yes", [q], after: 1) == "unclear [1]")
+    }
+
+    /// It wrote something else since then, which the yes can be about too.
+    @Test func aYesToAnotherTextIsNone() {
+        var letters = Letters()
+        let q = question(1), letter = letters.add(q)
+        letters.went([letter], true)
+        letters.said = Date() + 1
+        #expect(means(letters, "yes", [q]) == "unclear [1]")
+        #expect(means(letters, "yes \(letter.number)", [q]) == "1 true")
     }
 
     @Test func anAnswerStaysWithItsQuestion() {

@@ -152,6 +152,10 @@ final class PromptsTests {
         hear("yes")
         #expect(await soon { dive.question?.detail == "Pay 4999 rupees?" })
         #expect(screen.pressed.isEmpty)
+        // This one can still be for the question before.
+        hear("yes")
+        #expect(await quiet())
+        try? await Task.sleep(for: .seconds(1))
         hear("yes")
         #expect(await soon { screen.pressed == ["OK"] })
     }

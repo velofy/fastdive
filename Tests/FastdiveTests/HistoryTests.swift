@@ -74,6 +74,19 @@ final class HistoryTests {
         #expect(Ledger(file).deeds.map(\.report) == history.ledger.deeds.map(\.report))
     }
 
+    @Test func roomTalkLeavesNoTrace() async {
+        await ask("write my list", #"{"do":"click","id":1}"#)
+        #expect(await soon { last?.acts.count == 1 })
+        mac.ends("Done.")
+        hear("open the door for Ravi")
+        #expect(await soon { mac.requests.count == 2 })
+        #expect(history.ledger.deeds.count == 2)
+        mac.ends("aside")
+        #expect(await soon { history.ledger.deeds.count == 1 })
+        #expect(last?.asked == "write my list" && Ledger(file).deeds.map(\.asked) == ["write my list"])
+        #expect((try? String(contentsOf: file, encoding: .utf8))?.contains("Ravi") == false)
+    }
+
     @Test func aStepThatNeverRanIsThereWithoutItsText() async {
         mac.screen["nodes"] = [["i": 3, "r": "AXTextField", "s": "AXSecureTextField", "n": "Password", "x": 10, "y": 10, "w": 80, "h": 20]]
         await ask("sign me in", #"{"do":"click","id":99},{"do":"type","text":"hunter2"}"#)
@@ -257,6 +270,7 @@ final class HistoryTests {
     // MARK: Masks
 
     @Test(arguments: [
+        ("the password is correct horse battery staple", "battery staple"), ("DB_PASS=hunter22 make", "hunter22"), ("REDIS_AUTH=abcde run", "abcde"),
         ("pay with 4111 1111 1111 1111 please", "4111"), ("5500-0000-0000-0004", "5500"), ("card 378282246310005", "3782"), ("my code is 482913", "482913"), ("the OTP is 4821", "4821"), ("code 4 8 2 9", "4 8 2 9"),
         ("G-code: 482-913", "482"), ("type 482 913 there", "482 913"), ("the password is hunter2, type it", "hunter2"), ("password: swordfish", "swordfish"), ("my pin 1234", "1234"), ("cvv 123", "123"),
         ("export KEY=sk-ant-api03-abcdefGHIJKL", "abcdef"), ("ghp_16C7e42F292c6912E7710c838347Ae178B4a", "16C7"), ("AKIAIOSFODNN7EXAMPLE", "IOSF"), ("https://x.co/a?token=abc123", "abc123"),

@@ -77,7 +77,7 @@ final class Phone: Caller {
             switch note {
             case .asked(let text, _): self?.doing = (text, "")
             case .step(let label, _, _): self?.doing?.step = label
-            case .done: self?.doing = nil
+            case .done, .aside: self?.doing = nil
             case .answered(let question, let yes): self?.letters.over(question, yes)
             }
         }
@@ -367,8 +367,9 @@ final class Phone: Caller {
         told = question
         dive.hold(question, for: 300)
         if question.grave, letters.open(in: [question]).isEmpty { Task { await put([question]) } }
-        let what = question.about.isEmpty ? question.detail : question.about
-        return "\(question.who.isEmpty ? "I have a question for you:" : "\(question.who) asks:") \(question.title) \(what.isEmpty ? "" : "\(what.prefix(160)). ")"
+        let (start, isCut) = question.start(240)
+        let what = [start, isCut ? "There is more of it" : "", question.reading].filter { !$0.isEmpty }.map { "\($0). " }.joined()
+        return "\(question.who.isEmpty ? "I have a question for you:" : "\(question.who) asks:") \(question.title) \(what)"
             + (question.grave ? "I’ve texted you. Reply yes there." : "Say yes or no.")
     }
 

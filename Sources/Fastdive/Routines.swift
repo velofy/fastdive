@@ -269,7 +269,7 @@ final class Routines: Feature, Caller {
             if !run.asked || run.routine.once { past(run.routine) }
         case .step(_, _, let why): self.run?.stuck = why
         case .done(_, let ok): self.run?.ok = ok
-        case .answered: break
+        case .answered, .aside: break
         }
     }
 

@@ -50,6 +50,13 @@ final class Ledger {
         if size > most * 2 { rewrite() } else { prune() }
     }
 
+    /// Forgets one, also in the file.
+    func drop(_ id: UUID) {
+        let count = deeds.count
+        deeds.removeAll { $0.id == id }
+        if deeds.count != count { rewrite() }
+    }
+
     func clear() {
         deeds = []
         (size, torn) = (0, false)

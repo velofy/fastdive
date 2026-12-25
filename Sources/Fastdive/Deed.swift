@@ -137,6 +137,10 @@ enum Mask {
 
     /// The last group of each is what goes.
     private static let rules: [NSRegularExpression] = [
+        // A password can be several words, so all of the sentence goes.
+        #"(?i)(?:\bpass(?:word|code|phrase)|\bpasswort|\bkennwort|\bpwd|पासवर्ड)\b["”’]?\s+(?:is|hai|ist|है)\s+["“‘]?(.+?)(?=[.!?](?:\s|$)|\n|$)"#,
+        // "DB_PASS=…"
+        #"(?i)\b(?:\w+[_-])?(?:pass|passwd|password|pwd|secret|token|key|auth|credentials?)\s*=\s*["']?([^\s"']+)"#,
         // "The password is …", "token=…"
         #"(?i)\b(?:pass(?:word|code|phrase)|passwort|kennwort|pwd|secret|token|api[ _-]?key)\b["”’]?(?:\s+(?:is|hai|to|as)\s+|\s*[:=]\s*)["“‘]?(\S+)"#,
         // "Code 4 8 2 9", "PIN is 1234"

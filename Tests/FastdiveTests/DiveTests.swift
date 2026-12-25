@@ -111,6 +111,37 @@ struct DiveTests {
         #expect(await soon { mac.steps == ["Open Safari"] })
     }
 
+    /// The recognizer changes its mind about the first words, so they opened the ear by mistake.
+    @Test func aSentenceThatTurnsOutToBeTalkIsLeft() async {
+        dive.voice.began = Date()
+        dive.voice.onWords?("open is a")
+        #expect(dive.phase == .listening)
+        dive.voice.onPause?("Apple is a big")
+        dive.voice.onEnd?("Apple is a big")
+        #expect(dive.phase == .idle && dive.words.isEmpty)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(mac.requests.isEmpty)
+    }
+
+    /// Claude finds that the words are not for it. Nothing shows, and the ear is closed to what follows.
+    @Test func roomTalkEndsWithoutAWord() async {
+        hear("open the door for Ravi")
+        #expect(await soon { mac.requests.count == 1 })
+        #expect(mac.requests[0].contains("They did not say your name"))
+        mac.ends("aside")
+        #expect(await soon { dive.phase == .idle })
+        #expect(dive.words.isEmpty)
+        hear("he said it was too late for that")
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(dive.phase == .idle && mac.requests.count == 1)
+    }
+
+    @Test func withItsNameNothingIsRoomTalk() async {
+        hear("Fastdive, open the door for Ravi")
+        #expect(await soon { mac.requests.count == 1 })
+        #expect(!mac.requests[0].contains("They did not say your name"))
+    }
+
     @Test func aSpokenYesPays() async {
         await order()
         #expect(dive.question?.title == "Pay or order?" && dive.question?.detail == "Place Order" && dive.question?.about == "pays 499 rupees to Amazon")
@@ -148,6 +179,25 @@ struct DiveTests {
         #expect(dive.question != nil && mac.steps.isEmpty)
         hear("Fastdive, yes")
         #expect(await soon { mac.steps == ["Click Place Order"] })
+    }
+
+    /// A double click, or a yes that comes late, is not for the question that took the place of the first.
+    @Test func aYesDoesNotReachTheNextQuestion() async {
+        let first = Task { await dive.ask(.init(title: "Push?")) }
+        #expect(await soon { dive.question != nil })
+        let second = Task { await dive.ask(.init(title: "Delete all?")) }
+        #expect(await soon { dive.open == 2 })
+        let old = dive.question!
+        dive.click(true, on: old)
+        #expect(await first.value == true)
+        #expect(await soon { dive.question?.title == "Delete all?" })
+        dive.click(true, on: old)
+        dive.click(true, on: dive.question!)
+        hear("yes")
+        #expect(dive.question?.title == "Delete all?")
+        try? await Task.sleep(for: .seconds(1))
+        dive.click(true, on: dive.question!)
+        #expect(await second.value == true)
     }
 
     @Test func aSpokenYesCanBeOff() async {

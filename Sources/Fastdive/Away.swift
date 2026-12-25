@@ -161,7 +161,7 @@ struct Letters {
             let q = question
             let who = q.who.isEmpty ? own ? "" : "Fastdive on your Mac asks: " : "\(q.who) asks: "
             let detail = q.detail.count > 900 ? q.detail.prefix(900) + "…\n(This is only the start of it.)" : q.detail
-            return [who + q.title, q.about, detail, plain ? "Reply yes or no." : "Reply yes \(number) or no \(number)."].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            return [who + q.title, detail, q.reading, plain ? "Reply yes or no." : "Reply yes \(number) or no \(number)."].filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
     }
 
@@ -224,14 +224,18 @@ struct Letters {
     func meaning(of text: String, at: Date, waiting: [Dive.Question]) -> Meaning {
         let open = open(in: waiting), answer = Self.answer(in: text)
         guard answer != .other else { return .other }
+        // For a payment or a delete, "ok" is not enough.
+        func isSure(_ letter: Letter) -> Bool { ![.unsure, .other].contains(Self.answer(in: text, grave: letter.question.grave)) }
         if let number = text.split(whereSeparator: { !$0.isNumber }).first.flatMap({ Int($0) }) {
             guard answer != .unsure, let letter = all.last(where: { $0.number == number }) else { return open.isEmpty ? .other : .unclear(open) }
             if letter.answered != nil { return letter.yes == (answer == .yes) ? .again : .late(letter) }
-            return open.contains { $0.number == number } ? .answer(letter, answer == .yes) : .late(letter)
+            guard open.contains(where: { $0.number == number }) else { return .late(letter) }
+            return isSure(letter) ? .answer(letter, answer == .yes) : .unclear([letter])
         }
         if let only = open.first {
-            let sure = open.count == 1 && only.plain && all.last?.number == only.number && at > only.sent + margin
-            return sure && answer != .unsure ? .answer(only, answer == .yes) : .unclear(open)
+            // After something else that it wrote, a yes can be about that.
+            let sure = open.count == 1 && only.plain && all.last?.number == only.number && at > only.sent + margin && said < only.sent
+            return sure && isSure(only) ? .answer(only, answer == .yes) : .unclear(open)
         }
         // Whatever it wrote last is what they answer.
         guard answer != .unsure, let last = all.last, !(said > last.sent && at > said + margin) else { return .other }
@@ -244,9 +248,9 @@ struct Letters {
     enum Answer { case other, no, yes, unsure }
 
     /// "Nice" and "I see" may be a yes, so they are none.
-    static func answer(in text: String) -> Answer {
+    static func answer(in text: String, grave: Bool = false) -> Answer {
         let words = text.filter { !$0.isNumber }
-        switch Talk.answer(words, grave: false) {
+        switch Talk.answer(words, grave: grave) {
         case .yes: return .yes
         case .no: return .no
         case .other:

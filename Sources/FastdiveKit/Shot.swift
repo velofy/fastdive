@@ -42,7 +42,8 @@ public struct Shot: @unchecked Sendable {
               let screen = content.displays.first(where: { CGDisplayBounds($0.displayID) == display }),
               let sheet = content.windows.first(where: { $0.windowID == paper }) else { return nil }
         let own = getpid()
-        let out = content.applications.filter { $0.processID == own || hide.contains($0.bundleIdentifier) }
+        // A notification can show a code, so none is in it.
+        let out = content.applications.filter { $0.processID == own || hide.contains($0.bundleIdentifier) || Cover.popsUp($0.bundleIdentifier) }
         let filter = SCContentFilter(display: screen, excludingApplications: out, exceptingWindows: [sheet])
         let scale = CGFloat(filter.pointPixelScale)
         let cut = Cut(window: window, marks: marks, on: display, scale: scale)
@@ -52,7 +53,12 @@ public struct Shot: @unchecked Sendable {
         config.captureResolution = .best
         config.showsCursor = false
         config.colorSpaceName = CGColorSpace.displayP3
-        return (try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)).map { Shot(image: $0, scale: scale) }
+        // Password fields are black here too, where they were before the picture and where they are after it.
+        let before = await Cover.secrets(beside: nil, of: 0, on: display, hide: hide, only: false)
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return nil }
+        let places = await Array(before.values) + Array(Cover.secrets(beside: nil, of: 0, on: display, hide: hide, only: false).values)
+        guard !places.isEmpty else { return Shot(image: image, scale: scale) }
+        return Cover.paint(image, of: cut.part.offsetBy(dx: display.minX, dy: display.minY), over: places).map { Shot(image: $0, scale: scale) }
     }
 
     /// The file. `words` go where Spotlight looks for a description.

@@ -105,7 +105,7 @@ const TALK: &[&str] = &[
     "messenger", "instagram", "linkedin", "superhuman", "spark", "line", "feishu", "lark", "dingtalk", "kakaotalk", "thunderbird",
 ];
 
-const TALK_FIELDS: &[&str] = &["message", "reply", "comment", "chat", "tweet", "post text", "nachricht", "mensaje", "消息", "メッセージ", "메시지"];
+const TALK_FIELDS: &[&str] = &["message", "reply", "comment", "chat", "tweet", "post text", "nachricht", "mensaje", "消息", "メッセージ", "메시지", "संदेश", "मैसेज", "messaggio", "mensagem", "сообщение", "повідомлення", "bericht", "wiadomość", "mesaj", "رسالة", "meddelande", "besked", "viesti", "zpráva", "správa", "μήνυμα", "üzenet", "pesan", "tin nhắn"];
 
 /// Windows in which macOS asks the person for a right. Fastdive never answers those.
 const SYSTEM_QUESTIONS: &[&str] = &[
@@ -123,19 +123,33 @@ const MOST: usize = 1500;
 const SEND: &[&str] = &[
     "send", "publish", "post", "submit", "tweet", "reply all", "发送", "發送", "发布", "發布", "提交", "傳送", "送信", "投稿", "公開",
     "senden", "veröffentlichen", "abschicken", "전송", "보내기", "게시", "enviar", "publicar", "envoyer", "publier", "soumettre",
+    "भेजें", "भेजिए", "भेजो", "भेज दें", "सबमिट", "पोस्ट करें", "जमा करें", "invia", "pubblica", "отправить", "опубликовать", "надіслати", "опублікувати", "verzenden", "versturen", "plaatsen", "wyślij", "opublikuj", "gönder", "yayınla", "paylaş",
+    "إرسال", "ارسال", "نشر", "skicka", "publicera", "udgiv", "lähetä", "julkaise", "odeslat", "zveřejnit", "odoslať", "zverejniť", "αποστολή", "δημοσίευση", "küldés", "közzététel", "kirim", "terbitkan", "gửi", "đăng", "trimite", "publică",
+    "изпрати", "публикувай", "pošalji", "objavi", "pošlji", "saada", "avalda", "nosūtīt", "publicēt", "siųsti", "paskelbti",
 ];
 const PAY: &[&str] = &[
     "pay", "buy", "purchase", "checkout", "check out", "place order", "place your order", "complete order", "complete your order", "confirm order", "confirm your order", "confirm payment", "order now", "transfer", "subscribe", "renew", "donate",
     "支付", "付款", "结算", "下单", "转账", "购买", "訂閱", "结账", "結帳", "轉帳", "購入", "支払", "決済", "送金", "注文確定",
     "bezahlen", "kaufen", "überweisen", "kostenpflichtig", "결제", "구매", "송금", "주문", "pagar", "comprar", "transferir",
     "payer", "acheter", "commander",
+    "भुगतान", "पेमेंट करें", "पे करें", "खरीदें", "ख़रीदें", "ऑर्डर करें", "paga", "acquista", "compra", "ordina", "оплат", "купить", "заказать", "сплатити", "купити", "замовити", "betalen", "kopen", "bestellen", "zapłać", "kup", "kup teraz", "zamów",
+    "öde", "satın al", "sipariş ver", "دفع", "شراء", "اطلب", "betala", "köp", "beställ", "betal", "køb", "bestil", "maksa", "osta", "tilaa", "zaplatit", "koupit", "objednat", "zaplatiť", "kúpiť", "objednať", "πληρωμή", "αγορά", "παραγγελία",
+    "fizetés", "vásárlás", "megrendelés", "bayar", "beli", "pesan sekarang", "thanh toán", "mua", "đặt hàng", "plătește", "cumpără", "comandă", "плати", "купи", "поръчай", "plati", "kupi", "naruči", "plačaj", "naroči", "telli",
+    "maksāt", "pirkt", "pasūtīt", "mokėti", "pirkti", "užsakyti",
 ];
 const DELETE: &[&str] = &[
     "delete", "remove", "erase", "wipe", "trash", "empty bin", "move to bin", "uninstall", "destroy", "discard", "don't save", "don’t save",
     "revert", "reset", "删除", "清空", "销毁", "卸载", "移除", "刪除", "銷毀", "削除", "消去", "アンインストール", "löschen", "entfernen",
     "deinstallieren", "삭제", "제거", "지우기", "eliminar", "borrar", "desinstalar", "supprimer", "effacer", "désinstaller",
+    "हटाएं", "हटाएँ", "हटा दें", "हटाओ", "मिटाएं", "मिटाएँ", "मिटा दें", "डिलीट", "elimina", "cancella", "rimuovi", "scarta", "удалить", "стереть", "очистить", "видалити", "стерти", "verwijderen", "wissen", "usuń", "skasuj", "sil", "kaldır",
+    "حذف", "إزالة", "مسح", "ta bort", "radera", "slet", "fjern", "poista", "smazat", "odstranit", "vymazať", "odstrániť", "διαγραφή", "κατάργηση", "törlés", "eltávolítás", "hapus", "xóa", "șterge", "elimină", "изтрий", "премахни",
+    "izbriši", "obriši", "ukloni", "odstrani", "kustuta", "eemalda", "dzēst", "noņemt", "ištrinti", "pašalinti", "excluir", "apagar", "remover", "descartar", "verwerfen",
 ];
-const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out", "shut down", "restart", "安装", "安裝", "インストール", "설치", "installieren", "instalar", "installer"];
+const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out", "shut down", "restart", "安装", "安裝", "インストール", "설치", "installieren", "instalar", "installer",
+    "इंस्टॉल", "लॉग आउट", "साइन आउट", "शट डाउन", "रीस्टार्ट", "installa", "disconnetti", "установить", "выйти", "перезагрузить", "встановити", "вийти", "installeren", "uitloggen", "zainstaluj", "wyloguj", "yükle", "oturumu kapat", "تثبيت",
+    "تسجيل الخروج", "installera", "logga ut", "log ud", "asenna", "kirjaudu ulos", "nainstalovat", "odhlásit", "εγκατάσταση", "αποσύνδεση", "telepítés", "kijelentkezés", "pasang", "instalează", "deconectare", "abmelden", "déconnexion",
+    "cerrar sesión",
+];
 
 /// What the text of a dialog says about these, beside the words for buttons above.
 const PAID: &[&str] = &[
@@ -164,7 +178,7 @@ impl Weight {
     }
 
     fn grave(question: &str, detail: &str) -> Weight {
-        Weight { risk: GRAVE, question: String::from(question), detail: words::clip(detail, 220) }
+        Weight { risk: GRAVE, question: String::from(question), detail: String::from(detail) }
     }
 }
 
@@ -413,16 +427,39 @@ fn pressed(waits: &Option<Named>, here: &Here) -> Weight {
     }
 }
 
+/// Whether these keys do what Return does. With Control, some letters are the same sign to a terminal,
+/// and to many text fields.
+pub fn enters(k: &Keys) -> bool {
+    k.key.as_str() == "return" || (k.ctrl && !k.cmd && matches!(k.key.as_str(), "j" | "m" | "o"))
+}
+
+/// What Return would run in the terminal. The typed text is not all of it after a paste, or after a key
+/// that brings back an older line.
+fn command_line(typed: &str, here: &Here) -> String {
+    let bare = |s: &str| -> String { s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '│' | '┃' | '║' | '|')).collect() };
+    let last = here.tail.lines().rev().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or("");
+    let mine = bare(typed);
+    if mine.is_empty() {
+        if last.is_empty() { String::from("A command that I can’t see") } else { format!("The line there says: {}", last) }
+    } else if last.is_empty() || bare(&here.tail).contains(mine.as_str()) {
+        String::from(typed)
+    } else {
+        format!("{}. The line there says: {}", typed, last)
+    }
+}
+
 fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
-    match k.key.as_str() {
+    let name = if enters(k) && (terminal || k.key.as_str() != "o") { "return" } else { k.key.as_str() };
+    match name {
         "return" if terminal => match quick::prompt(&here.tail) {
             Some(p) if typed.is_empty() => Weight::grave("Run this in the terminal?", &format!("{}. {}", p.marked, p.what)),
-            _ => Weight::grave("Run this in the terminal?", typed),
+            _ => Weight::grave("Run this in the terminal?", &command_line(typed, here)),
         },
+        "r" if k.cmd && here.bundle.as_str() == "com.apple.ScriptEditor2" => Weight::grave("Run this script?", &here.window),
         "return" if talks(here, &here.focus) => Weight::grave("Send this?", typed),
         "delete" if k.cmd && here.bundle.as_str() == "com.apple.finder" => Weight::grave("Move this to the Bin?", &here.window),
         "q" | "w" if k.cmd && terminal => Weight::grave("Close the terminal? What runs in it will stop.", &here.window),
-        "c" | "d" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
+        "c" | "d" | "z" | "\\" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
         "d" if k.cmd && k.shift && here.bundle.as_str() == "com.apple.mail" => Weight::grave("Send this?", &here.window),
         one if terminal && !(k.cmd || k.ctrl || k.opt) && one.chars().count() == 1 => reply(one, here),
         "space" => pressed(&here.focus, here),

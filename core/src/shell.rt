@@ -170,6 +170,9 @@ impl Reader {
                 if self.peek(0) == '>' {
                     self.at += 1;
                 }
+                if self.peek(0) == '!' {
+                    self.line.open = true;
+                }
                 self.goes = Goes::Writes;
             }
             '&' => {
@@ -268,7 +271,7 @@ impl Reader {
                 }
                 None => self.line.open = true,
             }
-        } else if next.is_ascii_alphanumeric() || matches!(next, '_' | '{' | '@' | '*' | '#' | '?' | '!' | '-' | '$') || (!quoted && matches!(next, '\'' | '"')) {
+        } else if next.is_ascii_alphanumeric() || matches!(next, '_' | '{' | '@' | '*' | '#' | '?' | '!' | '-' | '$' | '~' | '=' | '^' | '+' | '[') || (!quoted && matches!(next, '\'' | '"')) {
             self.line.open = true;
         } else {
             self.push('$', quoted);
@@ -357,6 +360,10 @@ impl Reader {
                 self.goes = Goes::Writes;
             }
             _ => self.goes = Goes::Writes,
+        }
+        // To zsh, ">!" is only a stronger ">". To others it is a file with that name.
+        if self.peek(0) == '!' {
+            self.line.open = true;
         }
     }
 

@@ -47,6 +47,7 @@ final class Prompts: Feature {
             switch note {
             case .asked(_, let remote): work(began: !remote)
             case .done(let text, _): ended(text)
+            case .aside: ended("")
             default: break
             }
         }

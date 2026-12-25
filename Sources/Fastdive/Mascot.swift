@@ -122,17 +122,19 @@ struct QuestionView: View {
                 }
                 Text(question.title).font(.system(size: 17, weight: .semibold, design: .rounded))
                 if !question.detail.isEmpty {
-                    Text(question.detail)
+                    let (start, isCut) = question.start(340)
+                    Text(start)
                         .font(.system(size: 13, design: .rounded))
                         .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if isCut { Text("There is more of it than fits here.").font(.system(size: 13, weight: .semibold, design: .rounded)) }
                 }
-                if !question.about.isEmpty { Text(question.about).font(.system(size: 14, weight: .medium, design: .rounded)).lineLimit(4) }
+                if !question.about.isEmpty { Text(question.reading).font(.system(size: 14, weight: .medium, design: .rounded)).lineLimit(4) }
             }
             .multilineTextAlignment(.center)
             HStack(spacing: 10) {
-                button("Don’t", filled: false) { dive.reply(false, by: .click) }
-                button("Yes, go ahead", filled: true) { dive.reply(true, by: .click) }
+                button("Don’t", filled: false) { dive.click(false, on: question) }
+                button("Yes, go ahead", filled: true) { dive.click(true, on: question) }
             }
             if dive.hearsYes, Voice.allowed {
                 Text(question.named ? "Or say “Fastdive, yes” or “Fastdive, no”" : "Or just say yes or no")

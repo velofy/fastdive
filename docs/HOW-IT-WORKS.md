@@ -11,7 +11,8 @@ you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6
 | Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
 | Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, or the API of Claude, Gemini or OpenAI. |
-| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. |
+| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
+| Hook | `Sources/fastdive-hook` | A small program that Claude Code or Codex runs when it needs your okay. It brings the question to Fastdive and the answer back. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
 
 ## Why it's fast
@@ -36,6 +37,16 @@ After ten quiet minutes the session ends, and the next request starts a new one.
 While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
 
 A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either.
+
+## Coding agents
+
+Claude Code and Codex run a hook before they ask for permission. Fastdive's hook passes the request through a socket that only your own account can open. `core/src/shell.rt` reads the command as a shell would, and `core/src/helper.rt` says what it does: "push to main", "delete the folder build". It names a command only if it understands every word of it. Any other is called what it is, a command with several parts, with what it could do and the advice to look at it first.
+
+A yes counts for one call. If there's no clear answer, or Fastdive isn't running, the hook says nothing and the agent asks you itself, as it always did. In a script, where the agent would ask nobody, Fastdive doesn't ask either.
+
+## Private things in the picture
+
+Before a picture of the screen goes anywhere, `Cover.swift` blacks out the password fields that macOS tells it about. Password managers and notifications are left out from the start. The history masks what looks like a password, a card number, a code or a key before it's written.
 
 ## The proof
 

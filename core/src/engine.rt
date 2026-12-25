@@ -144,6 +144,8 @@ pub struct Engine {
     wondered: bool,
     show: bool,
     careful: bool,
+    /// Nobody said its name, so the words may be for somebody else in the room.
+    open: bool,
     screen: Option<Screen>,
     before: u64,
     calls: Vec<Call>,
@@ -205,6 +207,7 @@ impl Engine {
             wondered: false,
             show: false,
             careful: false,
+            open: false,
             screen: None,
             before: 0,
             calls: Vec::new(),
@@ -281,10 +284,12 @@ impl Engine {
                 if !self.held {
                     self.cut(v.get("cut").str());
                 }
+                self.open = v.get("open").is_true();
                 self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "guess" => {
                 self.cut(v.get("cut").str());
+                self.open = v.get("open").is_true();
                 self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "heard" if self.held && !words::same(v.get("text").str().trim(), &self.asked) => self.drop_guess(),
@@ -431,6 +436,7 @@ impl Engine {
         };
         self.halt();
         let (show, careful) = (self.show, self.careful);
+        self.open = false;
         self.begin(&text, show, careful);
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
@@ -622,6 +628,11 @@ impl Engine {
             words.push('\n');
         }
         self.notes.clear();
+        // What it is still at would be lost if the new words turn out to be for nobody.
+        self.open = self.open && self.pending.is_none();
+        if self.open {
+            words.push_str(prompt::OPEN);
+        }
         if let Some(asked) = self.pending.clone() {
             words.push_str(&format!("(You were still working on \"{}\" when the user said this. That is not finished. Unless the new words change or cancel it, finish it too.)\n", words::clip(&asked, 300)));
         }
@@ -905,7 +916,7 @@ impl Engine {
         }
         let everyday = weight.risk < guard::GRAVE;
         let title = if everyday { "May I do this?" } else { weight.question.as_str() };
-        let detail = if everyday { self.plan(&listed.name) } else { weight.detail.clone() };
+        let detail = if everyday { self.plan(&listed.name) } else { words::clip(&weight.detail, 2000) };
         let about = if everyday { "" } else { step.about.as_str() };
         let with = json::object().text("title", title).text("detail", &detail).text("about", about).with("grave", Value::Bool(!everyday));
         self.question = if everyday { String::new() } else { question };
@@ -981,7 +992,7 @@ impl Engine {
                         .with("ctrl", Value::Bool(k.ctrl))
                         .with("opt", Value::Bool(k.opt))
                         .with("shift", Value::Bool(k.shift));
-                    if k.key.as_str() == "return" {
+                    if guard::enters(&k) {
                         self.typed.clear();
                     }
                 }
@@ -1286,6 +1297,10 @@ impl Engine {
         self.wondered = text.trim().ends_with('?');
         self.promise.clear();
         self.calls.clear();
+        if ok && self.is_aside(text, true) {
+            self.tell("aside", json::object());
+            return;
+        }
         self.mood(if ok { "happy" } else { "sorry" });
         let ran = self.ran;
         self.tell("done", json::object().text("text", text.trim()).with("ok", Value::Bool(ok)).with("ran", json::num(ran)));
@@ -1335,7 +1350,7 @@ impl Engine {
             Said::Text(more) => {
                 self.said.push_str(&more);
                 let said = self.said.clone();
-                if !self.agrees(&said) {
+                if !self.agrees(&said) && !self.is_aside(&said, false) {
                     self.promise.clear();
                     self.tell("say", json::object().text("text", &said));
                     self.voice(false);
@@ -1410,6 +1425,13 @@ impl Engine {
         !self.promise.is_empty() && matches!(said.trim().to_lowercase().as_str(), "" | "o" | "ok" | "ok.")
     }
 
+    /// Whether Claude found that the words were not for it, or may be about to say so. That is one
+    /// word, which nobody sees or hears.
+    fn is_aside(&self, said: &str, whole: bool) -> bool {
+        let said = said.trim().trim_end_matches('.').to_lowercase();
+        self.open && self.ran == 0 && if whole { said == "aside" } else { "aside".starts_with(said.as_str()) }
+    }
+
     /// The call is complete. Steps that were read while it was written are not read again.
     fn called(&mut self, reply: Reply, tool: String, name: String, input: Value) {
         let known = self.calls.iter().any(|c| c.reply.is_none() && c.name == name && (c.tool == tool || tool.is_empty()));
@@ -1453,6 +1475,10 @@ impl Engine {
             return;
         }
         let said = if text.is_empty() { self.said.clone() } else { String::from(text) };
+        if ok && self.is_aside(&said, true) {
+            self.finish(true, "aside");
+            return;
+        }
         let kept = ok && self.agrees(&said);
         let said = if kept { self.promise.clone() } else { said };
         if kept || (ok && self.said.is_empty()) {

@@ -114,6 +114,8 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | Say | And it |
 | --- | --- |
 | "Approve it", "deny it", "press cancel" | presses the button that fits. It asks first if that pays, sends, deletes or runs something. |
+| "Yes" or "no", when Claude Code or Codex needs your okay | lets your coding agent go on, or not. It tells you in a few words what the agent wants, such as "push to main". Switch it on in the menu, under **Coding Agents**. |
+| "What are my agents doing?" | tells you what they work on, which are done and which wait for you. |
 | "Always ask in this app" | asks before every step there, or on that site. "Stop asking in this app" ends it. |
 
 **Let it work while you do something else**
@@ -162,7 +164,7 @@ Chert is a separate paid service with a free 24-hour trial. To set it up:
 4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24. If it should also call you, make the key with facetime:write and facetime:read.
 
 - **Only your number can text it.** Everybody you verify on the line can call it, so verify only yourself.
-- **It asks where you are.** When you're away from the Mac, its questions come as a text. Your yes counts for that question only. No answer means no.
+- **It asks where you are.** When you're away from the Mac, its questions and those of Claude Code come as a text. Your yes counts for that question only. No answer means no.
 - **Ask it how things are.** "Status", by text or in a call, says at once what goes on and what waits for you.
 - **A yes comes by text.** Before it sends, pays or deletes, it texts your number and waits, also during a call. A voice isn't enough. "Stop" always works.
 - **The Mac has to be on and unlocked.** Fastdive keeps its screen awake while the line is on.
@@ -226,6 +228,7 @@ You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdiv
 | Kept Drawings | Opens the folder, once there is one. |
 | Routines | Shows each one and its next time, with Run Now, Pause and Remove. |
 | Background Jobs | Shows each job and how far it is, with Open and Stop. |
+| Coding Agents | Lets Claude Code and Codex ask you through Fastdive, and can say when they're done. |
 | When I'm Away | Texts you a question that nobody answers at the Mac, after 1, 2 or 5 minutes, or never. Not at night, unless you want that. It can also call you if you miss the text. |
 | What It Did… | Shows every request with its steps, its questions and your answers. |
 | Keep a History | When it's off, nothing new is kept. **Clear**, in the window, deletes what is there. |
@@ -271,6 +274,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 - **Its history** stays in one file on this Mac, for up to 30 days: what you asked, what it did and what you answered. What looks like a password, a card number, a code or a key is masked. You can clear it or turn it off.
 - **Pictures** of your screen are never written to disk, unless you ask it to keep a drawing.
 - **Background jobs** need Claude Code and use your Claude plan. Each one can only search the web, read pages and write in its own folder in Documents/Fastdive. The websites it opens see your IP address. Jobs end when you quit Fastdive, and their documents stay.
+- **Coding agents** ask through a socket on your Mac that only your own account can open. To switch this on, Fastdive adds its hooks to the settings of Claude Code or Codex, and keeps a copy of the file. To switch it off, it takes them out again. What they ask is put into words on your Mac, without a model. What you think with hears of your agents only when you ask about them. A question that comes while you're away is in the text to you.
 - **Your routines and reminders** are in a file on your Mac that other accounts can't read. Remove one and it's gone from there. The apps and sites where it always asks are kept in its settings.
 - **Velofy gets nothing.** With a phone line, Fastdive also keeps the IDs of the texts it has read. Claude Code runs with its session files off.
 

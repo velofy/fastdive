@@ -138,6 +138,10 @@ final class History: Feature {
             now?.end = !ok ? .failed : text == "Stopped." ? .stopped : .done
             asking = nil
             keep(now)
+        case .aside:
+            if aside { return aside = false }
+            if let now, now.end == nil { ledger.drop(now.id) }
+            (now, asking) = (nil, nil)
         }
     }
 

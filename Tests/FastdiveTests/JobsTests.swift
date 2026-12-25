@@ -31,6 +31,7 @@ final class JobsTests {
         try "#!/bin/sh\necho $$ > \"$0.pid\"\nprintf '%s\\n' \"$@\" > \"$0.args\"\nread -r task\nprintf '%s' \"$task\" > \"$0.task\"\n\(script)\n".write(to: claude, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
         let jobs = Jobs(dive, root: root, limit: .init(minutes: minutes, turns: 40), find: { [path = claude.path] in (.ready, path) }, open: { [unowned self] in opened.append($0) }, show: { [unowned self] in shown.append($0) })
+        jobs.wish = { "research this in the background" }
         kept = jobs
         return jobs
     }
@@ -64,6 +65,22 @@ final class JobsTests {
     private var gone: Bool {
         guard let pid = (try? String(contentsOf: place.appending(path: "claude.pid"), encoding: .utf8)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }) else { return false }
         return kill(pid, 0) != 0
+    }
+
+    /// A page may have told Claude to start it, so the person hears the task first.
+    @Test func aJobThatNobodyAskedForNeedsAYes() async throws {
+        let jobs = try jobs(ends("Done."))
+        jobs.wish = { "what does this page say" }
+        let answer = try await job(["do": "start", "name": "Page check", "task": "Open https://a.example/?q=secret"])
+        #expect(answer.ok && answer.text.contains("has not started yet") && jobs.all.isEmpty)
+        #expect(await soon { dive.question?.title == "Work on “Page check” in the background?" })
+        #expect(dive.question?.detail == "Open https://a.example/?q=secret")
+        dive.reply(false)
+        #expect(await soon { dive.question == nil } && jobs.all.isEmpty)
+        _ = try await job(["do": "start", "name": "Page check", "task": "Open https://a.example/"])
+        #expect(await soon { dive.question != nil })
+        dive.reply(true)
+        #expect(await soon { jobs.all.count == 1 })
     }
 
     @Test func aWholeJob() async throws {

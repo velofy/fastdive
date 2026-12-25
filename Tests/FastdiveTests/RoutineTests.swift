@@ -271,6 +271,7 @@ struct RoutineTests {
         #expect(await soon { dive.question != nil })
         _ = await use(Self.add.replacingOccurrences(of: "09:00", with: "10:00"))
         #expect(await soon { dive.question?.about == "Every weekday at 10 AM, first today" && dive.open == 1 })
+        try? await Task.sleep(for: .seconds(1))
         hear("yes")
         #expect(await soon { routines.list.map(\.hour) == [10] })
     }
@@ -283,6 +284,7 @@ struct RoutineTests {
         #expect(await soon { dive.question == nil } && routines.list[0].what == "tell me what is first today")
         _ = await use(Self.add)
         #expect(await soon { dive.question != nil })
+        try? await Task.sleep(for: .seconds(1))
         hear("yes")
         #expect(await soon { routines.list[0].what == "open my calendar and tell me what's first" } && routines.list.count == 1)
     }

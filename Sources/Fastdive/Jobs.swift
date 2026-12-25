@@ -54,6 +54,9 @@ final class Jobs: Feature {
 
     // MARK: The tool
 
+    /// What the person asked for.
+    lazy var wish: () -> String = { [unowned dive] in dive.wish }
+
     private struct Ask: Decodable { let `do`: String, name: String?, task: String? }
 
     private func does(_ input: Data) async -> (ok: Bool, text: String) {
@@ -82,6 +85,32 @@ final class Jobs: Feature {
         guard !name.isEmpty else { return (false, "start needs a name in words.") }
         if all.contains(where: { $0.active && Self.like($0.name) == Self.like(name) }) { return (false, "“\(name)” is going on already. Ask them whether to stop it first.") }
         guard all.count(where: \.active) < 10 else { return (false, "There are ten jobs already. Ask them which one to stop.") }
+        guard Self.isWanted(wish()) else {
+            confirm(name, task)
+            return (true, "It has not started yet. As soon as you are done, Fastdive reads the task to them and asks for a yes. Say no more than: One moment.")
+        }
+        return begin(name, task)
+    }
+
+    /// Whether the person asked for work of this kind in their own words. If not, a page may have told
+    /// Claude to start it, and a job can carry what is on the screen into the addresses that it opens.
+    static func isWanted(_ words: String) -> Bool {
+        let signs = ["background", "research", "meantime", "meanwhile", "look into", "find out", "compare", "investigate", "report on", "write a", "write me", "write up", "बैकग्राउंड", "रिसर्च", "पता कर", "pata kar", "job"]
+        let words = words.lowercased()
+        return signs.contains { words.contains($0) }
+    }
+
+    private func confirm(_ name: String, _ task: String) {
+        let remote = dive.remote
+        Task {
+            let yes = await dive.ask(.init(title: "Work on “\(name)” in the background?", detail: task, who: remote ? "From your phone" : "", grave: false, patience: remote ? 600 : 120))
+            guard yes == true else { return dive.announce(yes == false ? "Okay, I won’t." : "Nobody said yes to “\(name)”, so I did not start it.") }
+            _ = begin(name, task)
+            dive.announce("Okay, it’s going on in the background.")
+        }
+    }
+
+    private func begin(_ name: String, _ task: String) -> (ok: Bool, text: String) {
         let job = Job(name, task)
         all.append(job)
         next()

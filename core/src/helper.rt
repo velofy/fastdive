@@ -117,17 +117,23 @@ impl Place {
 
     /// Several of them. What is outside comes first, because nobody may miss it.
     fn things(&self, all: &[&str]) -> (String, bool) {
+        // Whole folders with all that is in them, as the worst, come before that.
+        let mut whole: Vec<String> = Vec::new();
         let mut out: Vec<String> = Vec::new();
         let mut own: Vec<String> = Vec::new();
         for path in all.iter() {
             let (say, far) = self.thing(path);
-            if far { out.push(say) } else { own.push(say) }
+            let most = say.starts_with("everything") || say.starts_with("the folder ");
+            if most { whole.push(say) } else if far { out.push(say) } else { own.push(say) }
         }
-        let far = !out.is_empty();
+        let far = !whole.is_empty() || !out.is_empty();
+        let most = whole.len();
+        whole.extend(out);
+        let mut out = whole;
         out.extend(own);
         let count = out.len();
         if count > 3 {
-            out.truncate(2);
+            out.truncate(most.max(2));
             return (format!("{} files or folders, such as {}", count, joined(&out)), far);
         }
         (joined(&out), far)
@@ -225,10 +231,14 @@ fn has(args: &[&str], options: &[&str]) -> bool {
     args.iter().any(|a| options.iter().any(|o| a == o || (o.len() == 2 && a.starts_with('-') && !a.starts_with("--") && a.contains(o.trim_start_matches('-')))))
 }
 
-/// The word after this option.
+/// The word after this option, also when it ends a bundle, as in "-sLo file".
 fn value<'a>(args: &[&'a str], options: &[&str]) -> Option<&'a str> {
-    let i = args.iter().position(|a| options.contains(a))?;
+    let i = args.iter().position(|a| gives(a, options))?;
     args.get(i + 1).copied()
+}
+
+fn gives(arg: &str, options: &[&str]) -> bool {
+    options.contains(&arg) || (arg.starts_with('-') && !arg.starts_with("--") && options.iter().any(|o| o.len() == 2 && arg.len() > 2 && arg.ends_with(o.trim_start_matches('-'))))
 }
 
 /// A name of a branch, a package or a script, and nothing else.
@@ -375,6 +385,11 @@ fn reached(args: &[&str]) -> Option<String> {
 
 fn curl(args: &[&str], place: &Place) -> Option<Deed> {
     let to = reached(args)?;
+    // Of two such options, only curl knows which one counts.
+    let twice = |options: &[&str]| args.iter().filter(|a| gives(a, options)).count() > 1;
+    if twice(&["-X", "--request"]) || twice(&["-o", "--output"]) {
+        return None;
+    }
     let way = value(args, &["-X", "--request"]).unwrap_or("GET");
     let sends = has(args, &["-d", "--data", "--data-raw", "--data-binary", "--json", "-F", "--form", "-T"]);
     if way == "DELETE" {
@@ -525,7 +540,8 @@ fn named(all: &[&str], place: &Place) -> Option<Deed> {
                 (true, "test" | "build" | "lint" | "typecheck" | "start" | "dev" | "format") => known(&short),
                 (true, script) if is_name(script) => deed(&format!("run the project’s script {}{}", label(script), odd), true),
                 (true, _) => None,
-                (false, _) if name.ends_with('x') => match known(&short) {
+                // A project can have a program of any name, such as "git", so only these are what they seem.
+                (false, _) if name.ends_with('x') => match known(&short).filter(|_| matches!(*next, "jest" | "vitest" | "tsc")) {
                     None if is_name(next) && !next.starts_with(['.', '/']) => deed(&format!("run the package {}{}, and download it if it isn’t here", label(next), odd), true),
                     d => d,
                 },
@@ -554,7 +570,9 @@ fn named(all: &[&str], place: &Place) -> Option<Deed> {
         }
         "cat" | "head" | "tail" | "wc" | "ls" | "grep" => {
             let paths: Vec<&str> = args.iter().filter(|a| !a.starts_with('-') && !a.chars().all(|c| c.is_ascii_digit())).copied().collect();
-            let paths = if name == "grep" { paths.get(1..).unwrap_or(&[]) } else { paths.as_slice() };
+            // The first word is what it looks for, if no option brings that.
+            let brought = args.iter().any(|a| a.starts_with("--regexp") || a.starts_with("--file") || (a.starts_with('-') && !a.starts_with("--") && a.contains(['e', 'f'])));
+            let paths = if name == "grep" && !brought { paths.get(1..).unwrap_or(&[]) } else { paths.as_slice() };
             let (what, far) = place.things(paths);
             deed(&if paths.is_empty() { String::from("look at some files") } else { format!("{} {}", if name == "ls" { "look at" } else { "read" }, what) }, far)
         }
@@ -687,7 +705,7 @@ const KEY_STARTS: &[&str] = &[
     "sk-", "sk_", "rk_live_", "pk_live_", "whsec_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox", "xapp-", "AKIA", "ASIA", "AIza", "ya29", "npm_", "pypi-", "hf_", "shpat_", "dop_v1_", "eyJ", "sntrys_", "lin_api_", "figd_",
 ];
 /// What a name ends with when its value is secret.
-const KEY_NAMES: &[&str] = &["password", "passwd", "passphrase", "pwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key", "secret_key", "secret-key", "private_key", "private-key", "credentials", "authorization", "bearer", "cookie"];
+const KEY_NAMES: &[&str] = &["pass", "auth", "_key", "-key", "password", "passwd", "passphrase", "pwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key", "secret_key", "secret-key", "private_key", "private-key", "credentials", "authorization", "bearer", "cookie"];
 const BLACK: &str = "••••";
 
 /// Whether a word looks thrown together, as keys are, and not like a name.
