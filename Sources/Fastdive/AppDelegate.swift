@@ -56,7 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         fetch()
         started = true
-        if !startedAtLogin { dive.listen() }
+        // `--args -quiet 1` starts a copy for a test with a closed ear.
+        if !startedAtLogin, !UserDefaults.standard.bool(forKey: "quiet") { dive.listen() }
         features.forEach { $0.begin() }
     }
 
