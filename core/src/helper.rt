@@ -484,7 +484,7 @@ fn one(part: &Part, place: &Place) -> Option<Deed> {
     let writes: Vec<&str> = part.writes.iter().map(|w| w.as_str()).filter(|w| *w != "/dev/null").collect();
     let prints = matches!(all.first(), None | Some(&"cat") | Some(&"echo") | Some(&"printf"));
     // Text that goes into a program can tell it anything.
-    if (part.fed && !(prints && all.len() < 2)) || writes.iter().any(|w| w.starts_with("/dev/")) || (admin && !writes.is_empty()) {
+    if all.first().is_some_and(|w| w.contains('=')) || (part.fed && !(prints && all.len() < 2)) || writes.iter().any(|w| w.starts_with("/dev/")) || (admin && !writes.is_empty()) {
         return None;
     }
     let mut d = if prints && !writes.is_empty() { deed("", false)? } else { named(&all, place)? };
