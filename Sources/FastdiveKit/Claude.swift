@@ -63,6 +63,7 @@ public enum ClaudeCode {
 @MainActor
 public final class ClaudeSession: Session {
     private let path: String
+    private let folder: URL
     private var process: Process?
     private var input: FileHandle?
     private let writer = DispatchQueue(label: "co.velofy.fastdive.write")
@@ -71,8 +72,8 @@ public final class ClaudeSession: Session {
     public var onLine: ((Data) -> Void)?
     public var onClose: ((String) -> Void)?
 
-    public init(path: String) {
-        self.path = path
+    public init(path: String, folder: URL = FileManager.default.temporaryDirectory) {
+        (self.path, self.folder) = (path, folder)
         // Writing to a process that just died must not take the app with it.
         signal(SIGPIPE, SIG_IGN)
     }
@@ -86,7 +87,7 @@ public final class ClaudeSession: Session {
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = arguments
         p.environment = ClaudeCode.environment(for: path, adding: environment)
-        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        p.currentDirectoryURL = folder
         (p.standardInput, p.standardOutput, p.standardError) = (stdin, stdout, stderr)
 
         let complaint = Complaint(stderr.fileHandleForReading)
