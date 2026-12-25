@@ -233,7 +233,7 @@ Paste a key, and Fastdive asks its company whether it works, for free. Then it's
 | [Together AI](https://api.together.ai/settings/projects/~current/api-keys) | Kimi K3 | [Doesn't keep them](https://docs.together.ai/docs/administration/zero-data-retention) for new accounts. Trains on them only if you allow it. |
 | [Groq](https://console.groq.com/keys) | Qwen3.8 27B | [Doesn't keep them](https://console.groq.com/docs/your-data), except for up to 30 days to look into a fault or misuse. A free key is too small for this work. |
 | [Mistral](https://console.mistral.ai/api-keys) | Mistral Small 4 | [Keeps them for 30 days](https://legal.mistral.ai/terms/privacy-policy), and [may train on them](https://help.mistral.ai/en/articles/347617) unless you turn that off. |
-| [xAI](https://console.x.ai/team/default/api-keys) | Grok 4.3 | [Keeps them for 30 days](https://docs.grok.com/developers/faq/security). Trains on them only if you allow it. |
+| [xAI](https://console.x.ai/team/default/api-keys), now called SpaceXSI | Grok 4.3 | [Keeps them for 30 days](https://docs.grok.com/developers/faq/security). Trains on them only if you allow it. |
 | [OpenRouter](https://openrouter.ai/keys) | GPT-6.1 Terra | [Passes them on](https://openrouter.ai/docs/guides/privacy/data-collection) to a company that runs the model. Fastdive asks for one that doesn't collect them. |
 | [Fireworks](https://app.fireworks.ai/settings/users/api-keys) | DeepSeek V4.1 Flash | [Doesn't keep them](https://docs.fireworks.ai/guides/security_compliance/data_handling) unless you allow it. |
 | [Cerebras](https://cloud.cerebras.ai) | Qwen3.8 27B | [Doesn't keep them](https://www.cerebras.ai/privacy-policy). |

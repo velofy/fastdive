@@ -114,8 +114,9 @@ extension Company {
         page: URL(string: "https://console.x.ai/team/default/api-keys"),
         // https://docs.grok.com/developers/models
         models: [Model("grok-4.3", "Grok 4.3"), Model("grok-4.7", "Grok 4.7")],
+        // Its pages have the new name of the company, and its keys and addresses the old one.
         // https://docs.grok.com/developers/faq/security
-        goes: "It keeps them for 30 days, and does not train on them unless you allow it.",
+        onward: ", now called SpaceXSI", goes: "It keeps them for 30 days, and does not train on them unless you allow it.",
         // https://docs.grok.com/developers/models/grok-4.3
         calm: ["grok-4.3": ["reasoning_effort": "none"], "grok-4.7": ["reasoning_effort": "low"]],
         most: ("max_completion_tokens", 16000),
