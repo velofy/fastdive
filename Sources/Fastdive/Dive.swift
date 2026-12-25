@@ -451,7 +451,8 @@ final class Dive {
     private func theirs(_ text: String) -> String {
         let said = Talk.theirs(text, own: mouth.said(since: voice.began - 0.5, like: text))
         // "The first one, or the second one?" gets its own words as the answer.
-        if said.isEmpty, asking || answered, voiced > 0.5 { return text }
+        // Not while a question waits, or its own words could say yes.
+        if said.isEmpty, question == nil, asking || answered, voiced > 0.5 { return text }
         // While it speaks over a film, it cannot be sure of more than a call for quiet.
         return mouth.busy && !mouth.held && !Talk.isHush(said) ? "" : said
     }
