@@ -59,6 +59,8 @@ pub struct Screen {
     pub busy: bool,
     /// macOS has locked the keyboard for a password.
     pub locked: bool,
+    /// The picture shows only the windows of this app.
+    pub narrow: bool,
 }
 
 impl Screen {
@@ -75,6 +77,7 @@ impl Screen {
             things: Vec::new(),
             busy: v.get("busy").is_true(),
             locked: v.get("locked").is_true(),
+            narrow: v.get("narrow").is_true(),
         };
         if s.is_private() {
             s.window = String::new();
@@ -243,6 +246,9 @@ impl Screen {
         }
         if self.locked {
             out.push_str(" The keyboard is locked for a password. Only the user can type it.");
+        }
+        if self.narrow {
+            out.push_str(" The user lets you see only this app, so the rest of the picture is grey.");
         }
         if self.things.is_empty() {
             out.push_str("\nThis window has no list. Use x and y from the picture.");

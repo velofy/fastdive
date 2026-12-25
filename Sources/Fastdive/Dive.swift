@@ -88,6 +88,13 @@ final class Dive {
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     /// Whether a spoken yes counts, and not only a click.
     var hearsYes = UserDefaults.standard.object(forKey: "hearsYes") as? Bool ?? true { didSet { UserDefaults.standard.set(hearsYes, forKey: "hearsYes") } }
+    /// Whether a picture shows only the app in front.
+    var narrow = UserDefaults.standard.bool(forKey: "narrow") {
+        didSet {
+            UserDefaults.standard.set(narrow, forKey: "narrow")
+            eyes.narrow = narrow
+        }
+    }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
@@ -188,6 +195,7 @@ final class Dive {
     init(trial: Trial? = nil) {
         self.trial = trial
         mouth = Mouth(voice.echo)
+        eyes.narrow = narrow
         engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
         watch.onStop = { [unowned self] in

@@ -76,6 +76,7 @@ pub fn run() -> Vec<&'static str> {
     check(terminals_ask_first(), "terminals ask first");
     check(passwords_are_never_typed(), "passwords are never typed");
     check(private_apps_stay_private(), "private apps stay private");
+    check(it_knows_what_it_may_not_see(), "it knows what it may not see");
     check(another_app_ends_the_list(), "another app ends the list");
     check(nothing_runs_after_stop(), "nothing runs after stop");
     check(a_stopped_answer_is_ignored(), "a stopped answer is ignored");
@@ -1027,6 +1028,14 @@ fn private_apps_stay_private() -> bool {
     p.call("act", "{\"steps\":[{\"do\":\"key\",\"text\":\"cmd+c\"}]}");
     p.here(VAULT, "");
     clean && p.times("step") == 0
+}
+
+fn it_knows_what_it_may_not_see() -> bool {
+    let list = |more: &str| match json::parse(&format!("{{{},\"w\":1000,\"h\":800,\"pw\":1000,\"nodes\":[]{}}}", NOTES, more)) {
+        Some(v) => Screen::read(&v).describe(),
+        None => String::new(),
+    };
+    list(",\"narrow\":true").contains("only this app") && !list("").contains("only this app")
 }
 
 fn another_app_ends_the_list() -> bool {

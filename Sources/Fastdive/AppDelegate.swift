@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
         add(menu, "Take a Spoken Yes", #selector(hearsYes), on: dive.hearsYes)
+        menu.addItem(MenuLine("Show It Only the App in Front", on: dive.narrow) { [dive] in dive.narrow.toggle() })
         menu.addItem(.separator())
         features.forEach { $0.add(to: menu) }
         menu.addItem(.separator())
