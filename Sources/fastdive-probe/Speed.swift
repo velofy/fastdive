@@ -120,7 +120,7 @@ final class Played {
 final class Speed {
     private let engine = Engine()
     private let mac = Played()
-    private let session: ClaudeSession
+    private let session: Session
     private var asks: [String]
     private var began = Date()
     private var marks: [(String, Int)] = []
@@ -129,8 +129,8 @@ final class Speed {
     /// What it says aloud, piece by piece.
     private var aloud: [String] = []
 
-    init(path: String, asks: [String]) {
-        session = ClaudeSession(path: path)
+    init(_ brain: Brain, means: String, asks: [String]) {
+        session = brain.session(with: means) {}
         self.asks = asks
     }
 
