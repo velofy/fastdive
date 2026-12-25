@@ -18,8 +18,8 @@ final class Setup {
     /// The windows that show them now.
     @ObservationIgnored private var windows: Set<String> = []
 
-    init(_ dive: Dive, ways: Ways = Ways()) {
-        (self.dive, self.ways) = (dive, ways)
+    init(_ dive: Dive, ways: Ways? = nil) {
+        (self.dive, self.ways) = (dive, ways ?? Ways())
         note()
     }
 
@@ -73,23 +73,30 @@ final class Setup {
     // MARK: What there is to think with
 
     /// How it asks the companies, the keychain and this Mac. A test puts in its own.
+    @MainActor
     struct Ways {
         /// The state of the one in use, instead of the real one.
         var link: Dive.Link?
         var terminal: ((String) -> Void)?
         /// How often it looks whether a program is there by now, in seconds.
         var beat = 2.0
-        var program: (Brain) async -> (state: ClaudeCode.State, means: String?) = { brain in await Task.detached { brain.check() }.value }
-        var has: (Brain) -> Bool = { !$0.lacksKey }
-        var test: (Brain, String) async -> String? = { await $0.test($1) }
-        var save: (String, Brain) -> Bool = { Keychain.own.save($0, as: $1.rawValue) }
-        var remove: (Brain) -> Void = { Keychain.own.remove($0.rawValue) }
-        var offers: (Brain) async -> [Model] = { await $0.offers() }
+        var program: @MainActor (Brain) async -> (state: ClaudeCode.State, means: String?) = { brain in await Task.detached { brain.check() }.value }
+        var has: @MainActor (Brain) -> Bool = { !$0.lacksKey }
+        var test: @MainActor (Brain, String) async -> String? = { await $0.test($1) }
+        var save: @MainActor (String, Brain) -> Bool = { Keychain.own.save($0, as: $1.rawValue) }
+        var remove: @MainActor (Brain) -> Void = { Keychain.own.remove($0.rawValue) }
+        var offers: @MainActor (Brain) async -> [Model] = { await $0.offers() }
         /// Asks an address for its models, with this key, before anything of it is kept. `wrong` says why
         /// it can't be used.
-        var ask: (URL, String) async -> (models: [Model], wrong: String?) = { _, _ in ([], nil) }
+        var ask: @MainActor (URL, String) async -> (models: [Model], wrong: String?) = { address, key in
+            // The one that is kept has its key already, and only that one gets it.
+            let kept = key.isEmpty && address == Elsewhere.host ? await Task.detached { Keychain.own.read(Brain.other.rawValue) }.value : nil
+            return await Elsewhere.ask(address, key: kept ?? key)
+        }
         /// Programs with models that run on this Mac now.
-        var near: () async -> [(name: String, url: URL)] = { [] }
+        var near: @MainActor () async -> [Elsewhere.Program] = { await Elsewhere.near() }
+        var keep: @MainActor (URL, Model, String) -> Bool = { Elsewhere.keep($0, model: $1, key: $2) }
+        var forget: @MainActor () -> Void = { Elsewhere.forget() }
     }
     @ObservationIgnored private let ways: Ways
 
@@ -119,6 +126,12 @@ final class Setup {
     }
 
     var brain: Brain { dive.brain }
+
+    /// What a person calls it. An address goes by what is there.
+    func name(of brain: Brain) -> String {
+        if brain == .other, given.contains(brain), let host = Elsewhere.host { return Elsewhere.name(host) }
+        return brain.name
+    }
 
     func state(of brain: Brain) -> State {
         guard brain == dive.brain else {
@@ -160,14 +173,15 @@ final class Setup {
         note()
         lookAgain()
         while !Task.isCancelled {
-            if !due.isEmpty { near = await ways.near() }
-            for brain in due {
+            let looks = due.sorted { $0.rawValue < $1.rawValue }
+            for brain in looks {
                 let found = await ways.program(brain)
                 programs[brain] = found
                 if found.state == .ready { awaited.remove(brain) }
                 if !awaited.contains(brain) { due.remove(brain) }
                 if brain == dive.brain, found.state == .ready, [.missing, .signedOut].contains(dive.link) { dive.connect() }
             }
+            if !looks.isEmpty { await seek() }
             try? await Task.sleep(for: .seconds(ways.beat))
         }
     }
@@ -191,18 +205,22 @@ final class Setup {
     /// The person has a key, and Fastdive finds out whose it is.
     private(set) var asking = false
     /// A key while the person pastes it. It is kept only when it works.
-    var key = ""
+    var key = "" { didSet { if looking == .other, key != oldValue { doubt() } } }
     private(set) var trying = false
     /// What was wrong with the key or the address, and what went well.
     private(set) var problem: String?
     private(set) var news: String?
+    /// The company that a key went to, if that is another one than the person looks at.
+    private(set) var went: Brain?
     /// Counts what the person looks at and chooses, so that a late answer is not taken for a new one.
     @ObservationIgnored private var turn = 0
 
     func look(at brain: Brain?) {
         turn += 1
-        (looking, asking, key, trying, problem, news) = (brain, false, "", false, nil, nil)
-        if brain == .other { address = Address.now }
+        (looking, asking, key, trying, problem, news, went) = (brain, false, "", false, nil, nil, nil)
+        guard brain == .other else { return }
+        address = Address.now
+        Task { await seek() }
     }
 
     /// The person wants to paste a key, of whatever company.
@@ -232,8 +250,8 @@ final class Setup {
             return
         }
         turn += 1
-        let (mine, chosen, aim) = (turn, dive.brain, looking ?? dive.brain)
-        (trying, problem, news) = (true, nil, nil)
+        let (mine, chosen, aim) = (turn, dive.brain, looking)
+        (trying, problem, news, went) = (true, nil, nil, nil)
         Task {
             let wrong = await ways.test(brain, new)
             guard mine == turn else { return }
@@ -248,8 +266,9 @@ final class Setup {
                 look(at: nil)
                 if brain == chosen { dive.reconnect() } else { dive.brain = brain }
             } else {
-                look(at: brain)
-                news = aim == brain ? "The key works. It is in the keychain of this Mac." : "This is a key for \(brain.name), so it went there. It works."
+                look(at: aim)
+                news = aim == brain ? "The key works." : "This is a key for \(brain.name), so it went there. It works."
+                if aim != brain { went = brain }
             }
         }
     }
@@ -267,45 +286,68 @@ final class Setup {
 
     /// An address of the person's own while they write it down.
     struct Address: Equatable {
-        var host = "", model = "", sees = true
+        var host = "", model = "", sees = false
         /// What it offers. Nil until it has answered.
         var models: [Model]?
 
+        var url: URL? { Elsewhere.read(host).address }
         /// The one that is kept.
-        static var now: Address { Address(host: Elsewhere.host?.absoluteString ?? "", model: Brain.other.pick, sees: true) }
-        var url: URL? { URL(string: host) }
+        static var now: Address { Address(host: Elsewhere.host?.absoluteString ?? "", model: Brain.other.pick, sees: Elsewhere.sees) }
     }
-    var address = Address.now {
-        didSet {
-            // What another address answered does not count for this one.
-            guard address.host != oldValue.host else { return }
-            turn += 1
-            (address.models, trying, problem, news) = (nil, false, nil, nil)
-        }
+    var address = Address() {
+        didSet { if address.host != oldValue.host { doubt() } }
     }
-    /// Those that run on this Mac now.
-    private(set) var near: [(name: String, url: URL)] = []
+    /// Those that run on this Mac now, less the one that is kept.
+    private(set) var near: [Elsewhere.Program] = []
 
     /// It has answered, or it is the one that is kept already.
-    var knowsAddress: Bool { address.models != nil || !address.host.isEmpty && address.host == Address.now.host }
+    var knowsAddress: Bool { address.models != nil || key.isEmpty && !address.host.isEmpty && address.url == Elsewhere.host }
+
+    /// Where the words would go.
+    var addressGoes: String { Elsewhere.goes(to: address.url, model: address.model, sees: address.url == nil || address.sees) }
+
+    /// What another address or key got as an answer does not count for this one.
+    private func doubt() {
+        turn += 1
+        (address.models, trying, problem, news) = (nil, false, nil, nil)
+    }
+
+    /// Looks on this Mac only.
+    private func seek() async {
+        let all = await ways.near()
+        near = all.filter { $0.name != Elsewhere.host.map(Elsewhere.name) }
+    }
+
+    /// One that runs on this Mac. Its models are known already.
+    func take(_ program: Elsewhere.Program) {
+        look(at: .other)
+        address = Address(host: program.address.absoluteString)
+        answered(program.models)
+    }
 
     /// Asks the address for its models. Nothing is kept yet.
     func tryAddress() {
-        let new = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trying else { return }
-        guard let url = address.url else { return problem = "This is not an address. It looks like http://localhost:11434." }
-        if let owner = Brain.whose(new) { return problem = "This is a key for \(owner.name), so it only goes there." }
+        let (url, wrong) = Elsewhere.read(address.host)
+        guard let url else { return problem = wrong }
         turn += 1
-        let mine = turn
+        let (mine, key) = (turn, key.trimmingCharacters(in: .whitespacesAndNewlines))
         (trying, problem, news) = (true, nil, nil)
         Task {
-            let (models, wrong) = await ways.ask(url, new)
+            let (models, wrong) = await ways.ask(url, key)
             guard mine == turn else { return }
             (trying, problem) = (false, wrong)
-            guard wrong == nil else { return }
-            address.models = models
-            if !models.contains(where: { $0.id == address.model }), let first = models.first { choose(first) }
-            news = models.isEmpty ? "It answers, but it does not tell its models." : models.count == 1 ? "It answers, and has one model." : "It answers, and has \(models.count) models."
+            if wrong == nil { answered(models) }
+        }
+    }
+
+    private func answered(_ models: [Model]) {
+        address.models = models
+        if let now = models.first(where: { $0.id == address.model }) ?? models.first { choose(now) }
+        news = switch models.count {
+        case 0: "It answers. Write down which of its models to use."
+        case 1: "It answers, and has one model."
+        default: "It answers, and has \(models.count) models."
         }
     }
 
@@ -314,22 +356,20 @@ final class Setup {
 
     /// Keeps the address, and thinks with it from now on.
     func useAddress() {
-        guard let url = address.url else { return }
-        guard !address.model.isEmpty else { return problem = "It needs the name of a model." }
-        let new = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The old key was for the old address.
-        if !new.isEmpty { _ = ways.save(new, .other) } else if url != Elsewhere.host { ways.remove(.other) }
-        Elsewhere.host = url
-        Brain.other.pick = address.model
+        guard knowsAddress, let url = address.url else { return tryAddress() }
+        let id = address.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return problem = "It needs the name of a model." }
+        let name = address.models?.first { $0.id == id }?.name ?? id
+        guard ways.keep(url, Model(id, name, sees: address.sees), key.trimmingCharacters(in: .whitespacesAndNewlines)) else { return problem = "The keychain of this Mac did not take the key." }
+        offers[.other] = address.models
         note()
         look(at: nil)
         if dive.brain == .other { dive.reconnect() } else { dive.brain = .other }
     }
 
     func forgetAddress() {
-        ways.remove(.other)
-        Elsewhere.host = nil
-        Brain.other.pick = ""
+        ways.forget()
+        offers[.other] = nil
         note()
         look(at: .other)
         if dive.brain == .other { dive.reconnect() }
@@ -345,12 +385,18 @@ final class Setup {
     /// The model in use.
     func model(of brain: Brain) -> Model {
         let id = picks[brain] ?? brain.pick
-        return (brain.models + (offers[brain] ?? [])).first { $0.id == id } ?? Model(id, brain.model)
+        return (brain.models + (offers[brain] ?? [])).first { $0.id == id } ?? Model(id, brain.model, sees: brain.sees)
+    }
+
+    /// Those that work well, and the one in use if it is another.
+    func known(_ brain: Brain) -> [Model] {
+        let now = model(of: brain)
+        return brain.models + (now.id.isEmpty || brain.models.contains { $0.id == now.id } ? [] : [now])
     }
 
     func pick(_ model: Model, for brain: Brain) {
         guard model.id != brain.pick else { return }
-        brain.pick = model.id
+        brain.choose(model)
         picks[brain] = brain.pick
         if brain == dive.brain { dive.reconnect() }
     }
@@ -373,8 +419,8 @@ struct SetupView: View {
     let done: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
-            Mascot(dive: dive, height: 64, look: Self.look)
+        VStack(spacing: 16) {
+            Mascot(dive: dive, height: 56, look: Self.look)
             Text("Say it, and it’s done").font(.system(size: 22, weight: .bold, design: .rounded))
             VStack(spacing: 0) {
                 choice
@@ -404,7 +450,7 @@ struct SetupView: View {
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(.secondary)
         }
-        .padding(28)
+        .padding(EdgeInsets(top: 24, leading: 28, bottom: 24, trailing: 28))
         .frame(width: 480)
     }
 
@@ -467,18 +513,23 @@ struct SetupView: View {
 
     /// Whether the chosen one works, or what it lacks.
     @ViewBuilder private var brain: some View {
-        let name = shown?.name ?? "Your key", state = shown.map(setup.state) ?? .lacksKey
+        let name = shown.map(setup.name) ?? "Your key", state = shown.map(setup.state) ?? .lacksKey
         if shown == .other { address(state) } else { needs(name, state) }
     }
 
     /// An address needs more room than this window has, so its form opens beside it.
     private func address(_ state: Setup.State) -> some View {
         let model = setup.model(of: .other).name
-        let more = state == .used ? "Connected, with \(model)." : "A model on this Mac, or another API that works like the one of OpenAI."
-        return row(Brain.other.name, more, state == .used, stays: true) {
+        let more = state == .used ? "Connected, with \(model)." : "A model on this Mac, or any other API that works like that of OpenAI."
+        return row(setup.name(of: .other), more, state == .used, stays: true) {
             Button(state == .lacksAddress ? "Set Up" : "Change") { setup.look(at: .other) }
                 .popover(isPresented: Binding { setup.looking == .other } set: { if !$0, setup.looking == .other { setup.look(at: nil) } }, arrowEdge: .trailing) {
-                    AddressForm(setup: setup).padding(16).frame(width: 440)
+                    VStack(alignment: .leading, spacing: 12) {
+                        detail(setup.addressGoes)
+                        AddressForm(setup: setup)
+                    }
+                    .padding(16)
+                    .frame(width: 440)
                 }
         }
     }
@@ -541,6 +592,7 @@ struct SetupView: View {
             Spacer(minLength: 8)
             if !on || stays { action().fixedSize() }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
     }
 }

@@ -12,7 +12,13 @@ struct BrainPane: View {
             now
             group("With your own plan", Brain.allCases.filter(\.isProgram))
             group("With a key", Brain.allCases.filter { !$0.isProgram && $0 != .other })
-            group("With your own address", [.other])
+            PanelGroup("With your own address") {
+                // One click is enough for what runs here already.
+                ForEach(setup.looking == .other ? [] : setup.near) { it in
+                    PanelRow(it.name, "It runs on this Mac.") { Button("Set Up") { setup.take(it) }.accessibilityLabel("Set up \(it.name)") }
+                }
+                BrainRow(setup: setup, brain: .other)
+            }
         }
         .task { await setup.watch() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in setup.lookAgain() }
@@ -22,21 +28,25 @@ struct BrainPane: View {
     /// The one in use, or what it lacks.
     private var now: some View {
         let brain = setup.brain, state = setup.state(of: brain)
-        return PanelGroup(note: brain.goes) {
+        return PanelGroup(note: brain == .other && setup.looking == .other ? setup.addressGoes : brain.goes) {
             HStack(spacing: 12) {
                 BrainMark(state: state)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(brain.name).font(.system(size: 17, weight: .semibold, design: .rounded))
+                    Text(setup.name(of: brain)).font(.system(size: 17, weight: .semibold, design: .rounded))
                     PanelNote(state == .used ? "Fastdive thinks with it." : state.words)
                 }
                 Spacer(minLength: 8)
             }
             .padding(14)
             .accessibilityElement(children: .combine)
-            if state == .used || state == .connecting {
+            if brain == .other, setup.looking == .other {
+                AddressForm(setup: setup).padding(14)
+            } else if state == .used || state == .connecting {
                 let model = setup.model(of: brain)
-                PanelRow("Model", model.sees ? "" : BrainPane.blind) { ModelChoice(setup: setup, brain: brain) }
-                if setup.given.contains(brain), brain != .other {
+                PanelRow("Model", [model.note, model.sees ? "" : BrainPane.blind].filter { !$0.isEmpty }.joined(separator: " ")) { ModelChoice(setup: setup, brain: brain) }
+                if brain == .other, let host = Elsewhere.host {
+                    PanelRow("Address", host.absoluteString) { Button("Change") { setup.look(at: .other) } }
+                } else if setup.given.contains(brain) {
                     PanelRow("Key", "In the keychain of this Mac.") { Button("Remove Key") { setup.removeKey() } }
                 }
             } else if setup.looking == nil || setup.looking == brain {
@@ -60,6 +70,7 @@ struct BrainRow: View {
     let brain: Brain
 
     private var chosen: Bool { setup.brain == brain }
+    /// The one in use stands over the list, with all that there is to change.
     private var open: Bool { setup.looking == brain && !chosen }
 
     var body: some View {
@@ -76,7 +87,7 @@ struct BrainRow: View {
     private var line: some View {
         let state = setup.state(of: brain)
         return HStack(spacing: 8) {
-            Text(brain.name).font(.system(size: 13, weight: .medium, design: .rounded))
+            Text(setup.name(of: brain)).font(.system(size: 13, weight: .medium, design: .rounded))
             Spacer(minLength: 8)
             if state == .used { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green) }
             if chosen, state != .used, state != .connecting { Image(systemName: "exclamationmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.orange) }
@@ -92,7 +103,7 @@ struct BrainRow: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(brain.name), \(state.words)")
+        .accessibilityLabel("\(setup.name(of: brain)), \(state.words)")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
@@ -104,7 +115,7 @@ struct BrainDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelNote(brain.goes)
+            PanelNote(brain == .other ? setup.addressGoes : brain.goes)
             if brain == .other { AddressForm(setup: setup) } else if setup.state(of: brain) == .ready {
                 if let news = setup.news { BrainWord(news, good: true) }
                 HStack {
@@ -152,11 +163,13 @@ struct KeyField: View {
     /// Nil when Fastdive finds out by itself.
     let brain: Brain?
     var switching = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 SecureField("Key", text: $setup.key, prompt: Text("Paste your key"))
+                    .focused($typing)
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
                     .onSubmit { setup.tryKey(switching: switching) }
@@ -177,13 +190,17 @@ struct KeyField: View {
                         .accessibilityLabel("Get a key from \(brain.name)")
                 }
             }
+            if let went = setup.went { Button("Think with \(went.name)") { setup.think(with: went) }.buttonStyle(.borderedProminent) }
         }
-        .onChange(of: setup.problem) { if let problem = setup.problem { AccessibilityNotification.Announcement(problem).post() } }
+        .onAppear { typing = true }
+        .onChange(of: setup.problem ?? setup.news) { if let word = setup.problem ?? setup.news { AccessibilityNotification.Announcement(word).post() } }
     }
 
     @ViewBuilder private var word: some View {
         if let problem = setup.problem {
             BrainWord(problem, good: false)
+        } else if let news = setup.news {
+            BrainWord(news, good: true)
         } else if setup.trying, let owner = setup.owner {
             PanelNote("Asking \(owner.name), for free…")
         } else if !setup.key.isEmpty, let owner = setup.owner, owner != brain {
@@ -203,6 +220,9 @@ struct AddressForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                if !setup.near.isEmpty {
+                    field("On this Mac") { HStack(spacing: 8) { ForEach(setup.near) { it in Button(it.name) { setup.take(it) } } } }
+                }
                 field("Address") {
                     HStack(spacing: 8) {
                         TextField("Address", text: $setup.address.host, prompt: Text(verbatim: "http://localhost:11434")).labelsHidden().onSubmit { setup.tryAddress() }
@@ -227,7 +247,7 @@ struct AddressForm: View {
                         }
                     }
                     GridRow {
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        Text(verbatim: "")
                         Toggle("It can see pictures", isOn: $setup.address.sees).font(.system(size: 12, design: .rounded))
                     }
                 }
@@ -235,8 +255,10 @@ struct AddressForm: View {
             .textFieldStyle(.roundedBorder)
             if let problem = setup.problem { BrainWord(problem, good: false) } else if let news = setup.news { BrainWord(news, good: true) }
             if setup.knowsAddress {
+                if let url = setup.address.url, let advice = Elsewhere.advice(for: url) { PanelNote(advice) }
                 HStack {
                     Button("Think with It") { setup.useAddress() }.buttonStyle(.borderedProminent)
+                    if setup.brain == .other, setup.given.contains(.other) { Button("Cancel") { setup.look(at: nil) } }
                     Spacer(minLength: 8)
                     if setup.given.contains(.other) { Button("Forget It") { setup.forgetAddress() } }
                 }
@@ -287,102 +309,123 @@ struct BrainMark: View {
     }
 }
 
-/// The short list of models first, then all of them.
+/// The model in use, and the way to another one.
 struct ModelChoice: View {
     let setup: Setup
     let brain: Brain
 
     var body: some View {
         let now = setup.model(of: brain)
-        Menu(now.name.isEmpty ? "Choose" : now.name) {
-            Picker("Model", selection: Binding { now.id } set: { id in
-                if let model = known.first(where: { $0.id == id }) { setup.pick(model, for: brain) }
-            }) {
-                ForEach(known) { Text(name($0)).tag($0.id) }
+        Button { setup.finder.start(setup.known(brain), now: now.id, more: brain != .code) } label: {
+            HStack(spacing: 7) {
+                Text(now.name.isEmpty ? "Choose" : now.name)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Divider()
-            Button("More Models…") { setup.finder.start() }
         }
         .accessibilityLabel("Model")
         .accessibilityValue(now.name)
         .popover(isPresented: Bindable(setup.finder).open, arrowEdge: .trailing) {
-            ModelList(setup: setup, finder: setup.finder, brain: brain)
+            ModelList(setup: setup, finder: setup.finder, brain: brain).frame(width: 350)
         }
-    }
-
-    /// Those that work well, and the one in use if it is another.
-    private var known: [Model] {
-        let now = setup.model(of: brain)
-        return brain.models + (brain.models.contains { $0.id == now.id } || now.id.isEmpty ? [] : [now])
-    }
-
-    private func name(_ model: Model) -> String {
-        model.name + (model.id == brain.models.first?.id ? ", the usual one" : "") + (model.sees ? "" : ", no pictures")
     }
 }
 
-/// What somebody types to find a model, and the one that Return takes.
+/// The models to choose from: those that work well first, then all that the company offers. It
+/// also holds what somebody types to find one, and which one Return takes.
 @Observable
 final class Finder {
     var open = false
     var text = "" { didSet { if text != oldValue { at = found.first?.id } } }
-    /// All that the company offers. Nil until it has answered.
-    var all: [Model]?
+    private(set) var all: [Model] = []
+    /// The long list is wanted, and whether it is here.
+    private(set) var long = false
+    private(set) var here = false
     private(set) var at: String?
+    /// The line under the short list. Claude Code does not tell its models, so there it is missing.
+    static let more = "more models"
+    private(set) var hasMore = true
 
     var found: [Model] {
         let words = text.lowercased().split(separator: " ")
-        return (all ?? []).filter { model in words.allSatisfy { "\(model.name) \(model.id)".lowercased().contains($0) } }
+        return all.filter { model in words.allSatisfy { "\(model.name) \(model.id)".lowercased().contains($0) } }
     }
 
-    func start() { (open, text, all, at) = (true, "", nil, nil) }
+    /// Opens with the short list.
+    func start(_ models: [Model], now: String, more: Bool = true) {
+        (open, text, long, here, all, at, hasMore) = (true, "", false, false, models, now, more)
+    }
+
+    func widen() { (long, text, at) = (true, "", nil) }
 
     func fill(_ models: [Model], now: String) {
-        all = models
+        (all, here) = (models, true)
         at = found.contains { $0.id == now } ? now : found.first?.id
     }
 
     func move(_ by: Int) {
-        let i = (found.firstIndex { $0.id == at } ?? -1) + by
-        if found.indices.contains(i) { at = found[i].id }
+        let ids = found.map(\.id) + (long || !hasMore ? [] : [Self.more])
+        let i = (ids.firstIndex { $0 == at } ?? -1) + by
+        if ids.indices.contains(i) { at = ids[i] }
     }
 }
 
-/// All models that a company offers, with a field to find one. The arrow keys move through them
-/// while one types.
+/// The arrow keys move through the models, also while one types.
 struct ModelList: View {
     let setup: Setup
     @Bindable var finder: Finder
     let brain: Brain
     @FocusState private var typing: Bool
+    @FocusState private var here: Bool
 
     var body: some View {
+        if finder.long { long } else { short }
+    }
+
+    private var short: some View {
+        VStack(spacing: 0) {
+            ForEach(finder.all) { model in Button { pick(model) } label: { row(model) }.buttonStyle(.plain) }
+            if finder.hasMore {
+                Divider().padding(.vertical, 5).padding(.horizontal, 8)
+                Button { finder.widen() } label: {
+                    line(at: finder.at == Finder.more) { Text("More Models…").font(.system(size: 13, weight: .medium, design: .rounded)) }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .focusable()
+        .focused($here)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.downArrow, .upArrow], phases: [.down, .repeat]) { move($0.key) }
+        .onKeyPress(keys: [.return, .space]) { _ in
+            take()
+            return .handled
+        }
+        .onAppear { here = true }
+    }
+
+    private var long: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField("Find a model", text: $finder.text)
                     .textFieldStyle(.plain)
                     .focused($typing)
-                    .onKeyPress(keys: [.downArrow, .upArrow], phases: [.down, .repeat]) {
-                        finder.move($0.key == .downArrow ? 1 : -1)
-                        return .handled
-                    }
-                    .onSubmit { if let model = finder.found.first(where: { $0.id == finder.at }) { pick(model) } }
+                    .onKeyPress(keys: [.downArrow, .upArrow], phases: [.down, .repeat]) { move($0.key) }
+                    .onSubmit { take() }
             }
             .font(.system(size: 13, design: .rounded))
             .padding(12)
             Divider()
-            if finder.all == nil {
+            if !finder.here {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity).accessibilityLabel("Asking \(brain.name) for its models")
             } else if finder.found.isEmpty {
-                PanelNote(finder.text.isEmpty ? "\(brain.name) does not tell its models." : "No model has “\(finder.text)” in its name.").padding(20).frame(maxHeight: .infinity)
+                PanelNote("No model has “\(finder.text)” in its name.").padding(20).frame(maxHeight: .infinity)
             } else {
                 list
             }
         }
-        .frame(width: 340, height: 360)
+        .frame(height: 380)
         .task { finder.fill(await setup.offers(of: brain), now: setup.model(of: brain).id) }
         .onAppear { typing = true }
     }
@@ -391,8 +434,9 @@ struct ModelList: View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(finder.found) { model in
-                        Button { pick(model) } label: { row(model) }.buttonStyle(.plain).id(model.id)
+                    ForEach(finder.found) { model in Button { pick(model) } label: { row(model) }.buttonStyle(.plain).id(model.id) }
+                    if finder.text.isEmpty, finder.all.count == setup.known(brain).count {
+                        PanelNote("\(setup.name(of: brain)) tells of no other models right now.").frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 10, leading: 27, bottom: 8, trailing: 8))
                     }
                 }
                 .padding(6)
@@ -403,24 +447,41 @@ struct ModelList: View {
 
     private func row(_ model: Model) -> some View {
         let now = model.id == setup.model(of: brain).id
-        return HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green).opacity(now ? 1 : 0)
+        // Nobody can choose between two of the same name without what the company calls them.
+        let more = !model.note.isEmpty ? model.note : model.id == brain.models.first?.id ? "The usual one." : model.name != model.id && finder.long ? model.id : ""
+        return line(now: now, at: finder.at == model.id) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.name).font(.system(size: 13, design: .rounded))
-                if model.name != model.id { Text(model.id).font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary) }
+                HStack(spacing: 8) {
+                    Text(model.name).font(.system(size: 13, weight: .medium, design: .rounded)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if !model.sees { Text("No pictures").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary).fixedSize() }
+                }
+                if !more.isEmpty { PanelNote(more) }
             }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            Spacer(minLength: 8)
-            if !model.sees { Text("No pictures").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([model.name, more, model.sees ? "" : "It can’t see pictures."].filter { !$0.isEmpty }.joined(separator: ". "))
+        .accessibilityAddTraits(now ? .isSelected : [])
+    }
+
+    private func line(now: Bool = false, at: Bool, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green).opacity(now ? 1 : 0)
+            content().frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(finder.at == model.id ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.vertical, 6)
+        .background(.primary.opacity(at ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.name + (model.sees ? "" : ", can’t see pictures"))
-        .accessibilityAddTraits(now ? .isSelected : [])
+    }
+
+    private func move(_ key: KeyEquivalent) -> KeyPress.Result {
+        finder.move(key == .downArrow ? 1 : -1)
+        return .handled
+    }
+
+    private func take() {
+        if finder.at == Finder.more { finder.widen() } else if let model = finder.found.first(where: { $0.id == finder.at }) { pick(model) }
     }
 
     private func pick(_ model: Model) {

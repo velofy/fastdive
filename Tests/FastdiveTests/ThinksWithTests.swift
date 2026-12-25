@@ -9,6 +9,7 @@ import Testing
 @Suite(.serialized)
 final class ThinksWithTests {
     /// The companies, the keychain and this Mac, and all that they were asked.
+    @MainActor
     private final class World {
         var keys: [Brain: String] = [:]
         /// What a company says about a key. Without it, the key is good.
@@ -19,6 +20,8 @@ final class ThinksWithTests {
         var models: [Model] = []
         var programs: [Brain: ClaudeCode.State] = [.code: .ready, .codex: .missing]
         var looked: [Brain] = []
+        var near: [Elsewhere.Program] = []
+        var kept: [String] = []
         var shut = false
         /// Checks wait until `go`.
         var slow = false
@@ -36,27 +39,39 @@ final class ThinksWithTests {
 
         var ways: Setup.Ways {
             var ways = Setup.Ways()
-            ways.has = { [unowned self] in keys[$0] != nil }
-            ways.test = { [unowned self] brain, key in
+            ways.has = { [self] in $0 == .other ? Elsewhere.host != nil : keys[$0] != nil }
+            ways.test = { [self] brain, key in
                 tested.append("\(brain): \(key)")
                 await pause()
                 return wrong[brain]
             }
-            ways.save = { [unowned self] key, brain in
+            ways.save = { [self] key, brain in
                 if !shut { keys[brain] = key }
                 return !shut
             }
-            ways.remove = { [unowned self] in keys[$0] = nil }
-            ways.offers = { [unowned self] in
+            ways.remove = { [self] in keys[$0] = nil }
+            ways.offers = { [self] in
                 offered.append($0)
                 return models
             }
-            ways.ask = { [unowned self] url, key in
+            ways.ask = { [self] url, key in
                 asked.append("\(url.absoluteString) \(key)")
                 await pause()
                 return (models, wrong[.other])
             }
-            ways.program = { [unowned self] in
+            ways.near = { [self] in near }
+            ways.keep = { [self] url, model, key in
+                kept.append("\(url.absoluteString) \(model.id) \(model.sees) \(key)")
+                // The real one also moves the key in the keychain, which is not touched here.
+                UserDefaults.standard.set(url.absoluteString, forKey: "other.host")
+                Brain.other.choose(model)
+                return !shut
+            }
+            ways.forget = {
+                UserDefaults.standard.removeObject(forKey: "other.host")
+                Brain.other.choose(Model("", "", sees: false))
+            }
+            ways.program = { [self] in
                 looked.append($0)
                 return (programs[$0] ?? .missing, "/bin/\($0)")
             }
@@ -70,8 +85,8 @@ final class ThinksWithTests {
     private let mac = Trial()
     private let dive: Dive
     private let setup: Setup
-    private nonisolated static let names = ["brain", "other.host"] + Brain.allCases.map { "model.\($0.rawValue)" }
-    private nonisolated let before = names.map { UserDefaults.standard.object(forKey: $0) as? String }
+    private nonisolated static let names = ["brain", "other.host", "other.sees"] + Brain.allCases.flatMap { ["model.\($0.rawValue)", "sees.\($0.rawValue)"] }
+    private nonisolated let before = names.map { UserDefaults.standard.object(forKey: $0) }
 
     init() {
         for name in Self.names { UserDefaults.standard.removeObject(forKey: name) }
@@ -130,7 +145,8 @@ final class ThinksWithTests {
         setup.look(at: .openai)
         await paste("sk-ant-1", switching: false)
         #expect(world.tested == ["claude: sk-ant-1"] && world.keys == [.claude: "sk-ant-1"])
-        #expect(setup.looking == .claude && setup.news?.contains("Claude API") == true && dive.brain == .code)
+        // The person still looks at the other one, so that is where it says so.
+        #expect(setup.looking == .openai && setup.went == .claude && setup.news?.contains("Claude API") == true && dive.brain == .code)
     }
 
     @Test func anUnclearKeyGoesToTheChosenCompany() async {
@@ -234,20 +250,30 @@ final class ThinksWithTests {
 
     @Test func anotherModelAndBack() async {
         setup.think(with: .openai)
-        world.models = [Model("gpt-big", "Big", sees: false), Brain.openai.models[0]]
-        let all = await setup.offers(of: .openai)
-        // The one that works well comes first, and only once.
-        #expect(all.map(\.id) == [Brain.openai.models[0].id, "gpt-big"] && world.offered == [.openai])
-        setup.pick(all[1], for: .openai)
-        #expect(Brain.openai.pick == "gpt-big" && setup.model(of: .openai) == world.models[0])
-        setup.pick(all[0], for: .openai)
-        #expect(UserDefaults.standard.string(forKey: "model.openai") == nil && setup.model(of: .openai) == all[0])
+        let big = Model("gpt-big", "Big", sees: false), usual = Brain.openai.models[0]
+        world.models = [big, usual]
+        // Those that work well come first, and only once.
+        #expect(await setup.offers(of: .openai) == Brain.openai.models + [big])
+        #expect(world.offered == [.openai])
+        setup.pick(big, for: .openai)
+        #expect(Brain.openai.pick == "gpt-big" && !Brain.openai.sees && setup.model(of: .openai) == big && setup.known(.openai).last == big)
+        setup.pick(usual, for: .openai)
+        #expect(UserDefaults.standard.string(forKey: "model.openai") == nil && setup.model(of: .openai) == usual)
     }
 
     @Test func findsAModelWhileOneTypes() {
         let finder = Finder()
-        finder.start()
-        #expect(finder.all == nil && finder.found.isEmpty)
+        let few = [Model("u", "Usual"), Model("s", "Strong")]
+        finder.start(few, now: "u")
+        #expect(finder.found == few && finder.at == "u")
+        // The line that opens the long list comes last.
+        for _ in 0..<4 { finder.move(1) }
+        #expect(finder.at == Finder.more)
+        finder.start(few, now: "u", more: false)
+        for _ in 0..<4 { finder.move(1) }
+        #expect(finder.at == "s")
+        finder.widen()
+        #expect(finder.long && !finder.here)
         finder.fill([Model("a/llama-4-70b", "Llama 4"), Model("b/qwen-3", "Qwen 3"), Model("a/qwen-3-big", "Qwen 3 Big")], now: "b/qwen-3")
         #expect(finder.at == "b/qwen-3")
         finder.move(1)
@@ -266,20 +292,21 @@ final class ThinksWithTests {
     @Test func theArrowsMoveWhileOneTypes() async throws {
         world.models = [Model("a", "Alpha"), Model("b", "Beta"), Model("c", "Gamma")]
         setup.think(with: .openai)
-        setup.finder.start()
+        setup.finder.start(setup.known(.openai), now: Brain.openai.pick)
+        setup.finder.widen()
         let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: ModelList(setup: setup, finder: setup.finder, brain: .openai))
         window.contentView = host
         window.setContentSize(host.fittingSize)
-        #expect(await soon { setup.finder.found.count == 4 })
+        #expect(await soon { setup.finder.here })
         func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
         let field = try #require(fields(host).first)
         #expect(window.makeFirstResponder(field))
         func press(_ code: UInt16, _ letters: String) throws {
             window.sendEvent(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code)))
         }
-        try press(125, "\u{F701}")
+        for _ in setup.known(.openai) { try press(125, "\u{F701}") }
         try press(125, "\u{F701}")
         #expect(await soon { setup.finder.at == "b" })
         try press(126, "\u{F700}")
@@ -287,6 +314,114 @@ final class ThinksWithTests {
         try press(36, "\r")
         #expect(await soon { Brain.openai.pick == "a" })
         #expect(!setup.finder.open)
+    }
+
+    // MARK: An address
+
+    private func test(_ host: String, key: String = "") async {
+        setup.look(at: .other)
+        (setup.address.host, setup.key) = (host, key)
+        setup.tryAddress()
+        #expect(await soon { !setup.trying })
+    }
+
+    @Test func anAddressIsTestedBeforeItIsUsed() async {
+        world.models = [Model("small", "Small", sees: false), Model("eyes", "Eyes")]
+        await test("localhost:11434")
+        #expect(world.asked == ["http://localhost:11434/v1 "] && setup.news?.contains("2 models") == true)
+        #expect(world.kept.isEmpty && Elsewhere.host == nil && dive.brain == .code)
+        #expect(setup.address.model == "small" && !setup.address.sees)
+        setup.choose(world.models[1])
+        setup.useAddress()
+        #expect(world.kept == ["http://localhost:11434/v1 eyes true "] && dive.brain == .other)
+        #expect(setup.model(of: .other) == world.models[1] && setup.given.contains(.other))
+        setup.forgetAddress()
+        #expect(Elsewhere.host == nil && !setup.given.contains(.other))
+    }
+
+    /// The address and its key go to `Elsewhere.keep` together, and are not saved one by one: a new
+    /// address drops the key that was there before.
+    @Test func anAddressIsKeptTogetherWithItsKey() async {
+        world.models = [Model("small", "Small")]
+        await test("https://a.example.com", key: " one ")
+        setup.useAddress()
+        #expect(world.asked == ["https://a.example.com/v1 one"] && world.kept == ["https://a.example.com/v1 small true one"])
+        #expect(world.keys.isEmpty && setup.key.isEmpty && setup.problem == nil && dive.brain == .other)
+    }
+
+    @Test func theKeychainCanRefuseTheKeyOfAnAddress() async {
+        world.shut = true
+        world.models = [Model("small", "Small")]
+        await test("https://a.example.com", key: "one")
+        setup.useAddress()
+        #expect(setup.problem?.contains("keychain") == true && dive.brain == .code)
+    }
+
+    @Test func anAddressThatFailsIsNotUsed() async {
+        world.wrong[.other] = "Nothing answers there."
+        await test("http://localhost:1")
+        #expect(setup.problem == "Nothing answers there." && !setup.knowsAddress)
+        setup.useAddress()
+        #expect(await soon { world.asked.count == 2 && !setup.trying })
+        #expect(world.kept.isEmpty && dive.brain == .code)
+        // An address that is none is told at once, and nobody is asked.
+        await test("http://far.example.com")
+        #expect(setup.problem?.contains("https") == true && world.asked.count == 2)
+    }
+
+    /// An answer is for the address and the key that were tested, and for no other.
+    @Test func aChangeNeedsAnotherTest() async {
+        await test("https://a.example.com", key: "one")
+        #expect(world.asked == ["https://a.example.com/v1 one"] && setup.knowsAddress)
+        setup.key = "two"
+        #expect(!setup.knowsAddress)
+        setup.tryAddress()
+        #expect(await soon { setup.knowsAddress })
+        setup.address.host = "https://b.example.com"
+        #expect(!setup.knowsAddress && setup.news == nil)
+        // It does not tell its models, so somebody has to write one down.
+        setup.tryAddress()
+        #expect(await soon { setup.knowsAddress })
+        setup.useAddress()
+        #expect(setup.problem != nil && world.kept.isEmpty)
+        setup.address.model = "mine"
+        setup.useAddress()
+        #expect(world.kept == ["https://b.example.com/v1 mine false two"] && dive.brain == .other)
+    }
+
+    @Test func aLateAnswerOfAnAddressCountsForNothing() async {
+        world.slow = true
+        world.models = [Model("small", "Small")]
+        setup.look(at: .other)
+        setup.address.host = "localhost:1"
+        setup.tryAddress()
+        #expect(await soon { world.asked.count == 1 })
+        setup.address.host = "localhost:2"
+        await world.go()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(setup.address.models == nil && !setup.knowsAddress && setup.news == nil && !setup.trying)
+    }
+
+    @Test func whatRunsHereIsOneClickAway() async {
+        world.near = [.init(name: "Ollama", address: URL(string: "http://127.0.0.1:11434/v1")!, models: [Model("small", "Small")])]
+        setup.look(at: .other)
+        #expect(await soon { setup.near.count == 1 })
+        setup.take(setup.near[0])
+        #expect(setup.knowsAddress && setup.address.model == "small" && world.kept.isEmpty && dive.brain == .code)
+        setup.useAddress()
+        #expect(world.kept == ["http://127.0.0.1:11434/v1 small true "] && dive.brain == .other)
+        setup.look(at: .other)
+        #expect(await soon { setup.near.isEmpty })
+        // The one that is kept needs no other test.
+        #expect(setup.knowsAddress)
+    }
+
+    /// A Mac with 13 inches has 900 points from top to bottom, less the menu bar and the Dock.
+    @Test(arguments: Brain.allCases) func theSetupWindowFitsOnASmallScreen(_ brain: Brain) {
+        if brain.isProgram { setup.think(with: brain) } else { setup.look(at: brain) }
+        let host = NSHostingView(rootView: SetupView(dive: dive, setup: setup) {})
+        #expect(host.fittingSize.height <= 770, "\(brain.name): \(host.fittingSize.height)")
+        setup.look(at: nil)
     }
 
     // MARK: Programs

@@ -19,16 +19,20 @@ struct BrainPictures {
         let dive = Dive(trial: Trial())
         var ways = Setup.Ways(link: link)
         ways.program = { $0 == .code ? (.ready, "/usr/local/bin/claude") : (codex, codex == .missing ? nil : "/usr/local/bin/codex") }
+        var keys = keys
         ways.has = { keys.contains($0) }
         ways.test = { _, _ in
             if slow { try? await Task.sleep(for: .seconds(60)) }
             return wrong
         }
-        ways.save = { _, _ in true }
+        ways.save = {
+            keys.insert($1)
+            return true
+        }
         ways.remove = { _ in }
         ways.offers = { _ in models }
         ways.ask = { _, _ in (models, wrong) }
-        ways.near = { near.map { ($0, URL(string: "http://localhost:11434")!) } }
+        ways.near = { near.map { .init(name: $0, address: URL(string: "http://127.0.0.1:\($0 == "Ollama" ? 11434 : 1234)/v1")!, models: models) } }
         return (dive, Setup(dive, ways: ways))
     }
 
@@ -92,21 +96,45 @@ struct BrainPictures {
     }
 
     @Test func models() async throws {
+        let before = UserDefaults.standard.string(forKey: "brain")
+        defer { UserDefaults.standard.set(before, forKey: "brain") }
         let many = (1...60).map { Model("maker/model-\($0)-instruct", "Model \($0)", sees: $0 % 3 == 0) }
         let made = setup(.openai, keys: [.openai], models: many)
-        try await draw("8-models", width: nil, ModelList(setup: made.1, finder: made.1.finder, brain: .openai))
+        let finder = made.1.finder
+        finder.start(made.1.known(.openai), now: Brain.openai.pick)
+        try await draw("8-models-short", width: 350, ModelList(setup: made.1, finder: finder, brain: .openai))
+        finder.widen()
+        try await draw("8-models-long", width: 350, ModelList(setup: made.1, finder: finder, brain: .openai))
+        finder.text = "gpt nothing"
+        try await draw("8-models-none", width: 350, ModelList(setup: made.1, finder: finder, brain: .openai))
+        Brain.together.choose(Model("zai-org/GLM-5.3-Flash", "GLM-5.3 Flash", sees: false))
+        defer { Brain.together.choose(Brain.together.models[0]) }
+        try await pane("2-blind", setup(.together, keys: [.together]))
     }
 
     @Test func address() async throws {
         let empty = setup()
         empty.1.look(at: .other)
         try await draw("9-address", BrainPane(dive: empty.0, setup: empty.1).padding(24))
+        let near = setup(near: ["Ollama", "LM Studio"])
+        try await draw("9-near", BrainPane(dive: near.0, setup: near.1).padding(24))
         let known = setup(models: [Model("qwen3.5:9b", "qwen3.5:9b"), Model("gpt-oss:20b", "gpt-oss:20b", sees: false)])
         known.1.look(at: .other)
         known.1.address.host = "http://localhost:11434"
         known.1.tryAddress()
         try await Task.sleep(for: .milliseconds(100))
-        try await draw("9-address-known", width: 532, AddressForm(setup: known.1).padding(14))
+        try await draw("9-address-known", BrainPane(dive: known.0, setup: known.1).padding(24))
+        UserDefaults.standard.set("http://127.0.0.1:11434/v1", forKey: "other.host")
+        Brain.other.choose(Model("qwen3.5:9b", "qwen3.5:9b"))
+        let before = UserDefaults.standard.string(forKey: "brain")
+        defer {
+            Brain.other.choose(Model("", "", sees: false))
+            UserDefaults.standard.removeObject(forKey: "other.host")
+            UserDefaults.standard.set(before, forKey: "brain")
+        }
+        let used = setup(.other, keys: [.other])
+        try await draw("9-address-used", BrainPane(dive: used.0, setup: used.1).padding(24))
+        try await draw("setup-6-address", width: nil, SetupView(dive: used.0, setup: used.1) {})
     }
 
     @Test func first() async throws {
@@ -119,6 +147,8 @@ struct BrainPictures {
         try await draw("setup-2-key", width: nil, SetupView(dive: key.0, setup: key.1) {})
         let gemini = setup(.gemini, .missing)
         try await draw("setup-4-gemini", width: nil, SetupView(dive: gemini.0, setup: gemini.1) {})
+        let deep = setup(.deepseek, .missing)
+        try await draw("setup-4-deepseek", width: nil, SetupView(dive: deep.0, setup: deep.1) {})
         let used = setup(.deepseek, keys: [.deepseek])
         try await draw("setup-5-key-works", width: nil, SetupView(dive: used.0, setup: used.1) {})
         let missing = setup(.codex, .missing)
