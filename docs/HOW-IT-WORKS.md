@@ -47,7 +47,7 @@ A key is checked with a free question to its own company before it's kept. Many 
 
 ## Settings by voice
 
-"Use a female voice", "think with Codex" and "open the control panel" need no model. `SpokenSettings.swift` takes them only when they are all that was said, so "the female voice in this song is great" changes nothing. What it thinks with changes only after its name, and not during a call or a film. Nobody on the phone line can do it, and no page and no model can get there.
+"Use a female voice", "think with Codex" and "open the control panel" need no model. `SpokenSettings.swift` takes them only when they are all that was said, so "the female voice in this song is great" changes nothing. It knows them in English, in Hindi and in a mix of both. What it thinks with changes only after its name, and not during a call or a film. Nobody on the phone line can do it, and no page and no model can get there.
 
 Fastdive's own hand can't press anything in its own windows (`Own.swift`). Otherwise a page could tell a model to turn the questions off, or to send the screen somewhere else.
 

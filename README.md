@@ -119,6 +119,8 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Fastdive, think with Codex" | switches to that one, and says where your words go from now on. Names of companies work too. |
 | "Open the control panel" | shows everything there is to set. |
 
+This works in English, Hindi and a mix of both, for example "female voice lagao", "apni awaaz badlo" or "Fastdive, Codex se socho". What it thinks with changes only after the name "Fastdive". Somebody on your phone line can't change any of it.
+
 **Approve without a click**
 
 | Say | And it |
@@ -216,7 +218,7 @@ Choose under **Thinks With** in the control panel, or say "Fastdive, think with 
 
 **On your Mac.** Fastdive finds Ollama and LM Studio when they run. Set the context length of Ollama to 32k or more in its settings, or it reads only a part of what Fastdive tells it. A model with "cloud" in its name runs at Ollama, not on your Mac.
 
-**How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
+**How well it's tested.** Claude Code has done by far the most. Codex is new, and has done only a few real requests. All that need a key, and addresses of your own, were tested with played answers in the form that each company describes, and not with a real key or a real model. The same goes for a voice from ElevenLabs. The phrases that change a setting were tested as text, and not yet through a microphone. So something may be odd there. If it is, please [open an issue](https://github.com/velofy/fastdive/issues).
 
 ### Keys
 
@@ -240,13 +242,13 @@ That's what their own pages said in December 2026. A name leads to where you mak
 
 ## Choose its voice
 
-Female or male: one click under **Voice** in the control panel, or say "use a female voice". There are five of each, and a button beside each one lets you hear it.
+Female or male comes first, under **Voice** in the control panel or **Speaks with** in the setup window. Then pick one of the five voices of that kind. A button beside each lets you hear it. Or say "use a female voice" or "another voice". Each side remembers the voice you had last. An update never changes your voice. There is no setting for its speed.
 
 This voice is natural, runs on your Mac, for free and without a key, and is the same speaker in every language. It can say Hindi and English in one sentence. Fastdive gets it by itself after setup: once, 122 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. Until it's there, you can read the answers. You can stop or remove the download in the same place.
 
 The model is [Supertonic 3](https://huggingface.co/FluidInference/supertonic-3-coreml) by Supertone. It learned 31 languages: Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. With the sounds of Hindi, it also says Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam, with an accent. It can't speak Chinese, Thai, Hebrew or Urdu yet, so you read those answers. Its [licence](https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE) has rules for its use. For example, you may not use it to pretend to be somebody else.
 
-You can also take a voice from Google, ElevenLabs or OpenAI there and paste a key. Google and ElevenLabs say which of their voices are female and which are male. OpenAI doesn't, so listen and pick one. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
+You can also take a voice from Google, ElevenLabs or OpenAI there and paste a key. Google and ElevenLabs say which of their voices are female and which are male. OpenAI doesn't, so there you get only the list: listen, and pick one. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
 
 ## The menu
 
