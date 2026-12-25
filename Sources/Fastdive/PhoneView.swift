@@ -82,28 +82,13 @@ struct PhoneView: View {
     }
 
     private var line: some View {
-        row("Texts", words, phone.state == .on) {
+        row("Texts", phone.state == .off ? "\(phone.texts) Turn it on in the menu." : phone.texts, phone.state == .on) {
             Button("Remove") { phone.forget() }
         }
     }
 
-    private var words: String {
-        switch phone.state {
-        case .off: "The line is off. Turn it on in the menu."
-        case .checking: "Connecting…"
-        case .on: "On. Text your line from \(phone.phone)."
-        case .wrong(let why): why
-        }
-    }
-
     private var calls: some View {
-        let state: String = switch phone.calls.state {
-        case .none: phone.calls.isSetUp ? "The line is off." : "This needs Node, and opens Terminal once to sign in."
-        case .starting: "Connecting…"
-        case .on: "On. FaceTime your line."
-        case .wrong(let why): why
-        }
-        return row("FaceTime calls", state, phone.calls.state == .on) {
+        row("FaceTime calls", phone.faceTime, phone.calls.state == .on) {
             Button("Set Up") { phone.calls.setUp() }
         }
     }

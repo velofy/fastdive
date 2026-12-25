@@ -491,7 +491,7 @@ final class JobsTests {
         jobs.wish = { "in the background" }
         kept = jobs
         let answer = try await job(["do": "start", "name": "Goa flights", "task": "x"])
-        #expect(!answer.ok && answer.text.contains("needs Claude Code or Codex on this Mac") && answer.text.contains("Neither is here. Setup in the menu helps"))
+        #expect(!answer.ok && answer.text.contains("needs Claude Code or Codex on this Mac") && answer.text.contains("Neither is here. The Control Panel in the menu helps"))
         jobs = Jobs(dive, root: root, fit: { (nil, $0 == .code ? "Claude Code is on this Mac, but signed out." : nil) }, show: { _ in })
         kept = jobs
         #expect(try await job(["do": "start", "name": "Goa flights", "task": "x"]).text.contains("Claude Code is on this Mac, but signed out. Setup"))

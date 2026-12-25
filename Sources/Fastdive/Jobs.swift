@@ -17,7 +17,7 @@ final class Jobs: Feature {
         let name: String
         let task: String
         let worker: Worker
-        fileprivate(set) var state = State.waiting
+        @Live fileprivate(set) var state = State.waiting
         fileprivate(set) var began = Date()
         fileprivate(set) var folder: URL?
         fileprivate(set) var work: Work?
@@ -48,7 +48,7 @@ final class Jobs: Feature {
     private let open: (URL) -> Void
     private let show: (Job) -> Void
     /// All of this run of the app, the oldest first. Later only their documents are left.
-    private(set) var all: [Job] = []
+    @Live private(set) var all: [Job] = []
     private var running: [Job] { all.filter { $0.state == .working } }
 
     init(_ dive: Dive, root: URL = .documentsDirectory.appending(path: "Fastdive"), limit: Work.Limit = .init(),
@@ -96,7 +96,7 @@ final class Jobs: Feature {
         let (isWanted, thinks) = (Self.isWanted(wish()), dive.brain)
         let (found, obstacles) = await Task.detached { [fit] in Self.worker(for: thinks, fit) }.value
         guard let worker = found else {
-            return (false, "A background job needs Claude Code or Codex on this Mac, whatever Fastdive thinks with. \(obstacles.isEmpty ? "Neither is here." : obstacles.joined(separator: " ")) Setup in the menu helps to install one and to sign in: they choose it there for a moment, and then \(thinks.name) again if they like. Tell them so in plain words.")
+            return (false, "A background job needs Claude Code or Codex on this Mac, whatever Fastdive thinks with. \(obstacles.isEmpty ? "Neither is here." : obstacles.joined(separator: " ")) The Control Panel in the menu helps to install one and to sign in, under Thinks With, and Fastdive goes on thinking with \(thinks.name). Tell them so in plain words.")
         }
         if all.contains(where: { $0.active && Self.like($0.name) == Self.like(name) }) { return (false, "“\(name)” is going on already. Ask them whether to stop it first.") }
         guard all.count(where: \.active) < 10 else { return (false, "There are ten jobs already. Ask them which one to stop.") }
@@ -361,19 +361,15 @@ final class Jobs: Feature {
 
     // MARK: The menu
 
-    func add(to menu: NSMenu) {
-        let list = NSMenu()
-        if all.isEmpty { list.addItem(withTitle: "Say “In the background, find out…”", action: nil, keyEquivalent: "") }
-        for job in all.suffix(12).reversed() {
-            let line = list.addItem(withTitle: job.name, action: nil, keyEquivalent: "")
-            line.subtitle = Self.state(job)
-            let does = NSMenu()
-            if let page = job.page { does.addItem(MenuLine("Open") { [open] in open(page) }) }
-            if job.active { does.addItem(MenuLine("Stop") { [weak self] in self?.stop(job) }) }
-            if let folder = job.folder, job.active || job.page != nil { does.addItem(MenuLine("Show in Finder") { [open] in open(folder) }) }
-            if does.items.isEmpty { line.isEnabled = false } else { line.submenu = does }
-        }
-        menu.addItem(withTitle: "Background Jobs", action: nil, keyEquivalent: "").submenu = list
+    var offers: [Offer] {
+        guard !all.isEmpty else { return [Offer("Background Jobs", .holds([Offer(none: "Say “In the background, find out…”")]))] }
+        return [Offer("Background Jobs", .holds(all.suffix(12).reversed().map { job in
+            var own: [Offer] = []
+            if let page = job.page { own.append(Offer("Open", .does { [open] in open(page) })) }
+            if job.active { own.append(Offer("Stop", .does { [weak self] in self?.stop(job) })) }
+            if let folder = job.folder, job.active || job.page != nil { own.append(Offer("Show in Finder", .does { [open] in open(folder) })) }
+            return Offer(job.name, .holds(own)).with { ($0.state, $0.key) = (Self.state(job), "\(ObjectIdentifier(job))") }
+        }))]
     }
 
     static func state(_ job: Job) -> String {

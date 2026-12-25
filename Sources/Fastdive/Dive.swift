@@ -828,8 +828,8 @@ final class Dive {
 
     /// Does what somebody asks from elsewhere. The answer is why it cannot, if so.
     func take(_ text: String, from caller: Caller) -> String? {
-        guard link == .ready || link == .starting else { return "Fastdive on your Mac is not connected to \(brain.name). Open its Setup there." }
-        guard trial != nil || Rights.hands && Rights.eyes else { return "Fastdive needs its permissions first. Open its Setup on your Mac." }
+        guard link == .ready || link == .starting else { return "Fastdive on your Mac is not connected to \(brain.name). Open its Control Panel there." }
+        guard trial != nil || Rights.hands && Rights.eyes else { return "Fastdive needs its permissions first. Open its Control Panel on your Mac." }
         guard !locked else { return "Your Mac is locked, so I can’t do anything on it. Unlock it and ask me again." }
         fading?.cancel()
         dozing?.cancel()
@@ -1259,10 +1259,10 @@ final class Dive {
             hide = c.hide
         case "offline":
             link = .offline(c.why ?? "")
-            if phase == .working { end("\(brain.name) does not start. See Setup in the menu.", .sorry) }
+            if phase == .working { end("\(brain.name) does not start. Open the Control Panel in the menu.", .sorry) }
         case "signin":
             link = .signedOut
-            if caller != nil { end("\(brain.name) on your Mac is signed out. Open Fastdive’s Setup there.", .sorry) }
+            if caller != nil { end("\(brain.name) on your Mac is signed out. Open Fastdive’s Control Panel there.", .sorry) }
             onSetup?()
         case "begin":
             ink.wipe(points: true)

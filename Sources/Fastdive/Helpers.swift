@@ -44,7 +44,9 @@ final class Helpers: Feature {
     private var open: [ObjectIdentifier: Open] = [:]
     private var hooks: [Hooks] { Hooks.Agent.allCases.map { Hooks($0, home: place.home) } }
     private var isOn: Bool { hooks.contains(where: \.isOn) }
-    var saysDone = UserDefaults.standard.bool(forKey: "agentsDone")
+    @Live var saysDone = UserDefaults.standard.bool(forKey: "agentsDone") { didSet { UserDefaults.standard.set(saysDone, forKey: "agentsDone") } }
+    /// Counts the turns of the switches, for those who show them.
+    @Live private var turns = 0
 
     init(_ dive: Dive, place: Place = Place()) {
         (self.dive, self.place) = (dive, place)
@@ -62,27 +64,28 @@ final class Helpers: Feature {
 
     // MARK: The menu
 
-    func add(to menu: NSMenu) {
+    var offers: [Offer] {
+        _ = turns
         let mine = hooks.filter { $0.isThere || $0.isOn }
-        guard !mine.isEmpty else { return }
-        let lines = NSMenu()
-        lines.autoenablesItems = false
-        for h in mine { lines.addItem(MenuLine("Answer for \(h.agent.name)", on: h.isOn) { [weak self] in self?.turn(h) }) }
-        lines.addItem(.separator())
-        let done = MenuLine("Say When They’re Done", on: saysDone) { [weak self] in
-            guard let self else { return }
-            saysDone.toggle()
-            UserDefaults.standard.set(saysDone, forKey: "agentsDone")
+        guard !mine.isEmpty else {
+            return [Offer("Coding Agents", .holds([Offer("None on this Mac").with { $0.more = "With Claude Code or Codex here, it can ask you what they want to know." }])).with { $0.place = .panel }]
         }
-        done.isEnabled = isOn
-        lines.addItem(done)
-        menu.addItem(withTitle: "Coding Agents", action: nil, keyEquivalent: "").submenu = lines
+        let answers = mine.map { h in
+            Offer("Answer for \(h.agent.name)", .turns(h.isOn) { [weak self] in self?.turn(h) })
+        }
+        let done = Offer("Say When They’re Done", .turns(saysDone) { [weak self] in self?.saysDone.toggle() }).with { $0.isOff = !isOn }
+        return [Offer("Coding Agents", .holds(answers + [.gap, done])).with { $0.more = "When one needs your okay, Fastdive asks you. For that it adds a few lines to the settings of the agent." }]
     }
+
+    func reset() { saysDone = false }
 
     /// Puts the hooks into the settings of an agent, or takes them out.
     func turn(_ h: Hooks) {
         let name = h.agent.name
-        defer { if !isOn { door.close() } }
+        defer {
+            if !isOn { door.close() }
+            turns += 1
+        }
         do {
             if h.isOn { return try h.switchOff() }
             guard let hook = place.hook else { throw Hooks.Trouble.locked }

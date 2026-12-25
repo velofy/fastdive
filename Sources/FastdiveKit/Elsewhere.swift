@@ -145,7 +145,8 @@ public enum Elsewhere {
     /// https://docs.ollama.com/api/tags
     private static func isAway(_ model: String) -> Bool { model.hasSuffix(":cloud") || model.hasSuffix("-cloud") }
 
-    static func name(_ address: URL) -> String {
+    /// What a person calls it: the program on this Mac, or the host.
+    public static func name(_ address: URL) -> String {
         if place(address) == .mac, let known = known.first(where: { $0.port == address.port }) { return known.name }
         return (address.host() ?? "") + (address.port.map { ":\($0)" } ?? "")
     }
