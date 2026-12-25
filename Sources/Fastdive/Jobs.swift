@@ -109,11 +109,12 @@ final class Jobs: Feature {
         return (true, text + " Do not do the task yourself.")
     }
 
-    /// The program that Fastdive thinks with does its jobs too, if it is one. Otherwise it is the
-    /// first that is here and signed in. Without any, what is in the way.
+    /// The one that belongs to the company that Fastdive thinks with comes first, so that the task
+    /// goes to nobody new. Otherwise it is the first that is here and signed in. Without any, what is
+    /// in the way.
     nonisolated private static func worker(for thinks: Brain, _ fit: (Brain) -> (path: String?, obstacle: String?)) -> (Worker?, [String]) {
         var obstacles: [String] = []
-        for brain in thinks == .codex ? [Brain.codex, .code] : [.code, .codex] {
+        for brain in company(thinks) == company(.codex) ? [Brain.codex, .code] : [.code, .codex] {
             let (path, obstacle) = fit(brain)
             if let path { return (Worker(brain: brain, path: path), []) }
             obstacle.map { obstacles.append($0) }

@@ -452,7 +452,7 @@ final class JobsTests {
     // MARK: Who does it
 
     /// What it thinks with, what is here, and who does the job then.
-    @Test(arguments: [(Brain.code, [Brain.code, .codex], Brain.code), (.codex, [.code, .codex], .codex), (.claude, [.code, .codex], .code), (.openai, [.codex], .codex)])
+    @Test(arguments: [(Brain.code, [Brain.code, .codex], Brain.code), (.codex, [.code, .codex], .codex), (.claude, [.code, .codex], .code), (.openai, [.codex], .codex), (.openai, [.code, .codex], .codex)])
     func theSameCompanyNeedsNoQuestion(_ thinks: Brain, _ here: [Brain], _ does: Brain) async throws {
         let jobs = try played("exec sleep 30", here: here)
         dive.brain = thinks
