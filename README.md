@@ -7,6 +7,8 @@
 
 <p align="center"><strong>Talk to your Mac and watch it work.</strong></p>
 
+<p align="center"><a href="https://www.producthunt.com/products/fastdive">#5 Product of the Day on Product Hunt, December 24, 2026</a></p>
+
 <p align="center">
   <a href="https://github.com/velofy/fastdive/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/velofy/fastdive?color=F55C33&label=release"></a>
   <img alt="Runs on macOS 26 or later" src="https://img.shields.io/badge/macOS-26_or_later-18181A?logo=apple&logoColor=white">
