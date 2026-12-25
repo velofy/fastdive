@@ -550,7 +550,7 @@ struct SetupView: View {
         case .ready:
             row(name, "Its key is on this Mac.", false) { Button("Use It") { shown.map(setup.think) } }
         case .missing:
-            row(name, "Not on this Mac yet. This installs it, in Terminal.", false) { Button("Install") { setup.install(dive.brain) } }
+            row(name, dive.brain.missing, false) { Button("Install") { setup.install(dive.brain) } }
         case .signedOut:
             row(name, "Sign in with your own account, in Terminal.", false) { Button("Sign In") { setup.signIn(dive.brain) } }
         case .broken(let why):
