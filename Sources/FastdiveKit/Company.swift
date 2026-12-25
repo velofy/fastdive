@@ -14,6 +14,8 @@ struct Company: Sendable {
     let page: URL?
     /// The usual one first.
     let models: [Model]
+    /// What comes after its name when it says where the words go, if the name alone hides something.
+    var onward = ""
     /// What the company does with the words and pictures that it gets.
     let goes: String
 
@@ -30,6 +32,8 @@ struct Company: Sendable {
     var thinking = Thinking.request
     /// Whether a name for the talk helps it to find what it has read before.
     var keepsTalk = false
+    /// Models whose names begin like this keep what they have read only when asked, as Claude does.
+    var askToKeep: String?
     /// All else that a request needs.
     var more: JSON = [:]
     /// The longest silence. A program on this Mac first has to load its model.
@@ -48,7 +52,7 @@ extension Company {
         // https://api-docs.deepseek.com/quick_start/pricing
         models: [Model("deepseek-flash", "DeepSeek Flash"), Model("deepseek-v4-pro", "DeepSeek V4 Pro", sees: false)],
         // https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html
-        goes: "It keeps them in China, and may train on them unless you object.",
+        onward: ", in China", goes: "It keeps them there, and may train on them unless you object.",
         // https://api-docs.deepseek.com/guides/thinking_mode
         calm: ["": ["thinking": ["type": "disabled"]]],
         showsResults: true, thinking: .always)
@@ -127,11 +131,12 @@ extension Company {
         models: [Model("openai/gpt-6.1-terra", "GPT-6.1 Terra"), Model("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6"),
                  Model("google/gemini-helium", "Gemini Helium"), Model("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash")],
         // https://openrouter.ai/docs/guides/privacy/data-collection
-        goes: "It passes them on to a company that runs the model, and Fastdive asks for one that does not collect them.",
+        onward: ", and from there to a company that runs the model", goes: "Fastdive asks for one that does not collect them.",
         // What a model does not know becomes the nearest that it knows.
         // https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
         calm: ["": ["reasoning": ["effort": "low"]], "deepseek/deepseek-v4.1-flash-1214": ["reasoning": ["effort": "none"]]],
-        keepsTalk: true,
+        // https://openrouter.ai/docs/guides/best-practices/prompt-caching
+        keepsTalk: true, askToKeep: "anthropic/",
         // https://openrouter.ai/docs/guides/routing/provider-selection
         more: ["provider": ["data_collection": "deny"]])
 

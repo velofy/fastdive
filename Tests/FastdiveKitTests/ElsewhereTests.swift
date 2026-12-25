@@ -89,14 +89,35 @@ final class ElsewhereTests {
 
     @Test func itSaysWhereTheWordsGo() {
         func goes(_ to: String, _ model: String = "m", sees: Bool = false) -> String { Elsewhere.goes(to: url(to), model: model, sees: sees) }
-        #expect(goes("http://localhost:11434/v1") == "Your words go to Ollama on this Mac. Nothing leaves this Mac.")
-        #expect(goes("http://127.0.0.1:1234/v1", sees: true).hasPrefix("Your words and a picture of the screen go to LM Studio on this Mac. Nothing leaves this Mac"))
-        #expect(goes("http://localhost:8080/v1").contains("Nothing leaves this Mac"))
+        #expect(goes("http://localhost:11434/v1") == "Your words go to Ollama on this Mac, and nothing leaves it.")
+        #expect(goes("http://127.0.0.1:1234/v1", sees: true).hasPrefix("Your words and a picture of the screen go to LM Studio on this Mac, and nothing leaves it"))
+        #expect(goes("http://localhost:8080/v1").contains("on this Mac, and nothing leaves it"))
         // Ollama passes these on.
-        #expect(!goes("http://localhost:11434/v1", "gpt-oss:120b-cloud").contains("Nothing leaves") && goes("http://localhost:11434/v1", "x:cloud").contains("internet"))
-        #expect(goes("http://192.168.1.2:8000/v1").contains("others in that network could read along") && !goes("https://192.168.1.2/v1").contains("read along"))
+        #expect(!goes("http://localhost:11434/v1", "gpt-oss:120b-cloud").contains("nothing leaves") && goes("http://localhost:11434/v1", "x:cloud").contains("internet"))
+        #expect(goes("http://192.168.1.2:8000/v1").contains("others there could read along") && !goes("https://192.168.1.2/v1").contains("read along"))
         #expect(goes("https://example.com/v1") == "Your words go to example.com, the address that you gave.")
         #expect(Elsewhere.advice(for: url("http://localhost:11434/v1")) != nil && Elsewhere.advice(for: url("http://localhost:1234/v1")) == nil)
+    }
+
+    /// Fastdive speaks only the sentence with " go to " when somebody chooses another brain by voice.
+    @Test func everyBrainHasASentenceToSpeak() {
+        func spoken(_ goes: String) -> String? {
+            let all = goes.components(separatedBy: ". ").filter { $0.contains(" go to ") }
+            return all.count == 1 ? all[0] : nil
+        }
+        for brain in Brain.allCases {
+            #expect(spoken(brain.goes)?.hasPrefix("Your words") == true, "\(brain): \(brain.goes)")
+            if let company = brain.company, brain != .other { #expect(spoken(brain.goes)?.contains(" go to \(company.name)") == true) }
+        }
+        #expect(spoken(Brain.deepseek.goes)?.contains("DeepSeek, in China") == true && spoken(Brain.openrouter.goes)?.contains("a company that runs the model") == true)
+        for address in ["http://localhost:11434/v1", "http://127.0.0.1:1234/v1", "http://localhost:8080/v1", "http://192.168.1.2:8000/v1", "https://studio.local/v1", "https://api.example.com/v1"] {
+            for model in ["m", "m:cloud"] {
+                let said = spoken(Elsewhere.goes(to: url(address), model: model, sees: true))
+                // The name of a model on this Mac has to come with that promise.
+                #expect(said?.hasPrefix("Your words and a picture of the screen go to ") == true && said?.contains("on this Mac") == said?.contains("nothing leaves it"), "\(address)")
+            }
+        }
+        #expect(spoken(Elsewhere.goes(to: nil, model: "", sees: true)) != nil)
     }
 
     // MARK: Asking
