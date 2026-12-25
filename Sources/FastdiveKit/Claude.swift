@@ -40,12 +40,12 @@ public enum ClaudeCode {
         return env.merging(more) { $1 }
     }
 
-    private static func run(_ path: String, _ arguments: [String], timeout: Double) -> (status: Int32, out: String) {
+    static func run(_ path: String, _ arguments: [String], adding more: [String: String] = [:], timeout: Double) -> (status: Int32, out: String) {
         let p = Process()
         let out = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = arguments
-        p.environment = environment(for: path)
+        p.environment = environment(for: path, adding: more)
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice

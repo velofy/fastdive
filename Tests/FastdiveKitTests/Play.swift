@@ -149,21 +149,27 @@ enum Side: String, CaseIterable, CustomStringConvertible {
 @MainActor
 final class Play {
     let engine = Engine()
-    let session: DirectSession
+    let session: any Session
     private(set) var commands: [Command] = []
     /// Lines that the session gave to the engine, and the other way.
     private(set) var up: [JSON] = []
     private(set) var down: [JSON] = []
     private(set) var refused = 0
+    /// What the session said when it ended by itself.
+    private(set) var closed: [String] = []
     /// Steps do not end by themselves.
     var slow = false
     /// Why a step does not work.
     var why: String?
     private var words = [String]()
 
-    init(_ side: Side, _ mock: Mock) {
+    convenience init(_ side: Side, _ mock: Mock) {
+        self.init { DirectSession(side.provider(mock.url), key: secret, refused: $0) }
+    }
+
+    init(_ make: (@escaping () -> Void) -> any Session) {
         var refuse = {}
-        session = DirectSession(side.provider(mock.url), key: secret) { refuse() }
+        session = make { refuse() }
         refuse = { [unowned self] in refused += 1 }
         engine.onLine = { [unowned self] in
             down.append(JSON($0)!)
@@ -172,6 +178,10 @@ final class Play {
         session.onLine = { [unowned self] in
             up.append(JSON($0)!)
             engine.line($0)
+        }
+        session.onClose = { [unowned self] in
+            closed.append($0)
+            engine.event("closed", ["why": $0])
         }
         engine.onCommand = { [unowned self] in run($0) }
         engine.event("start")
