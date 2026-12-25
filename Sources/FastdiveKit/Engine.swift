@@ -18,6 +18,8 @@ public struct Command: Decodable, Sendable {
     public let title, detail, about, name: String?
     public let grave: Bool?
     public let lines, keep: [[Double]]?
+    /// What a drawing is about.
+    public let on: [Double]?
     public let side, color: String?
     public let size: Double?
     public let points, show: Bool?
@@ -98,6 +100,15 @@ public enum Name {
     public static func wipes(_ text: String) -> Bool {
         var text = text
         return text.withUTF8 { fd_wipes($0.baseAddress, $0.count) }
+    }
+
+    /// See `Wish` in `core/src/quick.rt`.
+    public enum Wish: Int32 { case none, drawing, this, it, copy, kept }
+
+    /// What the words want with the drawings, other than to wipe them.
+    public static func wish(_ text: String) -> Wish {
+        var text = text
+        return text.withUTF8 { Wish(rawValue: fd_wish($0.baseAddress, $0.count)) ?? .none }
     }
 
     public enum Objection: Int32 { case none, correction, stop }

@@ -21,7 +21,7 @@ final class Panel: NSPanel {
 }
 
 /// Its buttons work at the first click, though the panel is not the key window.
-private final class FirstClick<Content: View>: NSHostingView<Content> {
+final class FirstClick<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -61,7 +61,10 @@ final class Stage: NSObject {
         dive.onQuestion.append { [unowned self] in ask($0) }
         dive.ink.onChange = { [unowned self] in lay() }
         paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
-        cross.contentView = FirstClick(rootView: CrossView { dive.wipe() })
+        cross.contentView = FirstClick(rootView: DrawingButtons(ink: dive.ink) { dive.wipe() })
+        dive.ink.paper = paper
+        dive.ink.ties.onDisplay = { [unowned self] in lay() }
+        dive.ink.ties.onMove = { [unowned self] in if cross.isVisible { cross.orderOut(nil) } }
     }
 
     /// The screen that the person looks at: the one with the pointer.
@@ -229,8 +232,8 @@ final class Stage: NSObject {
         if cross.isVisible, cross.frame.insetBy(dx: -40, dy: -40).contains(mouse) { return }
         guard !dive.ink.moving, let at = dive.ink.cross(near: CGPoint(x: mouse.x - sheet.minX, y: sheet.maxY - mouse.y)) else { return cross.orderOut(nil) }
         let half = CrossView.size / 2
-        let x = min(max(sheet.minX + at.x, sheet.minX + half), sheet.maxX - half), y = min(max(sheet.maxY - at.y, sheet.minY + half), sheet.maxY - half)
-        cross.setFrame(NSRect(x: x - half, y: y - half, width: CrossView.size, height: CrossView.size), display: true)
+        let x = min(max(sheet.minX + at.x, sheet.minX + half), sheet.maxX + half - DrawingButtons.width), y = min(max(sheet.maxY - at.y, sheet.minY + half), sheet.maxY - half)
+        cross.setFrame(NSRect(x: x - half, y: y - half, width: DrawingButtons.width, height: CrossView.size), display: true)
         cross.orderFrontRegardless()
     }
 

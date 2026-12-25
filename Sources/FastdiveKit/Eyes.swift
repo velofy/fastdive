@@ -32,7 +32,12 @@ public final class Eyes: @unchecked Sendable {
         var sight: Sight
         var frame: CGRect?
         var nodes: [AXUIElement] = []
+        var seen: Seen?
     }
+    private var last: Seen?
+    private var looks = 0
+    /// What the last list was about, for the drawings that lie on it.
+    public var seen: Seen? { lock.withLock { last } }
     /// A look that began before anybody asked for it.
     private var early: (app: pid_t, hide: [String], at: Date, look: Task<Look, Never>)?
     /// An early look counts for this many seconds.
@@ -84,6 +89,9 @@ public final class Eyes: @unchecked Sendable {
         lock.withLock {
             frame = look.frame ?? frame
             nodes = look.nodes
+            looks += 1
+            last = look.seen
+            last?.look = looks
         }
         return look.sight
     }
@@ -101,13 +109,15 @@ public final class Eyes: @unchecked Sendable {
         let frame = CGDisplayBounds(screen)
 
         async let picture = photograph(screen, hide: hide, part: part)
-        var (fields, nodes) = read(element, window, on: frame)
+        var (fields, found) = read(element, window, on: frame)
         let shot = await picture
         fields["app"] = app.localizedName ?? ""
         fields["bundle"] = id
         fields["pw"] = shot?.width ?? 0
         fields["locked"] = IsSecureEventInputEnabled()
-        return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: nodes)
+        let anchors = found.map { Anchor(thing: Thing($0.element), role: $0.role, name: $0.name, frame: $0.frame) }
+        let seen = Seen(look: 0, pid: app.processIdentifier, window: window.map(Thing.init), title: fields["window"] as? String ?? "", spots: anchors)
+        return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: found.map(\.element), seen: seen)
     }
 
     // MARK: The list
@@ -137,7 +147,7 @@ public final class Eyes: @unchecked Sendable {
         var gone = false
     }
 
-    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> ([String: Any], [AXUIElement]) {
+    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> ([String: Any], [Node]) {
         var found: [Node] = []
         var visits = 0
         var busy = false
@@ -222,7 +232,7 @@ public final class Eyes: @unchecked Sendable {
                  "x": n.frame.minX - display.minX, "y": n.frame.minY - display.minY, "w": n.frame.width, "h": n.frame.height]
             },
         ]
-        return (fields, found.map(\.element))
+        return (fields, found)
     }
 
     // MARK: Right now

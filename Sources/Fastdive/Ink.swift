@@ -206,12 +206,17 @@ struct Wobble {
 @MainActor
 @Observable
 final class Ink {
-    private(set) var drawings: [Drawing] = [] { didSet { onChange?() } }
+    private(set) var drawings: [Drawing] = [] { didSet { ties.keep(drawings); onChange?() } }
+    /// Keeps the drawings on what they point at.
+    let ties = Ties()
     /// The pen is at work.
     private(set) var moving = false
     /// The display with the drawings, in the coordinates of events. All places here count from its corner.
-    @ObservationIgnored private(set) var display = CGRect.zero
+    var display: CGRect { ties.display }
     @ObservationIgnored var onChange: (() -> Void)?
+    /// Keeps them as a picture, and the sheet that they are on.
+    @ObservationIgnored var onKeep: (() -> Void)?
+    @ObservationIgnored weak var paper: NSWindow?
     /// What the pen draws now and next.
     @ObservationIgnored private var queue: [Stroke] = []
     @ObservationIgnored private var count = 0
@@ -240,7 +245,7 @@ final class Ink {
     func add(_ c: Command, on display: CGRect) {
         // There is one sheet, and it is on the display that is worked on.
         if display != self.display { (drawings, queue) = ([], []) }
-        self.display = display
+        ties.display = display
         // Claude thinks faster than a hand writes, so the pen hurries when much is waiting for it.
         var pen = Pen(time: max(Self.now + 0.12, drawings.last?.end ?? 0), place: drawings.last?.strokes.last?.way.last, hurry: min(1 + left, 4))
         let color = Self.colors[c.color ?? ""] ?? Self.colors["red"]!
@@ -281,6 +286,7 @@ final class Ink {
         queue += new.flatMap(\.strokes)
         moving = true
         drawings += new
+        ties.add(c, new, on: display)
         rest()
     }
 
@@ -309,7 +315,7 @@ final class Ink {
             } else {
                 box.origin.y = max(min(box.minY, room.maxY - size.height), room.minY)
             }
-            guard room.contains(box), !drawings.contains(where: { $0.size > 0 && $0.bounds.insetBy(dx: 10, dy: 10).intersects(box) }) else { continue }
+            guard room.contains(box), !drawings.contains(where: { $0.size > 0 && ties.bounds(of: $0).insetBy(dx: 10, dy: 10).intersects(box) }) else { continue }
             let covers = keep.map { $0.intersection(box) }.reduce(0) { $0 + ($1.isNull ? 0 : $1.width * $1.height) }
             if covers < best.covers { best = (box.origin, covers) }
         }
@@ -354,13 +360,15 @@ final class Ink {
     func tip(at time: TimeInterval) -> CGPoint? {
         while queue.count > 1, queue[1].start <= time { queue.removeFirst() }
         guard let stroke = queue.first else { return nil }
-        if time <= stroke.end { return stroke.tip(at: time) }
+        // What it is drawing can move under it.
+        let on = drawings.first { $0.end >= time }.map { ties.shift(of: $0.id) } ?? .zero
+        if time <= stroke.end { return stroke.tip(at: time).moved(on) }
         guard queue.count > 1 else {
             queue = []
             return nil
         }
         let way = Glide(from: stroke.way.last!, to: queue[1].way[0])
-        return way.place(at: (time - stroke.end) / (queue[1].start - stroke.end) * way.seconds)
+        return way.place(at: (time - stroke.end) / (queue[1].start - stroke.end) * way.seconds).moved(on)
     }
 
     /// Where the mascot points while the person does what it shows: at the upper right of the
@@ -370,7 +378,7 @@ final class Ink {
         let ring = mark.strokes[0].way, body = CompanionView.small
         let keep = drawings.filter { $0.size > 0 }.map(\.bounds) + [mark.bounds.insetBy(dx: 14 + mark.bounds.width / 8, dy: 26)]
         let free = ring.filter { p in !keep.contains { $0.intersects(CGRect(x: p.x, y: p.y, width: body, height: body)) } }
-        return (free.isEmpty ? ring : free).max { $0.x * 2 - $0.y < $1.x * 2 - $1.y }
+        return (free.isEmpty ? ring : free).max { $0.x * 2 - $0.y < $1.x * 2 - $1.y }?.moved(ties.shift(of: mark.id))
     }
 
     /// The pen stops after the letter or line that it is at.
@@ -388,6 +396,12 @@ final class Ink {
         follow()
     }
 
+    /// Lets go of some drawings, because what they lay on is gone.
+    func drop(_ gone: Set<Int>) {
+        withAnimation(.easeOut(duration: 0.18)) { drawings.removeAll { gone.contains($0.id) } }
+        follow()
+    }
+
     /// Keeps the pen to what is left of the drawings.
     private func follow() {
         queue = drawings.flatMap(\.strokes).filter { $0.end > Self.now }
@@ -396,7 +410,7 @@ final class Ink {
 
     /// Where the X goes when the pointer is this near to a drawing.
     func cross(near p: CGPoint) -> CGPoint? {
-        guard let bounds = drawings.first(where: { $0.isNear(p) })?.bounds else { return nil }
+        guard let bounds = drawings.first(where: { ties.shows($0.id) && $0.isNear(p.moved(ties.shift(of: $0.id), -1)) }).map(ties.bounds) else { return nil }
         return CGPoint(x: min(bounds.maxX, p.x + 60), y: max(bounds.minY, p.y - 60))
     }
 }
@@ -411,7 +425,7 @@ struct InkView: View {
             GeometryReader { _ in
                 // All edges lie under all ink, so that no drawing cuts into another.
                 ForEach([true, false], id: \.self) { edge in
-                    ForEach(ink.drawings) { DrawingView(drawing: $0, time: min(now, $0.end), edge: edge).equatable() }
+                    ForEach(ink.drawings) { DrawingView(drawing: $0, time: min(now, $0.end), edge: edge).equatable().modifier(Tied(ties: ink.ties, id: $0.id)) }
                 }
             }
         }

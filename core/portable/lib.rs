@@ -197,6 +197,20 @@ pub unsafe extern "C" fn fd_wipes(text: *const u8, len: usize) -> bool {
     std::str::from_utf8(slice(text, len)).is_ok_and(quick::is_wipe)
 }
 
+/// What the words want with the drawings: 1 to keep them, 2 to keep "this", 3 to save "it", 4 to copy
+/// them, 5 to see what was kept, and 0 is nothing of that.
+#[no_mangle]
+pub unsafe extern "C" fn fd_wish(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).map(quick::wish) {
+        Ok(quick::Wish::Drawing) => 1,
+        Ok(quick::Wish::This) => 2,
+        Ok(quick::Wish::It) => 3,
+        Ok(quick::Wish::Copy) => 4,
+        Ok(quick::Wish::Kept) => 5,
+        _ => 0,
+    }
+}
+
 /// Milliseconds that the pointer takes from one point to another.
 #[no_mangle]
 pub extern "C" fn fd_glide_time(x0: f64, y0: f64, x1: f64, y1: f64) -> u64 {

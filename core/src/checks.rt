@@ -82,6 +82,8 @@ pub fn run() -> Vec<&'static str> {
     check(lines_go_around_the_control(), "lines go around the control");
     check(a_drawing_can_be_the_answer(), "a drawing can be the answer");
     check(drawings_stay_until_they_are_wiped(), "drawings stay until they are wiped");
+    check(drawings_are_kept_only_when_asked(), "drawings are kept only when asked");
+    check(drawings_say_what_they_are_about(), "drawings say what they are about");
     check(a_drawing_without_a_place_is_told(), "a drawing without a place is told");
     check(careful_asks_once_for_a_call(), "careful asks once for a call");
     check(what_the_screen_shows_needs_no_second_look(), "what the screen shows needs no second look");
@@ -1156,6 +1158,40 @@ fn drawings_stay_until_they_are_wiped() -> bool {
     q.call("show", "{\"marks\":[{\"id\":1,\"text\":\"Click here\"}],\"wait\":true}");
     q.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
     heard && wiped && told && p.times("wipe") == 1 && q.last("done") && q.times("see") == 1
+}
+
+fn drawings_are_kept_only_when_asked() -> bool {
+    let all = |list: &[&str], to: quick::Wish| list.iter().all(|s| quick::wish(s) == to);
+    all(&["Keep the drawing.", "save the drawing", "save these drawings please", "Can you keep the drawings for me?", "keep what you drew", "keep a picture of the drawing", "drawing rakh lo", "ye drawing save kar do", "ड्रॉइंग सेव कर दो"], quick::Wish::Drawing)
+        && all(&["Keep this.", "keep it", "keep this for later", "isko rakh lo", "ये रख लो"], quick::Wish::This)
+        && all(&["Save this.", "save it", "isko save karo", "save it please"], quick::Wish::It)
+        && all(&["Copy the drawing.", "copy the drawings to the clipboard", "drawing copy karo"], quick::Wish::Copy)
+        && all(&["Show me what I kept.", "what did I keep", "open the drawings I kept", "jo maine rakha hai dikhao", "मैंने क्या रखा है"], quick::Wish::Kept)
+        && all(
+            &[
+                "don't keep the drawing", "keep going", "keep it down", "keep", "save", "save the file", "save this file", "save the drawing as budget", "save a copy of this", "copy this", "copy it", "isko copy karo", "copy the link",
+                "keep this between us", "rakh lo", "save karo", "show me the drawing", "show me what I wrote", "open my drawings folder", "keep the change", "clear the drawing", "is the drawing saved", "",
+            ],
+            quick::Wish::No,
+        )
+}
+
+fn drawings_say_what_they_are_about() -> bool {
+    let about = |item: &str| {
+        let mut p = Play::new("mark it", "");
+        p.screen(NOTES, NODES);
+        p.call("scribble", &format!("{{\"items\":[{}]}}", item));
+        let on: Vec<f64> = p.newest("draw").get("on").list().iter().filter_map(|n| n.num()).collect();
+        on
+    };
+    let button = vec![10.0, 10.0, 80.0, 20.0];
+    // An arrow is about its end, and a ring about what is in it. Words in an empty place are about nothing.
+    about("{\"kind\":\"circle\",\"id\":1,\"text\":\"This\"}") == button
+        && about("{\"kind\":\"arrow\",\"id\":4,\"to_id\":1}") == button
+        && about("{\"kind\":\"write\",\"id\":1,\"text\":\"This\"}") == button
+        && about("{\"kind\":\"box\",\"x\":50,\"y\":60,\"to_x\":80,\"to_y\":70}") == vec![100.0, 120.0, 60.0, 20.0]
+        && about("{\"kind\":\"write\",\"x\":50,\"y\":60,\"text\":\"Hello\"}").is_empty()
+        && about("{\"kind\":\"lines\",\"points\":[50,60,80,70]}").len() == 4
 }
 
 fn a_drawing_without_a_place_is_told() -> bool {
