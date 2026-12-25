@@ -86,6 +86,28 @@ pub fn same(a: &str, b: &str) -> bool {
     bare(a) == bare(b)
 }
 
+/// Whether two texts of a dialog are the same one, though the clock in it runs: "49 seconds left".
+pub fn alike(a: &str, b: &str) -> bool {
+    still(a) == still(b)
+}
+
+/// The words of a text without the time that is left.
+fn still(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in s.split_whitespace() {
+        let word = word.trim_matches(|c: char| matches!(c, '.' | ',' | '(' | ')'));
+        let clock = word.contains(':') && word.chars().all(|c| c.is_ascii_digit() || c == ':');
+        let unit = matches!(word, "s" | "sec" | "secs" | "second" | "seconds" | "min" | "mins" | "minute" | "minutes");
+        if unit && out.last().is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())) {
+            out.pop();
+        }
+        if !clock {
+            out.push(String::from(word));
+        }
+    }
+    out
+}
+
 fn bare(s: &str) -> String {
     let mut out = String::new();
     for word in s.split_whitespace() {

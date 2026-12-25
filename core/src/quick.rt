@@ -2,6 +2,7 @@
 use crate::name;
 use crate::screen::{Screen, Thing};
 use crate::step::{self, Keys, Step, Verb};
+use crate::words;
 
 /// The request without its manners.
 fn bare(ask: &str) -> String {
@@ -223,11 +224,24 @@ pub fn on_screen(ask: &str, screen: &Screen) -> Option<Step> {
     if let Some(keys) = keys(plain, &screen.bundle) {
         return Some(Step::new(Verb::Key, keys));
     }
+    if let Some((name, yes)) = verdict(plain) {
+        // Many things can be cancelled. This is clear only when nothing in the dialog but one button says so.
+        let cancels = screen.things.iter().filter(|t| screen.is_open(t) && words::has(&t.name.to_lowercase(), "cancel")).count();
+        return if name == "cancel" && (screen.dialog.is_none() || cancels != 1) { None } else { decide(name, yes, screen) };
+    }
     if let Some(what) = pressed(plain) {
         if let Some(t) = named(what, screen) {
             return Some(click(t));
         }
-        return spoken(what).map(|keys| Step::new(Verb::Key, &keys));
+        if let Some(keys) = spoken(what) {
+            return Some(Step::new(Verb::Key, &keys));
+        }
+        // "Press approve", and the button is called Allow.
+        let name = what.strip_prefix("the ").unwrap_or(what);
+        let name = letters(name.strip_suffix(" button").unwrap_or(name));
+        let name = if name == "okay" { "ok" } else { name.as_str() };
+        let known = ["approve", "allow", "accept", "confirm", "yes", "ok", "continue", "proceed", "deny", "dontallow", "reject", "decline", "no"];
+        return leans(name).filter(|_| known.contains(&name)).and_then(|yes| decide(name, yes, screen));
     }
     if let Some((what, on)) = ticked(plain) {
         let t = only(what.strip_prefix("the ").unwrap_or(what), &["checkbox"], screen)?;
@@ -335,10 +349,15 @@ fn only<'a>(name: &str, roles: &[&str], screen: &'a Screen) -> Option<&'a Thing>
     let mut found: Option<&'a Thing> = None;
     for t in screen.things.iter() {
         if roles.contains(&t.role) && letters(&t.name) == name {
-            if found.is_some() {
+            // What is behind a dialog waits for it.
+            let better = found.is_some_and(|f| !screen.is_open(f) && screen.is_open(t));
+            let worse = found.is_some_and(|f| screen.is_open(f) && !screen.is_open(t));
+            if found.is_some() && !better && !worse {
                 return None;
             }
-            found = Some(t);
+            if !worse {
+                found = Some(t);
+            }
         }
     }
     match found {
@@ -356,6 +375,222 @@ pub fn letters(name: &str) -> String {
         }
     }
     out
+}
+
+// Yes or no to what is in front
+
+/// Buttons that only agree to what is written beside them, in their `letters`.
+const AGREE: &[&str] = &[
+    "approve", "allow", "yes", "ok", "okay", "continue", "accept", "confirm", "proceed", "agree", "iagree", "authorize", "authorise", "goahead", "allowonce", "allowaccess", "yesallow", "yesapprove", "yescontinue", "yesproceed",
+    "ja", "weiter", "fortfahren", "erlauben", "zulassen", "bestätigen", "akzeptieren", "oui", "continuer", "autoriser", "accepter", "confirmer", "sí", "si", "continuar", "permitir", "aceptar", "confirmar", "हाँ", "हां", "ठीकहै", "अनुमतिदें", "जारीरखें",
+    "好", "确定", "允许", "同意", "继续", "はい", "続ける", "許可", "확인", "허용", "계속",
+];
+/// Buttons that leave everything as it is.
+const REFUSE: &[&str] = &[
+    "cancel", "no", "deny", "dontallow", "donotallow", "reject", "decline", "disagree", "refuse", "notnow", "nothanks", "later", "maybelater", "remindmelater", "dismiss", "close", "goback", "keep", "nein", "abbrechen", "nichterlauben", "ablehnen",
+    "non", "annuler", "refuser", "cancelar", "nopermitir", "रददकरें", "नहीं", "取消", "いいえ", "キャンセル", "취소",
+];
+/// First words of a button that agrees or refuses, whatever comes after them.
+const AGREES: &[&str] = &["approve", "allow", "yes", "ok", "okay", "continue", "accept", "confirm", "proceed", "agree", "authorize", "authorise", "always"];
+const REFUSES: &[&str] = &["cancel", "no", "not", "don", "dont", "do", "deny", "never", "reject", "decline", "disagree", "refuse", "keep"];
+
+/// Whether a button agrees to something or refuses it. All others say themselves what they do.
+pub fn leans(name: &str) -> Option<bool> {
+    let whole = letters(name);
+    let words = name::words(name);
+    let first = words.first().map(|w| w.as_str()).unwrap_or("");
+    if REFUSE.contains(&whole.as_str()) || REFUSES.contains(&first) {
+        Some(false)
+    } else if AGREE.contains(&whole.as_str()) || AGREES.contains(&first) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Whether that is all that the button says. "Cancel" is, and "Cancel Subscription" is not.
+pub fn is_plain(name: &str) -> bool {
+    let whole = letters(name);
+    AGREE.contains(&whole.as_str()) || REFUSE.contains(&whole.as_str())
+}
+
+/// What people say to a question on the screen, the button that is called like that, and whether it agrees.
+const SAYS: &[(&str, &str, bool)] = &[
+    ("approve", "approve", true), ("approved", "approve", true), ("allow", "allow", true), ("accept", "accept", true), ("confirm", "confirm", true), ("authorize", "authorize", true), ("authorise", "authorise", true),
+    ("manzoor", "approve", true), ("manjoor", "approve", true), ("अप्रूव", "approve", true), ("मंज़ूर", "approve", true), ("मंजूर", "approve", true), ("अलाउ", "allow", true), ("एक्सेप्ट", "accept", true), ("कन्फर्म", "confirm", true),
+    ("deny", "deny", false), ("decline", "decline", false), ("reject", "reject", false), ("disallow", "dontallow", false), ("cancel", "cancel", false),
+    ("mana", "deny", false), ("मना", "deny", false), ("रिजेक्ट", "reject", false), ("कैंसल", "cancel", false), ("कैंसिल", "cancel", false),
+];
+/// Words that may stand beside one of those.
+const BESIDE: &[&str] = &[
+    "please", "now", "just", "go", "ahead", "and", "it", "this", "that", "the", "one", "to", "i", "t", "dialog", "dialogue", "popup", "pop", "up", "box", "button", "request", "prompt", "ok", "okay",
+    "karo", "kar", "kardo", "karna", "do", "de", "dijiye", "isko", "ise", "ye", "yeh", "yaar", "bhai", "theek", "thik", "hai", "ji", "करो", "कर", "दो", "दे", "इसे", "इसको", "ये", "यह", "ठीक", "है", "जी",
+];
+
+/// Whether the words only say yes or no to what is on the screen: "approve it", "yes, allow it",
+/// "ise cancel karo". A yes alone is not enough, because people say it all day.
+pub fn verdict(ask: &str) -> Option<(&'static str, bool)> {
+    let words = name::words(ask);
+    if words.len() > 7 {
+        return None;
+    }
+    let mut found: Option<(&'static str, bool)> = None;
+    let (mut yes, mut no, mut says, mut not) = (false, false, false, false);
+    for w in words.iter() {
+        let w = w.as_str();
+        match w {
+            "yes" | "yeah" | "yep" | "haan" | "haa" | "हाँ" | "हां" => yes = true,
+            "no" => no = true,
+            "say" => says = true,
+            "don" | "dont" | "not" | "never" | "mat" | "nahi" | "nahin" | "मत" | "नहीं" => not = true,
+            _ => match SAYS.iter().find(|(s, _, _)| *s == w) {
+                // "Approve and deny" is neither.
+                Some((_, name, agrees)) if found.is_none() => found = Some((*name, *agrees)),
+                Some(_) => return None,
+                None if BESIDE.contains(&w) => {}
+                None => return None,
+            },
+        }
+    }
+    match found {
+        // "Don't allow it" refuses, and "don't deny it" says too little.
+        Some((_, true)) if not && !yes => Some(("dontallow", false)),
+        Some((_, agrees)) if not || (agrees && no) || says => None,
+        Some(f) => Some(f),
+        None if says && !not && yes != no => Some(if yes { ("yes", true) } else { ("no", false) }),
+        None => None,
+    }
+}
+
+/// Answers what is in front: the one button that fits, or the key that a program in the terminal waits for.
+fn decide(name: &str, yes: bool, screen: &Screen) -> Option<Step> {
+    let mut step = if TERMINALS.contains(&screen.bundle.as_str()) {
+        let prompt = prompt(&screen.tail)?;
+        Step::new(Verb::Key, if yes { "1" } else { prompt.no.as_str() })
+    } else {
+        click(fitting(name, yes, screen)?)
+    };
+    step.vague = true;
+    Some(step)
+}
+
+/// The one button in front that is called `name`, or else the one that means the same.
+fn fitting<'a>(name: &str, yes: bool, screen: &'a Screen) -> Option<&'a Thing> {
+    let (mut own, mut owns) = (None, 0);
+    let (mut other, mut others) = (None, 0);
+    for t in screen.things.iter() {
+        if t.role != "button" || !screen.is_open(t) || leans(&t.name) != Some(yes) {
+            continue;
+        }
+        others += 1;
+        other = Some(t);
+        if letters(&t.name) == name {
+            owns += 1;
+            own = Some(t);
+        }
+    }
+    // "Cancel it" can mean the thing that the dialog is about.
+    if owns == 0 && name == "cancel" {
+        return None;
+    }
+    let found = if owns > 0 { own } else { other };
+    let count = if owns > 0 { owns } else { others };
+    // "Allow Always" is more than the person said.
+    found.filter(|t| count == 1 && t.enabled && is_plain(&t.name))
+}
+
+/// A question that a program in the terminal asks, with numbers for the answers.
+pub struct Prompt {
+    /// What it wants to do.
+    pub what: String,
+    pub options: Vec<String>,
+    /// The answer that Return would give.
+    pub marked: String,
+    /// The key that says no.
+    pub no: String,
+}
+
+/// The question at the end of a terminal, if there clearly is one: a list that begins with
+/// "1. Yes" and has a mark at one line, with the question above it.
+pub fn prompt(tail: &str) -> Option<Prompt> {
+    let lines: Vec<&str> = tail.lines().map(|l| l.trim_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '┃' | '║' | '|'))).collect();
+    // Both are gathered from the bottom.
+    let mut found: Vec<String> = Vec::new();
+    let mut above: Vec<&str> = Vec::new();
+    let mut marked = String::new();
+    let (mut marks, mut between, mut at) = (0, 0, lines.len());
+    // From the end up to the first option. Hints below the list and long options take more lines.
+    loop {
+        at = at.checked_sub(1)?;
+        let line = lines.get(at)?;
+        match option(line) {
+            Some((n, text, mark)) => {
+                if mark {
+                    marks += 1;
+                    marked = format!("{} {}", n, text);
+                }
+                found.push(format!("{} {}", n, text));
+                between = 0;
+                if n == 1 {
+                    break;
+                }
+            }
+            None if line.is_empty() => {}
+            None => between += 1,
+        }
+        if between > 3 || found.len() > 6 {
+            return None;
+        }
+    }
+    let options: Vec<String> = found.iter().rev().cloned().collect();
+    let counted = options.iter().enumerate().all(|(i, o)| o.starts_with(&format!("{} ", i + 1)));
+    let first = name::words(options.first()?);
+    let plain = first.get(1).is_some_and(|w| w == "yes") && !first.iter().any(|w| matches!(w.as_str(), "again" | "always" | "all" | "auto"));
+    let no = options.iter().position(|o| name::words(o).get(1).is_some_and(|w| w == "no"))? + 1;
+    if !counted || !plain || marks != 1 {
+        return None;
+    }
+    // Upwards from the list: the question, and what it is about, up to the line that a program draws above it.
+    let mut asked: Option<usize> = None;
+    let mut ruled = false;
+    while let Some(i) = at.checked_sub(1) {
+        at = i;
+        let line = lines.get(i)?;
+        if is_rule(line) {
+            ruled = true;
+            break;
+        }
+        if above.len() > 24 {
+            break;
+        }
+        if !line.is_empty() {
+            above.push(*line);
+            if asked.is_none() && line.ends_with('?') {
+                asked = Some(above.len());
+            }
+        }
+    }
+    // Without such a line, only what comes after the question surely belongs to it.
+    let after = asked?;
+    if !ruled && after < 2 {
+        return None;
+    }
+    let what: Vec<&str> = above.iter().take(if ruled { above.len() } else { after }).rev().copied().collect();
+    Some(Prompt { what: words::clip(&what.join(" "), 400), options, marked, no: format!("{}", no) })
+}
+
+/// "❯ 1. Yes" as its number, its words, and whether it has the mark.
+fn option(line: &str) -> Option<(usize, &str, bool)> {
+    let rest = line.trim_start_matches(|c: char| matches!(c, '❯' | '›' | '>' | '▶' | '→')).trim_start();
+    let (n, text) = rest.split_once('.')?;
+    match n.parse::<usize>() {
+        Ok(n) if n > 0 && n < 10 && text.starts_with(' ') => Some((n, text.trim(), rest.len() < line.len())),
+        _ => None,
+    }
+}
+
+fn is_rule(line: &str) -> bool {
+    line.chars().count() > 2 && line.chars().all(|c| matches!(c, '─' | '━' | '═' | '╌' | '╭' | '╮' | '┌' | '┐' | '-' | '='))
 }
 
 /// Keys as people say them: "command shift t", "enter", "page down".
@@ -398,10 +633,14 @@ const BROWSERS: &[&str] = &[
 ];
 const TERMINALS: &[&str] = &["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty"];
 
+pub fn is_browser(bundle: &str) -> bool {
+    BROWSERS.iter().any(|b| bundle.starts_with(*b))
+}
+
 /// Keys that do this in the app in front, whatever is on the screen. "Undo" is not one of them,
 /// because it may mean what Fastdive did.
 fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
-    let browser = BROWSERS.iter().any(|b| bundle.starts_with(*b));
+    let browser = is_browser(bundle);
     let finder = bundle == "com.apple.finder";
     let tabs = browser || finder || TERMINALS.contains(&bundle);
     Some(match plain {

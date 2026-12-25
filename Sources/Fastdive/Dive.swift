@@ -304,12 +304,16 @@ final class Dive {
     /// At rest on the screen, with an open ear.
     var resting: Bool { phase == .idle && voice.open }
 
-    private var front: NSRunningApplication? {
+    /// The app that the person works in.
+    var front: NSRunningApplication? {
         let front = Eyes.front
         return front == .current ? other : front
     }
 
     // MARK: The brain
+
+    /// The apps, by their bundles, and the sites where it asks before every step. See `Prompts`.
+    func ask(in apps: [String], sites: [String]) { engine.event("strict", ["apps": apps, "sites": sites]) }
 
     /// Finds what it thinks with, checks that it can be used, and starts a session.
     func connect() {
@@ -1222,7 +1226,7 @@ final class Dive {
             let n = c.n ?? 0
             if let trial { return engine.event("here", trial.here(c.node).merging(["n": n]) { $1 }) }
             Task.detached(priority: .userInitiated) { [eyes, engine] in
-                let here = eyes.here(app: app, node: c.node, point: c.point)
+                let here = eyes.here(app: app, node: c.node, point: c.point, site: c.site == true)
                 await MainActor.run { engine.event("here", here.merging(["n": n]) { $1 }) }
             }
         case "step":

@@ -20,7 +20,7 @@ public struct Command: Decodable, Sendable {
     public let lines, keep: [[Double]]?
     public let side, color: String?
     public let size: Double?
-    public let points, show: Bool?
+    public let points, show, site: Bool?
     public let mood, why, model: String?
     public let ok, held: Bool?
     public let ran: Int?
