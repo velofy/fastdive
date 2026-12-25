@@ -177,8 +177,15 @@ extension Talk {
 /// The site that a browser shows.
 public enum Site {
     /// The host of the page around `control`, or of the first page in the window. Pages without a
-    /// host are called by their scheme. Nil is a browser that does not tell, or no browser.
+    /// host are called by their scheme. Nil is a browser that does not tell, or no browser: a mail
+    /// app shows pages too, and there "this app" is the app.
     static func name(of app: NSRunningApplication, around control: AXUIElement?) -> String? {
+        var bundle = app.bundleIdentifier ?? ""
+        guard bundle.withUTF8({ fd_browser($0.baseAddress, $0.count) }) else { return nil }
+        return shown(by: app.processIdentifier, around: control)
+    }
+
+    static func shown(by pid: pid_t, around control: AXUIElement?) -> String? {
         var page: AXUIElement?
         var current = control
         for _ in 0..<60 {
@@ -187,7 +194,7 @@ public enum Site {
             if AX.text(element, kAXRoleAttribute) == "AXWebArea" { page = element }
             current = AX.element(element, kAXParentAttribute)
         }
-        return (page ?? AX.window(of: AX.app(app.processIdentifier)).flatMap(first)).flatMap(host)
+        return (page ?? AX.window(of: AX.app(pid)).flatMap(first)).flatMap(host)
     }
 
     public static func name(of app: NSRunningApplication) -> String? {
@@ -196,7 +203,7 @@ public enum Site {
 
     private static func first(in window: AXUIElement) -> AXUIElement? {
         var line = [window], visits = 0
-        let deadline = Date().addingTimeInterval(0.06)
+        let deadline = Date().addingTimeInterval(0.2)
         while !line.isEmpty, visits < 400, Date() < deadline {
             let element = line.removeFirst()
             visits += 1

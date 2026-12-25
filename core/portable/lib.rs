@@ -165,6 +165,12 @@ pub unsafe extern "C" fn fd_strict(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Whether this app shows sites, so that "this app" means the site in its window.
+#[no_mangle]
+pub unsafe extern "C" fn fd_browser(bundle: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(bundle, len)).is_ok_and(quick::is_browser)
+}
+
 #[repr(C)]
 pub struct FdChoice {
     yes: i32,

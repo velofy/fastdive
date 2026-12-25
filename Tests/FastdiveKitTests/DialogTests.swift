@@ -108,9 +108,11 @@ struct DialogTests {
         let button = try #require(await app.button("Buy")), ad = try #require(await app.button("Ad"))
         #expect(Dialog(around: button) == nil)
         let running = try #require(NSRunningApplication(processIdentifier: app.pid))
-        #expect(Site.name(of: running) == "shop.example" && Site.name(of: running, around: button) == "shop.example")
+        #expect(Site.shown(by: app.pid, around: nil) == "shop.example" && Site.shown(by: app.pid, around: button) == "shop.example")
         // A frame of another site counts as the page that it is on.
-        #expect(Site.name(of: running, around: ad) == "shop.example")
+        #expect(Site.shown(by: app.pid, around: ad) == "shop.example")
+        // This app is no browser, so it has no site.
+        #expect(Site.name(of: running) == nil)
         #expect(Dialog(front: app.pid) == nil)
     }
 

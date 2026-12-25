@@ -659,7 +659,7 @@ final class Dive {
         eyes.wake(front)
         Task {
             if asleep { await Awake.wake() }
-            await eyes.prepare()
+            if trial == nil { await eyes.prepare() }
             guard self.caller === caller else { return }
             // Somebody at the Mac was quicker.
             guard !busy, phase == .idle else { return release("Somebody is talking to Fastdive at your Mac. Ask me again in a minute.") }

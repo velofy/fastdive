@@ -83,10 +83,11 @@ final class PromptsTests {
 
     /// A request that Claude ends with these words, and what is on the screen by then.
     private func work(_ text: String = "Done.", _ change: () -> Void = {}) async {
-        let before = mac.requests.count
+        let before = mac.requests.count, looks = screen.looks
         hear("Fastdive, write a list")
         #expect(await soon { mac.requests.count == before + 1 })
-        try? await Task.sleep(for: .milliseconds(30))
+        // It looks at what is there already. In some tests it does not.
+        _ = await soon(0.4) { screen.looks > looks }
         change()
         mac.ends(text)
     }
@@ -314,7 +315,8 @@ final class PromptsTests {
 
     @Test func nobodyElsewhereStopsIt() async {
         store.set(["com.apple.Notes"], forKey: "askApps")
-        #expect(dive.take("stop asking in this app", from: Texter()) == nil)
+        let texter = Texter()
+        #expect(dive.take("stop asking in this app", from: texter) == nil)
         // It is a request like any other, and Claude has no tool for it.
         #expect(await soon { mac.requests.count == 1 })
         #expect(store.stringArray(forKey: "askApps") == ["com.apple.Notes"])
