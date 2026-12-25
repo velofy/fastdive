@@ -97,7 +97,10 @@ public enum Brain: String, CaseIterable, Sendable {
     public func session(with means: String, refused: @escaping () -> Void) -> Session {
         switch self {
         case .code: ClaudeSession(path: means, model: pick)
-        case .codex: CodexSession(path: means, model: pick, refused: refused)
+        case .codex: CodexSession(path: means, model: pick) {
+                Codex.lose()
+                refused()
+            }
         default: provider.map { DirectSession($0, key: means, refused: refused) } ?? ClaudeSession(path: means)
         }
     }

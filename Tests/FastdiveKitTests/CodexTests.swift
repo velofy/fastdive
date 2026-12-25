@@ -59,7 +59,7 @@ private final class Played: Session {
             tell(["id": id, "result": params["cursor"].string.isEmpty
                     ? ["data": [["model": "gpt-6.1-terra", "displayName": "GPT-6.1-Terra", "hidden": false, "inputModalities": ["text", "image"]],
                                 ["model": "gpt-secret", "displayName": "Hidden", "hidden": true, "inputModalities": ["text"]]], "nextCursor": "2"]
-                    : ["data": [["model": "gpt-7-word", "displayName": "GPT-7 Word", "hidden": false, "inputModalities": ["text"]]], "nextCursor": .null]])
+                    : ["data": [["model": "gpt-7-word", "displayName": "GPT-7-Word", "hidden": false, "inputModalities": ["text"]]], "nextCursor": .null]])
         default: if case .atom = id, id.data != JSON.null.data { tell(["id": id, "result": [:]]) }
         }
     }
@@ -197,11 +197,13 @@ struct CodexTests {
         session.send(Data(#"{"type":"control_request","request_id":"s","request":{"subtype":"interrupt"}}"#.utf8))
         session.send(Data(#"{"type":"control_request","request_id":"start","request":{"subtype":"initialize"}}"#.utf8))
         #expect(await until { up.contains { $0["request"]["message"]["method"].string == "tools/list" } })
+        session.send(Data(#"{"type":"control_request","request_id":"s2","request":{"subtype":"interrupt"}}"#.utf8))
+        user("three")
         #expect(codex.params("thread/start").isEmpty)
         let id = up.last { $0["type"].string == "control_request" }!["request_id"]
         session.send(JSON.object([("type", "control_response"), ("response", ["request_id": id, "response": ["mcp_response": ["result": ["tools": []]]]])]).data)
-        #expect(await until { up.filter { $0["type"].string == "result" }.count == 2 })
-        #expect(codex.params("turn/start").map { $0["input"].items[0]["text"].string } == ["two"] && codex.params("turn/interrupt").isEmpty)
+        #expect(await until { up.filter { $0["type"].string == "result" }.count == 3 })
+        #expect(codex.params("turn/start").map { $0["input"].items[0]["text"].string } == ["three"] && codex.params("turn/interrupt").isEmpty)
         session.stop()
     }
 
@@ -280,18 +282,43 @@ struct CodexTests {
         #expect(play.closed.last == "Codex did not stop. Please ask again.")
     }
 
+    @Test func aTalkThatIsTooLongStartsOver() async throws {
+        let codex = Played([.fail(#""contextWindowExceeded""#, "secret detail")], [.say("New."), .usage(9)])
+        let play = play(codex)
+        play.ask("one")
+        #expect(await play.until { play.closed == ["This talk got too long for Codex. Please ask again."] && codex.params("thread/start").count == 2 })
+        #expect(await play.finish("two")?.text == "New.")
+    }
+
+    /// The program itself still counts a sign-in that OpenAI does not take any more.
+    @Test func aLostSignInCountsUntilThereIsANewOne() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "codex-home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        #expect(!Codex.lost(home: home.path))
+        let file = home.appending(path: "auth.json")
+        try Data("{}".utf8).write(to: file)
+        Codex.lose(home: home.path)
+        #expect(Codex.lost(home: home.path))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: file.path)
+        #expect(!Codex.lost(home: home.path))
+        try FileManager.default.removeItem(at: file)
+        Codex.lose(home: home.path)
+        #expect(!Codex.lost(home: home.path))
+    }
+
     // MARK: The program
 
     @Test func theModelsAreAskedFor() async {
         let codex = Played()
-        #expect(await Codex.offers(AppServer(played: codex), nil) == [Model("gpt-6.1-terra", "GPT-6.1 Terra"), Model("gpt-7-word", "GPT-7 Word", sees: false)])
+        #expect(await Codex.offers(of: AppServer(played: codex)) == [Model("gpt-6.1-terra", "GPT-6.1 Terra"), Model("gpt-7-word", "GPT-7 Word", sees: false)])
         #expect(Codex.models.first?.id == "gpt-6.1-terra" && Codex.models.allSatisfy(\.sees))
         #expect(await Codex.offers("/nowhere/codex").isEmpty)
     }
 
     @Test func anOldOneIsKnown() {
         for good in ["codex-cli 0.177.4\n", "codex-cli 0.178.0-alpha.3", "codex-cli 1.0.0"] { #expect(Codex.fits(good)) }
-        for bad in ["codex-cli 0.176.9", "codex-cli 0.99.0", "", "command not found", "codex-cli 0.177"] { #expect(!Codex.fits(bad)) }
+        for bad in ["codex-cli 0.176.9", "codex-cli 0.99.0", "", "command not found", "codex-cli 0.177", "-"] { #expect(!Codex.fits(bad)) }
     }
 
     /// Whole runs with a small program that plays Codex, so that macOS really holds it.

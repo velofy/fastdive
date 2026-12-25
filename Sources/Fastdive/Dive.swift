@@ -1232,6 +1232,8 @@ final class Dive {
             let new = trial ?? brain.session(with: means) { [unowned self] in
                 link = .signedOut
                 if phase != .idle { setUp() }
+                // Only a new session knows about a new sign-in.
+                DispatchQueue.main.async { [unowned self] in engine.event("rest") }
             }
             new.onLine = { [unowned self] in engine.line($0) }
             new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }

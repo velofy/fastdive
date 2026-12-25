@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 /// The Codex CLI on this Mac: where it is, whether it is signed in, and what it may do here.
 ///
@@ -35,24 +36,42 @@ public enum Codex {
     /// https://learn.chatgpt.com/docs/auth
     public static func check() -> (state: ClaudeCode.State, means: String?) {
         guard let path = find(), fits(run(path, ["--version"]).out) else { return (.missing, nil) }
-        return (run(path, ["login", "status"]).status == 0 ? .ready : .signedOut, path)
+        return (!lost() && run(path, ["login", "status"]).status == 0 ? .ready : .signedOut, path)
+    }
+
+    /// When the sign-in was written that OpenAI does not take any more. Codex itself still counts
+    /// it as one, until the person signs in again.
+    private static let refused = OSAllocatedUnfairLock<Date?>(initialState: nil)
+
+    static func lose(home: String = home) {
+        let written = written(home)
+        refused.withLock { $0 = written }
+    }
+
+    static func lost(home: String = home) -> Bool {
+        guard let last = refused.withLock({ $0 }) else { return false }
+        return last == written(home)
+    }
+
+    private static func written(_ home: String) -> Date? {
+        whole("\(home)/auth.json").flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }
     }
 
     /// Whether `codex --version` tells of one that is new enough.
     static func fits(_ version: String) -> Bool {
-        guard let number = version.split(whereSeparator: \.isWhitespace).last else { return false }
-        let parts = number.split(separator: "-")[0].split(separator: ".").compactMap { Int($0) }
+        guard let number = version.split(whereSeparator: \.isWhitespace).last?.split(separator: "-").first else { return false }
+        let parts = number.split(separator: ".").compactMap { Int($0) }
         return parts.count == 3 && !parts.lexicographicallyPrecedes(oldest)
     }
 
     /// All models that this Codex offers to the person's plan. Empty when it does not tell.
     static func offers(_ path: String) async -> [Model] {
         guard let room = await Task.detached(operation: { Room(path, model: nil) }).value else { return [] }
-        return await offers(AppServer(room), room)
+        return await offers(of: AppServer(room))
     }
 
     @MainActor
-    static func offers(_ server: AppServer, _ room: Room?) async -> [Model] {
+    static func offers(of server: AppServer) async -> [Model] {
         defer { server.close() }
         // Closing it answers every question that is still open.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { server.close() }
@@ -63,8 +82,9 @@ public enum Codex {
                 server.ask("model/list", ["limit": 100, "cursor": page]) { done.resume(returning: $0["result"]) }
             }
             all += answer["data"].items.filter { $0["hidden"].bool != true }.map { one in
-                let id = one["model"].string
-                return Model(id, models.first { $0.id == id }?.name ?? one["displayName"].string, sees: one["inputModalities"].items.contains { $0.string == "image" })
+                // Some of the names have GPT-6.2-Sol where the pages of OpenAI have GPT-6.2 Sol.
+                let name = one["displayName"].string.replacingOccurrences(of: "([0-9])-(?=[A-Z])", with: "$1 ", options: .regularExpression)
+                return Model(one["model"].string, name, sees: one["inputModalities"].items.contains { $0.string == "image" })
             }
             page = answer["nextCursor"]
         } while !page.string.isEmpty
@@ -382,7 +402,7 @@ final class CodexSession: Session {
     func stop() {
         run += 1
         server?.close()
-        (server, now) = (nil, State(hooks: now.hooks))
+        (server, now) = (nil, State())
     }
 
     private func open(_ server: AppServer) {
@@ -634,6 +654,8 @@ final class CodexSession: Session {
             return go()
         }
         guard now.busy, now.next == nil else { return }
+        // Every other request would be too long as well.
+        if turn["error"]["codexErrorInfo"].string == "contextWindowExceeded" { return end("This talk got too long for Codex. Please ask again.") }
         guard turn["status"].string == "completed" else { return fail(trouble(turn["error"])) }
         written()
         finish(now.said)
@@ -641,8 +663,9 @@ final class CodexSession: Session {
 
     /// Lets go of what Codex does now. The next request waits until it has really stopped.
     private func drop() {
-        (now.asked, now.open, now.writing, now.enough) = ([:], [], false, false)
+        // Codex never heard of this one, and the engine may still be asked for its tools.
         if now.next != nil { return now.next = nil }
+        (now.asked, now.open, now.writing, now.enough) = ([:], [], false, false)
         now.ending = true
         cut()
         let since = Date()
@@ -683,7 +706,7 @@ final class CodexSession: Session {
         case ("unauthorized", _), (_, 401): return .key
         case ("usageLimitExceeded", _): return .day
         case ("apiKeySpendLimitExceeded", _), ("projectSpendLimitExceeded", _), ("organizationSpendLimitExceeded", _), ("sessionBudgetExceeded", _): return .money
-        case ("rateLimitExceeded", _), (_, 429), ("contextWindowExceeded", _): return .limit
+        case ("rateLimitExceeded", _), (_, 429): return .limit
         case ("serverOverloaded", _), ("internalServerError", _), ("policyCapacityUnavailable", _), (_, 500...): return .busy
         case ("cyberPolicy", _), ("bioPolicy", _), ("misalignmentPolicyViolation", _): return .blocked
         case ("modelNotFound", _): return .model
@@ -701,8 +724,9 @@ final class CodexSession: Session {
         case .day: "You have used all that your ChatGPT plan gives for now." + (Self.back(now.limits).map { " It gives more \($0)." } ?? "")
         default: trouble.words("Codex")
         }
-        if trouble == .key { refused() }
         finish(words, failed: true)
+        // The engine hears the words first, and then it can let go of this session.
+        if trouble == .key { refused() }
     }
 
     /// When a plan that is used up gives more: `at 16:36`, or `on Monday at 16:36`.
@@ -720,7 +744,7 @@ final class CodexSession: Session {
         server?.close()
         server = nil
         let busy = now.busy
-        now = State(hooks: now.hooks)
+        now = State()
         if busy { tell(["type": "result", "subtype": "success", "is_error": true, "result": .text(why)]) }
         let run = run
         DispatchQueue.main.async {
