@@ -37,7 +37,7 @@ After ten quiet minutes the session ends, and the next request starts a new one.
 The engine speaks the lines of Claude Code and no other language. Every session takes those lines and answers with them, so the engine doesn't notice which one it is. The rules about asking, drawing and stopping are in the engine, so they're the same for all.
 
 - **Claude Code** runs on your Mac, with Fastdive's tools and none of its own.
-- **Codex** runs as `codex app-server`, in the same way. Its settings turn off all that it can do by itself, such as commands and files. macOS holds it to that: it can start no other program, and write nothing but its own sign-in and a folder that goes when it ends. The talk is kept nowhere. Codex hands over a step only when all of it is written, so its first one comes a little later.
+- **Codex** runs as `codex app-server`, in the same way. Its settings turn off all that it can do by itself, such as commands and files. macOS holds it to that: it can start no other program, and write nothing but its own sign-in and a folder that goes when it ends. It could still read files, but it has no tool for that, and Fastdive refuses any other than its own. The talk is kept nowhere. Codex hands over a step only when all of it is written, so its first one comes a little later.
 - **Anthropic, OpenAI and Google** each have an API of their own, and a file of their own.
 - **All others** take the Chat Completions of OpenAI, more or less. `Chat.swift` is the one client for them. `Company.swift` is the table of what differs: where requests go, how a model is told to think little, how many pictures it takes, and whether a tool may answer with one.
 
