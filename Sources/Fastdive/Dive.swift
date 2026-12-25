@@ -1010,9 +1010,13 @@ final class Dive {
     private func see(_ c: Command) {
         let app = front
         let part = c.part.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
-        Task.detached(priority: .userInitiated) { [eyes, engine] in
+        Task.detached(priority: .userInitiated) { [eyes, engine, ink] in
             let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
+            // The pen needs to know what it writes on, and Claude does not wait for that.
+            guard part == nil else { return }
+            let ground = sight.picture.flatMap { Ground($0, width: eyes.display.width) }
+            await MainActor.run { ink.ground = ground }
         }
     }
 

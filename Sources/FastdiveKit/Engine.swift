@@ -21,6 +21,9 @@ public struct Command: Decodable, Sendable {
     public let side, color: String?
     public let size: Double?
     public let points, show: Bool?
+    /// For the pen: a part of the screen and how the drawing keeps to it, a number in a ring, and another pen.
+    public let of: [Double]?
+    public let fit, badge, pen: String?
     public let mood, why, model: String?
     public let ok, held: Bool?
     public let ran: Int?
