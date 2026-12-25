@@ -72,20 +72,7 @@ const TOOLS: &str = r#"[
 "size":{"type":"number","description":"height of a line of words, 28 if not given. A letter is about 0.45 of it wide"},
 "color":{"enum":["red","orange","yellow","green","blue","pink","white","black"]}}}},
 "say":{"type":"string","description":"after items, when the drawing finishes the request: your closing words, twelve at most, not what you wrote. Then your turn is over"}}}},
-{"name":"look","description":"Returns the screen again. With x, y, w and h it returns that part of the picture, enlarged, for small text.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","additionalProperties":false,"properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}},
-{"name":"routine","description":"Requests that Fastdive does by itself at a set time. add: a new one. list: all of them. remove, pause, resume, run: one of them, by its name.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
-"do":{"enum":["add","list","remove","pause","resume","run"]},
-"name":{"type":"string","description":"two or three words"},
-"what":{"type":"string","description":"add: the request in the person's words, complete, so that it makes sense on another day"},
-"time":{"type":"string","description":"add: HH:MM, 24 hours"},
-"days":{"type":"array","items":{"enum":["mon","tue","wed","thu","fri","sat","sun"]},"description":"add: every week on these days. All seven for every day"},
-"date":{"type":"string","description":"add: YYYY-MM-DD, for only once"},
-"minutes":{"type":"integer","description":"add: from now, for only once, instead of time"}}}},
-{"name":"job","description":"Longer work that needs no screen, such as research on the web or writing a document. It goes on in the background while the person does something else, and Fastdive tells them when it is done. start: a new one. list: all of them. stop, read: one of them, by its name.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
-"do":{"enum":["start","list","stop","read"]},
-"name":{"type":"string","description":"two or three words"},
-"task":{"type":"string","description":"start: everything that somebody needs to know to do it without asking"}}}},
-{"name":"agents","description":"What the person's coding agents, such as Claude Code and Codex, are doing right now, which are done and which wait for an answer.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","additionalProperties":false,"properties":{}}}
+{"name":"look","description":"Returns the screen again. With x, y, w and h it returns that part of the picture, enlarged, for small text.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","additionalProperties":false,"properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}
 ]"#;
 
 pub fn tools() -> Value {
@@ -106,7 +93,7 @@ pub fn arguments() -> Value {
         "--model", MODEL,
         "--effort", "low",
         "--tools", "",
-        "--allowedTools", "mcp__mac__act,mcp__mac__show,mcp__mac__scribble,mcp__mac__look,mcp__mac__routine,mcp__mac__job,mcp__mac__agents",
+        "--allowedTools", "mcp__mac__act,mcp__mac__show,mcp__mac__scribble,mcp__mac__look",
         "--mcp-config", "{\"mcpServers\":{\"mac\":{\"type\":\"sdk\",\"name\":\"mac\"}}}",
         "--strict-mcp-config",
         "--setting-sources", "",
