@@ -27,7 +27,7 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// Where its words go, and what that costs.
     public var goes: String {
         switch self {
-        case .natural: "Free. An AI voice that runs on this Mac, so what Fastdive says stays here. The same speaker knows English, Hindi, both in one sentence, and more than 30 other languages."
+        case .natural: "Free. An AI voice that runs on this Mac, so what Fastdive says stays here. The same speaker knows 31 languages, and says English and Hindi in one sentence."
         case .openai: "An AI voice. What Fastdive says goes to OpenAI, with your own key. You pay OpenAI for what you use. This voice can change a word now and then."
         case .google: "An AI voice. What Fastdive says goes to Google, with your own key. You pay Google for what you use. With a free key, Google may use it, and people there may read it."
         case .elevenlabs: "An AI voice. What Fastdive says goes to ElevenLabs, with your own key. You pay ElevenLabs for what you use. Its free plan doesn’t include these voices."
