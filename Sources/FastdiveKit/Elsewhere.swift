@@ -22,8 +22,19 @@ public enum Elsewhere {
     public static func keep(_ address: URL, model: Model, key: String = "") -> Bool {
         host = address
         Brain.other.choose(model)
-        return key.isEmpty || Brain.whose(key) == nil && Keychain.own.save(key, as: Brain.other.rawValue)
+        return key.isEmpty || Brain.whose(key) == nil && hold(key)
     }
+
+    /// Keeps the key together with its address. Any program can write the setting that has the address,
+    /// and with another one there, the key must not follow.
+    @discardableResult
+    static func hold(_ key: String, in defaults: UserDefaults = .standard, keys: Keychain = .own) -> Bool {
+        host(in: defaults).map { keys.save("\($0.absoluteString) \(key)", as: Brain.other.rawValue) } ?? false
+    }
+
+    /// The key that is kept for this address, if it is the one in use. macOS may ask the person first,
+    /// so this is not for the main thread.
+    public static func key(for address: URL) -> String { means().map { key(in: $0, for: address) } ?? "" }
 
     /// Forgets the address, its key and its model.
     public static func forget() {
@@ -46,7 +57,7 @@ public enum Elsewhere {
     /// while, and this way it can't meet an address that came later.
     static func means(in defaults: UserDefaults = .standard, keys: Keychain = .own) -> String? {
         while let host = host(in: defaults) {
-            let key = keys.read(Brain.other.rawValue) ?? ""
+            let key = key(in: keys.read(Brain.other.rawValue) ?? "", for: host)
             // It can change while macOS asks the person about the key.
             if host == self.host(in: defaults) { return "\(host.absoluteString) \(key)" }
         }

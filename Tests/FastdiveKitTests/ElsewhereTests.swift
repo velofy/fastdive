@@ -78,13 +78,25 @@ final class ElsewhereTests {
         #expect(Elsewhere.means(in: store, keys: keys) == nil)
         Elsewhere.move(to: url("https://example.com"), in: store, keys: keys)
         #expect(Elsewhere.key(in: Elsewhere.means(in: store, keys: keys)!, for: url("https://example.com/v1")) == "")
-        keys.save(secret, as: "other")
+        #expect(Elsewhere.hold(secret, in: store, keys: keys))
         let means = Elsewhere.means(in: store, keys: keys)!
         #expect(Elsewhere.key(in: means, for: url("https://example.com/v1")) == secret && Elsewhere.key(in: means, for: url("https://example.com/v2")) == secret)
         for other in ["https://example.org/v1", "http://example.com/v1", "https://example.com:8443/v1", "http://localhost:11434/v1"] {
             #expect(Elsewhere.key(in: means, for: url(other)) == "", "\(other)")
         }
         #expect(Elsewhere.key(in: means, for: nil) == "" && Elsewhere.key(in: secret, for: url("https://example.com/v1")) == "")
+    }
+
+    /// Any program of the person can write the settings of another, and the keychain can refuse to delete.
+    @Test func aKeyStaysWithItsAddressWhateverTheSettingsSay() {
+        Elsewhere.move(to: url("https://example.com"), in: store, keys: keys)
+        Elsewhere.hold(secret, in: store, keys: keys)
+        store.set("https://example.org/v1", forKey: "other.host")
+        #expect(Elsewhere.means(in: store, keys: keys) == "https://example.org/v1 ")
+        store.set("https://example.com/v2", forKey: "other.host")
+        #expect(Elsewhere.means(in: store, keys: keys) == "https://example.com/v2 \(secret)")
+        store.removeObject(forKey: "other.host")
+        #expect(!Elsewhere.hold(secret, in: store, keys: keys))
     }
 
     /// The address can be gone while the app still starts to think with it.

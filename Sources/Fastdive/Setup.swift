@@ -94,7 +94,7 @@ final class Setup {
             guard key.isEmpty, address == Elsewhere.host else { return await Elsewhere.ask(address, key: key) }
             // The one that is kept has its key already. Only that one gets it, so it has to be the same
             // still when macOS has asked the person about the key.
-            let kept = await Task.detached { Keychain.own.read(Brain.other.rawValue) }.value ?? ""
+            let kept = await Task.detached { Elsewhere.key(for: address) }.value
             return await Elsewhere.ask(address, key: address == Elsewhere.host ? kept : "")
         }
         /// Programs with models that run on this Mac now.
