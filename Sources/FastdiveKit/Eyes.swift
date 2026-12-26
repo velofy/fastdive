@@ -31,12 +31,16 @@ public final class Eyes: @unchecked Sendable {
     /// The password fields of the last picture.
     private var secrets: Set<Cover.Control> = []
     private var alone = false
+    /// Hides what looks like a password or a key in a text that is selected.
+    public var mask: @Sendable (String) -> String = { $0 }
     /// What a look found, and the display and the controls that the engine then means.
     private struct Look: @unchecked Sendable {
         var sight: Sight
         var frame: CGRect?
         var nodes: [AXUIElement] = []
         var seen: Seen?
+        /// What the person has selected.
+        var picked = Here.Picked()
     }
     private var last: Seen?
     private var looks = 0
@@ -84,7 +88,7 @@ public final class Eyes: @unchecked Sendable {
         guard let app else { return }
         let at = Date()
         lock.withLock {
-            early = (app.processIdentifier, hide, at, Task.detached(priority: .userInitiated) { [self] in await look(app, hide, nil) })
+            early = (app.processIdentifier, hide, at, Task.detached(priority: .userInitiated) { [self] in await look(app, hide, nil, here: true) })
         }
         // Nobody asked after all, so nobody keeps it.
         Task {
@@ -93,7 +97,8 @@ public final class Eyes: @unchecked Sendable {
         }
     }
 
-    public func see(app: NSRunningApplication?, settle: Int = 0, hide: [String] = [], part: CGRect? = nil) async -> Sight {
+    /// `points` are for a new request of somebody at the Mac: where they pointed. Then it also tells what they have selected.
+    public func see(app: NSRunningApplication?, settle: Int = 0, hide: [String] = [], part: CGRect? = nil, points: [Finger.Point]? = nil) async -> Sight {
         if settle > 0 { try? await Task.sleep(for: .milliseconds(settle)) }
         guard let app else { return Sight(fields: ["app": "", "nodes": []]) }
         let early = lock.withLock {
@@ -101,7 +106,14 @@ public final class Eyes: @unchecked Sendable {
             return self.early
         }
         let fits = early.map { settle == 0 && part == nil && $0.app == app.processIdentifier && $0.hide == hide && Date().timeIntervalSince($0.at) < Self.fresh } ?? false
-        let look = if fits, let early { await early.look.value } else { await look(app, hide, part) }
+        async let panes = points?.isEmpty == false ? Here.Pane.all() : []
+        var look = if fits, let early { await early.look.value } else { await look(app, hide, part, here: points != nil) }
+        if let points, let frame = look.frame {
+            let under = Here.fields(points, in: (app.processIdentifier, app.localizedName ?? ""), panes: await panes, on: frame, of: Self.displays().map(CGDisplayBounds), hide: hide, narrow: narrow) {
+                NSRunningApplication(processIdentifier: $0)?.bundleIdentifier
+            }
+            look.sight.fields["meant"] = look.picked.fields.merging(["points": under]) { $1 }
+        }
         lock.withLock {
             frame = look.frame ?? frame
             nodes = look.nodes
@@ -112,7 +124,7 @@ public final class Eyes: @unchecked Sendable {
         return look.sight
     }
 
-    private func look(_ app: NSRunningApplication, _ hide: [String], _ part: CGRect?) async -> Look {
+    private func look(_ app: NSRunningApplication, _ hide: [String], _ part: CGRect?, here: Bool) async -> Look {
         wake(app)
         let id = app.bundleIdentifier ?? ""
         if hide.contains(id) {
@@ -125,6 +137,8 @@ public final class Eyes: @unchecked Sendable {
         let screen = Self.screen(under: window.flatMap(AX.frame))
         let frame = CGDisplayBounds(screen)
 
+        // It has given up before the picture is there, so nobody waits for it.
+        async let picked = here ? Here.read(app, mask) : Here.Picked()
         let list = Task.detached(priority: .userInitiated) { [self] in read(element, window, on: frame) }
         let shot = await photograph(screen, of: app, beside: window, hide: hide, part: part) { await list.value.secrets }
         var (fields, found, _) = await list.value
@@ -137,7 +151,7 @@ public final class Eyes: @unchecked Sendable {
         fields["narrow"] = narrow
         let anchors = found.map { Anchor(thing: Thing($0.element), role: $0.role, name: $0.name, frame: $0.frame) }
         let seen = Seen(look: 0, pid: app.processIdentifier, window: window.map(Thing.init), title: fields["window"] as? String ?? "", spots: anchors)
-        return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: found.map(\.element), seen: seen)
+        return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: found.map(\.element), seen: seen, picked: await picked)
     }
 
     // MARK: The list

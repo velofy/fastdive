@@ -190,6 +190,8 @@ final class Dive {
     /// What was asked last, and when. More words right after it belong to it.
     @ObservationIgnored private var asked = (text: "", at: Date.distantPast)
     @ObservationIgnored private var prefix = ""
+    /// What the person points at while they talk.
+    @ObservationIgnored private var finger = Finger()
     /// Until then a request needs no name, because the two are talking.
     @ObservationIgnored private var talking = Date.distantPast
     /// Since the last answer, words were for somebody else.
@@ -259,6 +261,8 @@ final class Dive {
         self.trial = trial
         mouth = Mouth(voice.echo)
         eyes.narrow = narrow
+        // Plain numbers stay, because they may be what the request is about, and the picture shows them too.
+        eyes.mask = { Mask.hide($0, most: 5000, numbers: false) }
         engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
         watch.onStop = { [unowned self] in
@@ -492,6 +496,7 @@ final class Dive {
         drawn = false
         acting = false
         prefix = ""
+        finger.forget()
         sure = false
         guessed = false
         voice.eager = true
@@ -577,16 +582,18 @@ final class Dive {
             let before = busy && more && Name.request(in: text) == nil && Name.objection(in: text) == .none ? asked.text + " " : ""
             let doubted = before.isEmpty && !mouth.busy && voice.began >= talking
             if busy { pause() }
+            let pointed = finger
             attend()
             self.doubted = doubted
             prefix = before
             // The rest of a sentence is one request with its start.
-            if !before.isEmpty { paused = false }
+            if !before.isEmpty { (paused, finger) = (false, pointed) }
         }
         if Name.request(in: text) != nil { called = true }
         let said = prefix + (Name.request(in: text) ?? text)
         if letters(said) != enough { voice.pause = Voice.short }
         (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
+        point(said)
         if guessed { engine.event("heard", ["text": said]) }
     }
 
@@ -607,9 +614,23 @@ final class Dive {
     /// The live words and the second reading differ in commas and capitals.
     private func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 
+    /// Keeps where the pointer is when a word comes up that points, such as "this".
+    private func point(_ text: String) {
+        finger.hears(text, at: trial.map { $0.pointer } ?? Finger.now, in: place)
+    }
+
+    /// The app that they point in.
+    private var place: pid_t { trial == nil ? front?.processIdentifier ?? 0 : 0 }
+
+    /// Where they point, for the first look of a request. Somebody elsewhere points at nothing here, and neither does a routine.
+    private func points(for c: Command) -> [Finger.Point]? {
+        c.here == true && caller == nil ? finger.places(in: place) : nil
+    }
+
     private func request(_ text: String) -> [String: Any] {
+        if caller == nil { point(text) }
         // Who is elsewhere cannot see what it would show.
-        ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
+        return ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
     }
 
     /// The time as Claude reads it.
@@ -1303,7 +1324,10 @@ final class Dive {
                 mouth.say(text)
             }
         case "see":
-            if let trial { return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 }) }
+            if let trial {
+                trial.pointed = points(for: c)
+                return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 })
+            }
             see(c)
         case "peek":
             if let trial { return engine.event("peeked", trial.other.merging(["n": c.n ?? 0]) { $1 }, picture: Data("other".utf8)) }
@@ -1370,10 +1394,10 @@ final class Dive {
     }
 
     private func see(_ c: Command) {
-        let app = front
+        let app = front, points = points(for: c)
         let part = Self.part(c)
         Task.detached(priority: .userInitiated) { [eyes, engine, ink] in
-            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
+            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part, points: points)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
             // The pen needs to know what it writes on, and Claude does not wait for that.
             guard part == nil else { return }
@@ -1391,6 +1415,7 @@ final class Dive {
             watch.moving = true
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
+            if c.point != nil || c.verb == "scroll" { finger.left = trial.map { $0.pointer } ?? Finger.place }
             latest = c
             note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])

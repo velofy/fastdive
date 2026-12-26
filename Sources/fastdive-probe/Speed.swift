@@ -10,6 +10,8 @@ final class Played {
     private var controls: [Control] = []
     private var focus = 1
     private var app = ""
+    /// What the person points at and has selected, as in `FASTDIVE_MEANT='{"text":"…","over":true}'`.
+    private var meant = ProcessInfo.processInfo.environment["FASTDIVE_MEANT"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
 
     init() { clear() }
 
@@ -27,6 +29,8 @@ final class Played {
             Control(role: "AXMenuBarItem", sub: "", name: name, frame: CGRect(x: 90 + i * 60, y: 0, width: 50, height: 30))
         }
         (focus, app) = (1, "Customers")
+        // A selection stands in the first field, with something before and behind it.
+        if let text = meant["text"] as? String { controls[1].value = "Dear team, \(text) Bye." }
     }
 
     /// Whether the form was filled in and saved, for a look at how well it went.
@@ -50,7 +54,7 @@ final class Played {
     private func named(_ c: Control) -> [String: Any] { ["r": c.role, "s": c.sub, "n": c.name] }
 
     func see() -> [String: Any] {
-        front.merging(["w": Self.size.width, "h": Self.size.height, "pw": 1280, "busy": false, "nodes": controls.enumerated().map { i, c -> [String: Any] in
+        front.merging(["meant": meant, "w": Self.size.width, "h": Self.size.height, "pw": 1280, "busy": false, "nodes": controls.enumerated().map { i, c -> [String: Any] in
             ["i": i + 1, "r": c.role, "s": c.sub, "n": c.name, "v": c.value, "e": true, "f": i == focus,
              "x": c.frame.minX, "y": c.frame.minY, "w": c.frame.width, "h": c.frame.height]
         }]) { $1 }
@@ -68,6 +72,10 @@ final class Played {
             if let at { controls[at].value = c.text ?? "" }
         case "type":
             if let at, controls[at].role == "AXTextField" { focus = at }
+            // Letters without a place go where the selection is.
+            if at == nil, c.replace != true, focus == 1, let text = meant["text"] as? String, controls[1].value.contains(text) {
+                return controls[1].value = controls[1].value.replacingOccurrences(of: text, with: c.text ?? "")
+            }
             controls[focus].value = (c.replace == true ? "" : controls[focus].value) + (c.text ?? "")
         case "key" where c.key == "tab":
             focus = focus % 3 + 1
@@ -207,6 +215,7 @@ final class Speed {
         case "ask":
             mark("asks")
             engine.event("answer", ["n": n, "yes": false])
+        case "draw": mark("draw:\((c.on ?? []).map { Int($0) })")
         case "say" where !marks.contains { $0.0 == "said" }: mark("said")
         case "speak":
             mark("spoken")

@@ -209,6 +209,9 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
         if secret || here.locked {
             return Some("this is a password, and only the user types those");
         }
+        if step.text.contains(screen::DOTS) {
+            return Some("the dots stand for something private that you were not given, so this would lose it. Leave it as it is, or ask the user");
+        }
     }
     None
 }

@@ -18,6 +18,10 @@ final class Trial: Session {
     ]]
     /// What it finds on another display.
     var other: [String: Any] = [:]
+    /// Where the person's pointer is, if they have used it.
+    var pointer: CGPoint?
+    /// Where they pointed for the last look. Nil is a look that is not about that.
+    var pointed: [Finger.Point]?
     /// The lines that went to Claude, and the steps that ran.
     private(set) var sent: [[String: Any]] = []
     private(set) var steps: [String] = []

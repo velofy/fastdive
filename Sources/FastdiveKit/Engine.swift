@@ -22,7 +22,7 @@ public struct Command: Decodable, Sendable {
     public let on: [Double]?
     public let side, color: String?
     public let size: Double?
-    public let points, show, site: Bool?
+    public let points, show, site, here: Bool?
     /// For the pen: a part of the screen and how the drawing keeps to it, a number in a ring, and another pen.
     public let of: [Double]?
     public let fit, badge, pen: String?

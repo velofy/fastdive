@@ -140,6 +140,8 @@ pub struct Engine {
     ahead: bool,
     /// A plain step was tried for this request already.
     tried: bool,
+    /// It goes on with a request that the person spoke into. Where they point now is not about that.
+    again: bool,
     /// The last words were a question, so what comes next may be its answer.
     wondered: bool,
     show: bool,
@@ -204,6 +206,7 @@ impl Engine {
             plain: None,
             ahead: false,
             tried: false,
+            again: false,
             wondered: false,
             show: false,
             careful: false,
@@ -440,6 +443,7 @@ impl Engine {
         self.begin(&text, show, careful);
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
+        self.again = true;
         self.notes.push(String::from("(You were at this request already when the user spoke. See what is done, and do the rest.)"));
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         self.think();
@@ -476,6 +480,7 @@ impl Engine {
         self.plain = None;
         self.ahead = false;
         self.tried = false;
+        self.again = false;
         self.said.clear();
         self.voiced = 0;
         self.spoke = false;
@@ -569,7 +574,8 @@ impl Engine {
     }
 
     fn see(&mut self, why: See, settle: u64, tries: u32) {
-        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hidden()), Doing::Seeing { why, tries });
+        let here = Value::Bool(why == See::Ask && !self.again);
+        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hidden()).with("here", here), Doing::Seeing { why, tries });
     }
 
     fn saw(&mut self, screen: Screen, picture: &[u8]) {
@@ -641,6 +647,9 @@ impl Engine {
         }
         if !self.now.is_empty() {
             words.push_str(&format!("It is {}.\n", self.now));
+        }
+        if let Some(screen) = &self.screen {
+            words.push_str(&screen.pointed());
         }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
         // A guess may still be thrown away, and then the next request has to tell it again.
@@ -878,6 +887,8 @@ impl Engine {
             Some("that control is gone")
         } else if moved_on {
             Some("another app is in front now, so the list is old")
+        } else if self.ran == 0 && screen.loses(&step) {
+            Some("they have selected only a part of this field, and replace clears all of it. To replace the selection, type with only a text. If they want all of it gone, press cmd+a first")
         } else {
             guard::refuse(&step, &here)
         };

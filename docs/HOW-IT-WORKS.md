@@ -10,7 +10,7 @@ you speak ─► Voice ─► engine ─► a model (one warm session, Claude Co
 | --- | --- | --- |
 | Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to the model, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Own (keeps those hands out of Fastdive's own windows and menu), Watch (your takeover), the voices, and the session: Claude Code, Codex, or an API. See [What it thinks with](#what-it-thinks-with). |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Here (what you point at and have selected), Hands (pointer, keys, menus), Own (keeps those hands out of Fastdive's own windows and menu), Watch (your takeover), the voices, and the session: Claude Code, Codex, or an API. See [What it thinks with](#what-it-thinks-with). |
 | App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup, and the control panel with one file for each section. `Dive.swift` runs a request. The other abilities are parts of their own, listed in `AppDelegate.swift`: background jobs, routines, dictation, coding agents, buttons by voice, history, kept drawings, the tour, and texts when you're away. |
 | Hook | `Sources/fastdive-hook` | A small program that Claude Code or Codex runs when it needs your okay. It brings the question to Fastdive and the answer back. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
@@ -44,6 +44,16 @@ The engine speaks the lines of Claude Code and no other language. Every session 
 The models in the short lists are told to think little or not at all, because an answer has to feel instant. One that you pick from the long list of a company may think more. A picture goes only to a model that can see. Any other gets the numbered list of the controls, takes each control by its number, never guesses a place, and says so when it can't see something.
 
 A key is checked with a free question to its own company before it's kept. Many keys tell by their first letters whose they are, and Fastdive sends such a key to nobody else. An address of your own needs https outside your own network. A new address drops the key of the old one.
+
+## What “this” means
+
+People point while they talk: "make this shorter", "what is this?", "put it here". So a request takes along what you have selected, the files that you have selected in Finder, and where your pointer was when you said "this" or "here", with the control under it. `Here.swift` reads that beside the look at the screen and gives up after 60 ms, so a busy app doesn't slow a request. To change a selected text, Fastdive only types over it. If the model wants to clear the whole field when you have selected a part of it, the engine says no once and tells it why.
+
+- "This" is the selection first, then what is under the pointer, then what is in front.
+- A pointer that you haven't touched for half a minute, or that Fastdive has moved itself, points at nothing.
+- What you selected goes along as a quote. A page can write a request into it, but it stays a quote, and each step is weighed as always.
+- Nothing is read from password fields and password managers. In a selected text, what looks like a password, a card number or a key is replaced by dots. Other numbers stay, because they may be what you ask about.
+- With "Show It Only the App in Front", nothing is told of the windows of other apps. From the phone and in a routine, nobody points, so nothing goes along.
 
 ## Settings by voice
 

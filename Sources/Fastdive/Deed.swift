@@ -148,9 +148,6 @@ enum Mask {
         // Cards and other long numbers, but no phone numbers with a plus.
         #"(?<![\d+])(\d(?:[ -]?\d){11,})"#,
         #"\b(\d{3}-\d{2}-\d{4})\b"#,
-        // Codes that come by text.
-        #"(?<![\d+$€£₹.,])(\d{6,})(?![.,]?\d)"#,
-        #"(?<![\d+$€£₹.,-])(?<!\d )(\d{3}[ -]\d{3})(?![ -]?\d)"#,
         // Keys.
         #"\b((?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[abeprs]|ftk|AKIA|ASIA|AIza|ya29|eyJ|hf|npm|whsec)[-_A-Za-z0-9.]{12,})"#,
         #"([A-Za-z0-9_+/=-]*(?<![A-Za-z0-9])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{16,}[A-Za-z0-9_+/=-]*)"#,
@@ -158,10 +155,16 @@ enum Mask {
         #"(?<!\S)(?!\S*(?:://|@))(?=\S*[a-z])(?=\S*[A-Z])(?=\S*\d)(?=\S*[!#$%^&*?~])(\S{8,})(?!\S)"#,
     ].map { try! NSRegularExpression(pattern: $0) }
 
-    static func hide(_ text: String, most: Int = 2000) -> String {
+    /// Codes that come by text. They look like any other number.
+    private static let numbers: [NSRegularExpression] = [
+        #"(?<![\d+$€£₹.,])(\d{6,})(?![.,]?\d)"#,
+        #"(?<![\d+$€£₹.,-])(?<!\d )(\d{3}[ -]\d{3})(?![ -]?\d)"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    static func hide(_ text: String, most: Int = 2000, numbers: Bool = true) -> String {
         // It is cut only after that, or the start of a number could stay.
         var out = String(text.prefix(most * 4))
-        for rule in rules {
+        for rule in numbers ? rules + self.numbers : rules {
             for match in rule.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
                 if let range = Range(match.range(at: 1), in: out), out[range] != dots { out.replaceSubrange(range, with: dots) }
             }
