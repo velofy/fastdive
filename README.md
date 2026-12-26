@@ -102,6 +102,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | --- | --- |
 | "Fastdive, open my calendar" | does it. You can leave the name out when it's clear that you ask for something. |
 | "Click Save", "scroll down", "new tab" | does it at once, without a model. |
+| "Open Safari and go to velofy.co and find the price of Pro" | begins while you're still talking, so the page can be there before you get to the price. |
 | "Make this shorter", with a few words selected | works on what you have selected or point at. "This", "here" and "these files" are enough. |
 | "And the second one?" | goes on with the conversation. |
 | "Fastdive, the small one" | changes course while it works. |
@@ -339,7 +340,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. A sentence that sounds like a request goes to what you think with first, together with the screen, and is dropped there if it was meant for somebody else. **Focus Mode** stops that: then only its name counts.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture of the display with the front window, at most 1280 pixels on its longer side, and the names of the controls in that window. If it looks at another display, that picture and the names of its windows go too. It never looks while you ask for nothing. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it. With a model on your Mac, it stays there.
-- **What you have selected** goes along with a request, and so does the control that you point at: up to 4,000 letters, or the names of up to 20 files. What looks like a password, a card number or a key becomes dots.
+- **What you have selected** goes along with a request, and so does the control that you point at. If you leave the name out, that is only so when your words can be about it. It's up to 4,000 letters, or the names of up to 20 files. What looks like a password, a card number or a key becomes dots.
 - **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. When you're away, that includes its questions, with the exact command or button. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.

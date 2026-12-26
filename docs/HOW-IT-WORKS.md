@@ -28,7 +28,7 @@ Nothing waits for its turn. The times here are from Claude Code with Sonnet 5.6.
 - It begins while you still talk. In "Fastdive, open Safari and go to velofy.co and then look for the price of the Pro plan", Safari opens and the page loads before you get to the price. While the start of a request can be such a step, the sound so far is read again three times a second, because the live words come only about once a second. A step runs when two readings agree on it and you've gone on to the next thing, so "open Safari, no, Chrome" and "don't open Safari and …" open nothing. It's only for what is easy to leave: an app, an address you said in full, scrolling and a new tab. It never happens in focus mode without the name, in a call, during a film on the speakers, in "show me", or when you want to be asked before each step. Claude learns what is done already, so nothing runs twice.
 - Claude starts at your first short silence, with the screen that those first steps left. If you go on talking, what it had is thrown away unseen.
 - "Open Notes and write milk", said in one breath, opens Notes at the latest when you're done, while Claude still thinks about the rest.
-- When the window itself shows that the steps worked, Fastdive says so at once and Claude doesn't look again. That is so for typing, a choice, a tick, a new line such as "Saved" after Save, a message that stands in the talk after Send, or a mail that left its list after Archive. `core/src/proof.rt` has the rules. In doubt they prove nothing, for example when a new line complains, when "Saved" was there before, or when a dialog comes up. Then Claude looks. The words of a proof are English, so in a window in another language it looks more often.
+- When the window itself shows that the steps worked, Fastdive says so at once and Claude doesn't look again. That is so for typing, a choice, a tick, a new line such as "Saved" after Save, a line that says "Sent", or a mail that left its list after Archive. A message that merely stands there may still wait to go out, so after a step that needed your yes, only such a line counts. `core/src/proof.rt` has the rules. In doubt they prove nothing, for example when a new line complains, when "Saved" was there before, or when a dialog comes up. Then Claude looks. The words of a proof are English, so in a window in another language it looks more often.
 - When the app needs longer to say so, as a web page does, Fastdive goes on reading the list while Claude looks. The first of the two who is sure ends the request. While a window says "Exporting…", it waits for up to three seconds, and Claude is not asked in between.
 - While it waits, it reads only the list. Only the last look brings a picture.
 - Plain requests need no model at all, also several in one sentence: "open Safari", "scroll down", "new tab", "volume up", "google the weather in Delhi", or "click Save" when exactly one control in front has that name. In our tests with a recorded voice, the click came 0.25 to 0.4 seconds after the last word, and 1.3 to 1.4 seconds when Claude chose it. These steps are weighed like all others, so "click Send" still asks first. When the name is not clear, Claude takes over.
@@ -44,8 +44,9 @@ It clicks once, twice or three times, with Shift, Command, Option or Control dow
 Apps get what a real hand sends: the keys go down before the button, the button rests before it moves and before it lets go, and there are places on the way. Some apps ignore a drag without these.
 
 - **A stop lets go.** The keys come up first, then a drag goes back to where it began, so nothing is dropped on the way. `HandsTests.swift` stops every kind of step after every single event, and looks that nothing is still down.
-- **What a drag costs** depends on where it ends. Onto the Bin, onto something that deletes, or into another app, it asks. Onto a password field or into a private app, it never goes. If it begins on a button that sends, pays or deletes, it asks too.
-- **Keys can change a click.** Option on a button always asks, and so does Command in a terminal. Everything that asks without a key asks with one.
+- **What a drag costs** depends on where it ends. Onto the Bin, onto something that deletes, pays or sends, or into another app, it asks. If macOS can't tell whose window is there, it asks too. Onto a password field or into a private app, it never goes. If it begins on something that sends, pays or deletes, such as "Slide to pay", it asks as well.
+- **Keys can change a click.** Option on a button always asks, and so does Command in a terminal. Everything that asks without a key asks with one, and the question names the key.
+- **A paste in a terminal** asks, because each line of it would run at once.
 - **Pace** is Calm, Balanced or Fast. No glide gets slower than the proof allows, so Calm rests for 0.7 seconds after each step instead.
 
 ## What it thinks with
@@ -65,6 +66,7 @@ A key is checked with a free question to its own company before it's kept. Many 
 
 People point while they talk: "make this shorter", "what is this?", "put it here". So a request takes along what you have selected, the files that you have selected in Finder, and where your pointer was when you said "this" or "here", with the control under it. `Here.swift` reads that beside the look at the screen and gives up after 60 ms, so a busy app doesn't slow a request. To change a selected text, Fastdive only types over it. If the model wants to clear the whole field when you have selected a part of it, the engine says no once and tells it why.
 
+- Without its name, your words may be for somebody in the room. Then a selection goes along only if they can be about it.
 - "This" is the selection first, then what is under the pointer, then what is in front.
 - A pointer that you haven't touched for half a minute, or that Fastdive has moved itself, points at nothing.
 - What you selected goes along as a quote. A page can write a request into it, but it stays a quote, and each step is weighed as always.
@@ -106,11 +108,11 @@ If the job would go to another company than the one that Fastdive thinks with, F
 
 - **It looks first.** A control that no longer holds what Fastdive put there was changed by somebody else, so it stays as it is, and Fastdive says so. After its steps it looks again, and says only what the screen shows.
 - **A document goes back with ⌘Z,** one press for each look, until the old text is there. If one press takes more than Fastdive wrote, it puts that back and leaves the rest to the model. When you have typed or clicked since, it doesn't press ⌘Z at all, because the next thing to undo could be yours.
-- **A page that it opened is closed** only if you have touched nothing since. An app stays open.
-- **What was sent, paid or deleted stays so,** and it tells you. If the app itself shows an Undo at that moment, as mail apps do for a few seconds, it presses that.
+- **A page that it opened is closed** only if you have touched nothing since, and if it is surely the one in front: there was one more tab in the same browser after its step, or a new window with another title, and it still looks like that. In all other cases the model looks first. An app stays open.
+- **What was sent, paid or deleted stays so,** and it tells you. If the app itself shows an Undo at that moment, as mail apps do for a few seconds, and you have done nothing since, it presses that.
 - **Everything else,** such as a button or a drag, goes to the model with a list of what was done and what was there before.
 
-The steps of an undo go through the same rules as all others: places that always ask still ask, and Stop works in the middle. Without its name, and when you have typed or clicked since, "undo that" may be about your own work, so the model gets to decide with both in view. Somebody on your phone line can only take back what was done for them.
+The steps of an undo go through the same rules as all others: places that always ask still ask, and Stop works in the middle. Without its name, and when you have typed or clicked since, "undo that" may be about your own work, so the model gets to decide with both in view. Somebody on your phone line can only take back what was done for them in that call, or for your texts.
 
 It keeps five requests for ten minutes, only in memory. What stands in a password field never gets there, and the history doesn't keep the old text either.
 
