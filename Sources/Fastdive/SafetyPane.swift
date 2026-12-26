@@ -23,6 +23,6 @@ struct SafetyPane: View {
             PanelSwitch("Show It Only the App in Front", "Everything else in the picture that it gets is grey.", on: $dive.narrow)
         }
         OfferGroups(features: features, isSafety: true)
-        PanelNote("Only your own hand works in Fastdive’s windows. It can’t click or type in them itself, whatever a page or a model tells it.").padding(.horizontal, 2)
+        PanelNote("Only your own hand works in Fastdive’s windows. It can’t click or type in them itself, whatever a page or a model tells it.")
     }
 }

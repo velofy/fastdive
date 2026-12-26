@@ -20,7 +20,7 @@ private final class Before {
     deinit { for (key, value) in all { value.map { UserDefaults.standard.set($0, forKey: key) } ?? UserDefaults.standard.removeObject(forKey: key) } }
 }
 
-private extension Speaks {
+extension Speaks {
     /// One without a mouth and without keys, or with one that is not real.
     static func trial(key: Bool = false, saved: [(id: String, name: String)] = []) -> Speaks {
         let new = Speaks()

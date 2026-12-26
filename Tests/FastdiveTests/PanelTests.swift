@@ -20,6 +20,7 @@ final class PanelTests {
     /// Short, because the path of a socket has only room for so much.
     private let home = URL(filePath: "/tmp/fdp\(UInt32.random(in: 0...UInt32.max))")
     private let place: Controls.Place
+    private let speaks: Speaks
     private let controls: Controls
     private let login: Login
     private let window: NSWindow
@@ -61,7 +62,8 @@ final class PanelTests {
         let helpers = Helpers(dive, place: .init(home: home, hook: URL(filePath: "/usr/bin/true")))
         features = [Tour(dive), Dictation(dive), Prompts(dive, mac: .init(front: { .init(pid: 9, bundle: "com.apple.Notes", name: "Notes") }), store: store), keep,
                     Routines(dive, file: home.appending(path: "routines.json")), Jobs(dive, root: home), helpers, Away(dive, phone), History(dive, in: home.appending(path: "history.jsonl"), store: store), Ways(dive, store: store, browser: { "Safari" })]
-        place = Controls.Place(store)
+        speaks = Speaks.trial()
+        place = Controls.Place(store, speaks: speaks)
         let state = State()
         login = Login(.init(status: { state.status }, turn: { state.status = $0 ? .enabled : .notRegistered }))
         self.state = state
@@ -90,24 +92,51 @@ final class PanelTests {
 
     // MARK: Pictures
 
-    /// Looks at every section. With FASTDIVE_PANEL=<folder> the pictures stay there, for eyes. Its switches
-    /// are grey, as in every app that is not in front.
+    /// On a picture, the window looks like the one in front.
+    private final class Front: ControlsWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+        @objc(_hasActiveAppearance) func active() -> Bool { true }
+        @objc(_hasActiveControls) func controls() -> Bool { true }
+    }
+
+    /// Looks at every section. With FASTDIVE_PANEL=<folder> the pictures stay there, for eyes.
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func everySectionIsDrawn(_ look: NSAppearance.Name) async throws {
-        // Only the app in front has switches with a colour.
+        if ProcessInfo.processInfo.environment["FASTDIVE_PANEL"] != nil { object_setClass(window, Front.self) }
         // Such as 780x1400, to see all of a long section.
         let size = ProcessInfo.processInfo.environment["FASTDIVE_PANEL_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
         window.setContentSize(size.count == 2 ? NSSize(width: size[0], height: size[1]) : ControlsView.size)
         window.appearance = NSAppearance(named: look)
         for pane in Controls.Pane.allCases {
             place.pane = pane
-            await settle(0.25)
-            let view = try #require(window.contentView?.superview)
-            let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: picture)
-            #expect(picture.pixelsWide >= 680)
-            guard let folder = ProcessInfo.processInfo.environment["FASTDIVE_PANEL"] else { continue }
-            try picture.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "\(pane.rawValue)-\(look == .aqua ? "light" : "dark").png"))
+            try await draw(pane.rawValue, look)
+            if pane == .brain {
+                setup.look(at: .openai)
+                try await draw("brain-openai", look)
+                setup.look(at: nil)
+            }
+            guard pane == .voice else { continue }
+            // A company to look at, and one that lost its key.
+            speaks.look(at: .openai)
+            try await draw("voice-openai", look)
+            speaks.speak(with: .openai)
+            try await draw("voice-silent", look)
+            speaks.find = { $0.own }
+            speaks.look()
+            try await draw("voice-ready", look)
+            speaks.find = { _ in nil }
+            speaks.speak(with: .natural)
         }
+    }
+
+    private func draw(_ name: String, _ look: NSAppearance.Name) async throws {
+        await settle(0.25)
+        let view = try #require(window.contentView?.superview)
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        #expect(picture.pixelsWide >= 680)
+        guard let folder = ProcessInfo.processInfo.environment["FASTDIVE_PANEL"] else { return }
+        try picture.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "\(name)-\(look == .aqua ? "light" : "dark").png"))
     }
 
     // MARK: Live
@@ -264,6 +293,47 @@ final class PanelTests {
         #expect(window.frameAutosaveName == "Fastdive Control Panel")
         // With the Dock, a laptop of 13 inches has about 750 points.
         #expect(window.contentMinSize.height < 500 && ControlsView.size.height < 700)
+    }
+
+    // MARK: Back
+
+    @Test func backGoesWhereOneWas() {
+        #expect(place.behind == nil && !place.back())
+        place.go(.voice)
+        place.go(.safety)
+        #expect(place.behind == .voice)
+        #expect(press(kVK_ANSI_LeftBracket, "[") && place.pane == .voice)
+        // What Back leaves is not where the next Back goes.
+        #expect(place.behind == .brain && place.back() && place.pane == .brain && place.behind == nil)
+        #expect(!press(kVK_ANSI_LeftBracket, "["))
+        #expect(Controls.Place(store, speaks: speaks).pane == .brain)
+        place.go(.about)
+        controls.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        #expect(place.behind == nil && place.pane == .about)
+    }
+
+    /// Somebody chose a company without a key, and found no way back.
+    @Test func toLookAtAVoiceChangesNothing() {
+        place.go(.voice)
+        for leave in [{ _ = self.place.back() }, { self.window.cancelOperation(nil) }, { self.place.go(.voice) }, { self.place.go(.safety) }] {
+            place.go(.voice)
+            speaks.look(at: .openai)
+            #expect(place.page == .openai && place.behind == .voice && speaks.asksKey && speaks.shown == .openai)
+            #expect(speaks.tongue == .natural && Tongue.chosen == .natural && !speaks.lacksKey)
+            speaks.key = "half a k"
+            leave()
+            #expect(place.page == nil && speaks.looking == nil && speaks.key.isEmpty && Tongue.chosen == .natural)
+        }
+        #expect(place.pane == .safety && place.behind == .voice)
+        // With a key it can be used, and only the button does that.
+        speaks.find = { $0.own }
+        speaks.look(at: .google)
+        #expect(!speaks.asksKey && Tongue.chosen == .natural)
+        speaks.speak(with: .google)
+        #expect(speaks.looking == nil && Tongue.chosen == .google)
+        // The one in use is no page.
+        speaks.look(at: .google)
+        #expect(speaks.looking == nil)
     }
 
     /// Both windows show the permissions, and one of them may close first.

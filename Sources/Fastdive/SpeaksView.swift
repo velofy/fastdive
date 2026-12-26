@@ -17,6 +17,10 @@ final class Speaks {
     private(set) var entry: String?
     /// The person looks at the choice.
     var open = false
+    /// Another one than that in use, to look at. That changes nothing yet.
+    private(set) var looking: Tongue?
+    /// Those that can speak at once: the one of this Mac, and each with a key.
+    private(set) var ready: Set<Tongue> = [.natural]
     var key = ""
     private(set) var trying = false
     private(set) var problem: String?
@@ -36,6 +40,17 @@ final class Speaks {
         if lacksKey { return "\(tongue.name) needs a key. Until then you can only read the answers." }
         if let trouble { return "You could only read the last answer. \(trouble.words(tongue.name))" }
         return "A voice from \(tongue.name), with your own key."
+    }
+
+    /// The one that the person sees, in use or not, and whether it wants a key first.
+    var shown: Tongue { looking ?? tongue }
+    var asksKey: Bool { looking.map { !ready.contains($0) } ?? lacksKey }
+
+    /// Looks at another one, or goes back to the one in use.
+    func look(at new: Tongue?) {
+        guard new != looking else { return }
+        (looking, key, problem) = (new == tongue ? nil : new, "", nil)
+        if new != nil { look() }
     }
 
     private var natural: String {
@@ -95,6 +110,7 @@ final class Speaks {
     }
 
     func look() {
+        ready = Set(Tongue.allCases.filter { !$0.needsKey || find($0) != nil })
         (entry, voice) = (find(tongue), tongue.voice)
         voices = tongue.voices
         if !voices.contains(where: { $0.id == voice }) {
@@ -113,7 +129,7 @@ final class Speaks {
         if tongue.isPicked, !new.isPicked, let side, let id = new.voice(side) { new.voice = id }
         Tongue.chosen = new
         if new == .natural { pack.start() } else { pack.drop() }
-        (tongue, key, problem) = (new, "", nil)
+        (tongue, looking, key, problem) = (new, nil, "", nil)
         use()
     }
 
@@ -130,14 +146,14 @@ final class Speaks {
 
     /// A key for another company than the chosen one switches to that one.
     func tryKey() {
-        let (chosen, new) = (tongue, key.trimmingCharacters(in: .whitespacesAndNewlines))
+        let (chosen, new) = (shown, key.trimmingCharacters(in: .whitespacesAndNewlines))
         let now = Tongue.whose(new) ?? chosen
         guard !trying, !new.isEmpty else { return }
         (trying, problem) = (true, nil)
         Task {
             let wrong = await now.test(new)
             trying = false
-            guard chosen == tongue else { return }
+            guard chosen == shown else { return }
             problem = wrong ?? (Keychain.own.save(new, as: now.own) ? nil : "The keychain of this Mac did not take the key.")
             if problem == nil {
                 speak(with: now)
@@ -145,10 +161,14 @@ final class Speaks {
         }
     }
 
+    /// The key of the one that the person sees.
     func removeKey() {
-        Keychain.own.remove(tongue.own)
-        use()
+        Keychain.own.remove(shown.own)
+        if looking == nil { use() } else { look() }
     }
+
+    /// Whether its key was given for the voice alone. The other ones think with it too.
+    var hasOwnKey: Bool { find(shown) == shown.own }
 
     private func use() {
         look()
@@ -219,19 +239,21 @@ struct VoicesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             title
-            Picker("Speaks with", selection: Binding { speaks.tongue } set: { speaks.speak(with: $0) }) {
+            // Without its key it couldn't say a word, so the one in use stays until the key is there.
+            Picker("Speaks with", selection: Binding { speaks.shown } set: { if speaks.ready.contains($0) { speaks.speak(with: $0) } else { speaks.look(at: $0) } }) {
                 ForEach(Tongue.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
             .buttonSizing(.flexible)
             .labelsHidden()
-            detail(speaks.tongue.goes)
-            if speaks.lacksKey { KeyField(speaks: speaks) } else if speaks.lacksPack { arrival } else { choice }
+            detail(speaks.shown.goes)
+            if speaks.asksKey { KeyField(speaks: speaks) } else if speaks.lacksPack { arrival } else { choice }
             if speaks.trouble != nil, !speaks.lacksKey, !speaks.lacksPack { detail(speaks.state) }
         }
         .padding(16)
         .frame(width: 440, alignment: .leading)
         .onAppear { speaks.look() }
+        .onDisappear { speaks.look(at: nil) }
     }
 
     @ViewBuilder private var choice: some View {
@@ -295,11 +317,11 @@ struct KeyField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            detail(speaks.problem ?? speaks.trouble?.words(speaks.tongue.name) ?? "Paste your key. It stays in your keychain.")
+            detail(speaks.problem ?? (speaks.looking == nil ? speaks.trouble?.words(speaks.tongue.name) : nil) ?? "Paste your key. It stays in your keychain.")
             HStack(spacing: 8) {
-                SecureField("Key", text: $speaks.key).onSubmit { speaks.tryKey() }.textFieldStyle(.roundedBorder)
+                SecureField("Key", text: $speaks.key).onSubmit { speaks.tryKey() }.slot()
                 if speaks.trying { ProgressView().controlSize(.small) } else { Button("Connect") { speaks.tryKey() }.disabled(speaks.key.isEmpty) }
-                if let page = speaks.tongue.page { Link("Get a Key", destination: page) }
+                if let page = speaks.shown.page { Link("Get a Key", destination: page) }
             }
         }
     }

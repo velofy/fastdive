@@ -17,7 +17,7 @@ struct OfferGroups: View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             let all = features.flatMap(\.offers).filter { $0.place != .menu && $0.isSafety == isSafety }
             let rows = all.filter { if case .holds = $0.kind { false } else { true } }
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 34) {
                 if !rows.isEmpty { PanelGroup { ForEach(rows) { OfferRow(offer: $0) } } }
                 ForEach(all) { group in
                     if case .holds(let inner) = group.kind {

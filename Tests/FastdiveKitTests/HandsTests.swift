@@ -54,6 +54,18 @@ struct HandsTests {
 
     // MARK: Held keys
 
+    /// macOS stopped the app in the middle of a request, because the hands asked for the keyboard on their
+    /// own queue. `Layout.read` can't be called there any more, and asking from there must not hang.
+    @Test func theKeyboardIsReadOnTheMainThread() async {
+        let here = Layout.code(for: "a")
+        #expect(here != nil)
+        let there = await withTaskGroup(of: CGKeyCode?.self) { all in
+            for _ in 0..<8 { all.addTask { await withCheckedContinuation { done in DispatchQueue(label: "hands").async { done.resume(returning: Layout.code(for: "a")?.key) } } } }
+            return await all.reduce(into: []) { $0.append($1) }
+        }
+        #expect(there == Array(repeating: here?.key, count: 8))
+    }
+
     @Test func aShiftClick() async throws {
         let mac = Mac()
         #expect(try await mac.run(Self.click + #","shift":true,"cmd":true}"#) == nil)

@@ -13,14 +13,14 @@ struct WaysPane: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     TextField("New instruction", text: $draft.new, prompt: Text(ways.lines.isEmpty ? "Use Apple Mail for email" : "Add another one"))
-                        .textFieldStyle(.roundedBorder)
+                        .slot()
                         .focused($here)
                         .onSubmit(add)
                     Button("Add", action: add).buttonStyle(PanelButtons()).disabled(draft.new.allSatisfy(\.isWhitespace))
                 }
                 if let problem = draft.problem { BrainWord(problem.words(), good: false) }
             }
-            .padding(14)
+            .padding(.vertical, 14)
             .onChange(of: draft.new) { if !draft.new.isEmpty { draft.problem = nil } }
         }
         PanelGroup("By Voice", note: "Only you can add one, here or at your Mac. No page, no message and nobody on your phone line can.") {
@@ -28,7 +28,7 @@ struct WaysPane: View {
             PanelRow("“Fastdive, what are my instructions?”", "It reads them to you.")
             PanelRow("“Fastdive, forget the one about mail.”", "It removes that one.")
         }
-        PanelNote("They go to what Fastdive thinks with. A background job gets only those about language, prices and units.").padding(.horizontal, 2)
+        PanelNote("They go to what Fastdive thinks with. A background job gets only those about language, prices and units.")
             .onDisappear { draft.clear() }
     }
 
@@ -59,7 +59,6 @@ private struct WayRow: View {
             }
             if let problem = draft.wrong[line] { BrainWord(problem.words(), good: false) }
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .frame(minHeight: 44)
     }

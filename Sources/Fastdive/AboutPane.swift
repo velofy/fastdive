@@ -27,8 +27,7 @@ struct AboutPane: View {
                 .fixedSize()
                 .buttonStyle(PanelButtons())
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 14)
         }
         PanelGroup {
             PanelSwitch("Open at Login", login.waits ? "macOS wants your okay first. Allow Fastdive under Login Items." : login.problem ?? "It is there when you turn on your Mac.", on: $login.on)

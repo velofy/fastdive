@@ -255,7 +255,7 @@ This voice is natural, runs on your Mac, for free and without a key, and is the 
 
 The model is [Supertonic 3](https://huggingface.co/FluidInference/supertonic-3-coreml) by Supertone. It learned 31 languages: Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. With the sounds of Hindi, it also says Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam, with an accent. It can't speak Chinese, Thai, Hebrew or Urdu yet, so you read those answers. Its [licence](https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE) has rules for its use. For example, you may not use it to pretend to be somebody else.
 
-You can also take a voice from Google, ElevenLabs or OpenAI there and paste a key. Google and ElevenLabs say which of their voices are female and which are male. OpenAI doesn't, so there you get only the list: listen, and pick one. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
+You can also take a voice from Google, ElevenLabs or OpenAI there and paste a key. To look at a company there changes nothing: until its key works, Fastdive keeps the voice that it has. Google and ElevenLabs say which of their voices are female and which are male. OpenAI doesn't, so there you get only the list: listen, and pick one. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
 
 ## The menu
 
@@ -297,7 +297,7 @@ One window with everything there is to set. Open it from the menu, or say "open 
 | Permissions | What macOS lets it do. |
 | General | Opens it at login, starts over, or puts all settings back to how they came. Your keys, history, routines, phone line and coding agents stay. |
 
-It works with VoiceOver and with the keyboard: Command-1 to Command-8 change the section, Tab goes on to the next control, and Escape closes the window.
+It works with VoiceOver and with the keyboard: Command-1 to Command-9 change the section, **Command-[** or the button at the top goes back, Tab goes on to the next control, and Escape closes the window.
 
 Only your own hand works in it. Fastdive can't click or type in its own windows, so no page and no model can turn off a question or change where the picture of your screen goes.
 

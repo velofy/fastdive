@@ -494,10 +494,18 @@ public final class Hands: @unchecked Sendable {
 
 /// Which key makes a character on the person's own keyboard.
 enum Layout {
-    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+    /// The keyboard in use. macOS tells it on the main thread, and now and then stops an app that asks
+    /// on another one. So nothing else may call this.
+    @MainActor static func read() -> Data? {
         guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
-        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        return Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+    }
+
+    /// The hands ask from their own queue. The main thread never waits for them, so they can wait for it.
+    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+        let ask: @Sendable () -> Data? = { MainActor.assumeIsolated { read() } }
+        guard let data = Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask) else { return nil }
         return data.withUnsafeBytes { bytes in
             guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
             for shift in [false, true] {

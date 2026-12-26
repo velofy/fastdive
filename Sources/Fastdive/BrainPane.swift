@@ -8,7 +8,7 @@ struct BrainPane: View {
     @Bindable var setup: Setup
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
+        VStack(alignment: .leading, spacing: 34) {
             now
             group("With your own plan", Brain.allCases.filter(\.isProgram))
             group("With a key", Brain.allCases.filter { !$0.isProgram && $0 != .other })
@@ -38,10 +38,10 @@ struct BrainPane: View {
                 }
                 Spacer(minLength: 8)
             }
-            .padding(14)
+            .padding(.vertical, 14)
             .accessibilityElement(children: .combine)
             if brain == .other, setup.looking == .other {
-                AddressForm(setup: setup).padding(14)
+                AddressForm(setup: setup).padding(.vertical, 14)
             } else if state == .used || state == .connecting {
                 let model = setup.model(of: brain)
                 PanelRow("Model", [model.note, brain.sight(of: model).map { "It \($0) see pictures, so Fastdive gives it the names of the controls instead." } ?? ""].filter { !$0.isEmpty }.joined(separator: " ")) { ModelChoice(setup: setup, brain: brain) }
@@ -51,7 +51,7 @@ struct BrainPane: View {
                     PanelRow("Key", "In the keychain of this Mac.") { Button("Remove Key") { setup.removeKey() } }
                 }
             } else if setup.looking == nil || setup.looking == brain {
-                BrainNeeds(setup: setup, brain: brain).padding(14)
+                BrainNeeds(setup: setup, brain: brain).padding(.vertical, 14)
             }
         }
     }
@@ -79,14 +79,14 @@ struct BrainRow: View {
                     .buttonStyle(PlainReach())
                     .accessibilityHint(open ? "Closes it" : "Opens it, and changes nothing yet")
             }
-            if open { BrainDetails(setup: setup, brain: brain).padding(EdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14)) }
+            if open { BrainDetails(setup: setup, brain: brain).padding(.bottom, 16) }
         }
     }
 
     private var line: some View {
         let state = setup.state(of: brain)
         return HStack(spacing: 8) {
-            Text(setup.name(of: brain)).font(.system(size: 13, weight: .medium, design: .rounded))
+            Text(setup.name(of: brain)).font(.system(size: 14, weight: .medium, design: .rounded))
             Spacer(minLength: 8)
             if state == .used { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green) }
             if chosen, state != .used, state != .connecting { Image(systemName: "exclamationmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.orange) }
@@ -98,8 +98,7 @@ struct BrainRow: View {
                 .rotationEffect(.degrees(open ? 180 : 0))
                 .opacity(chosen ? 0 : 1)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(setup.name(of: brain)), \(state.words)")
@@ -107,17 +106,8 @@ struct BrainRow: View {
     }
 }
 
-/// The one button that switches. It has the colour, a little deeper so that white is easy to read on it.
-struct MainButton: PrimitiveButtonStyle {
-    static let color = Color(red: 0.8, green: 0.27, blue: 0.13)
-
-    func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.borderedProminent).tint(Self.color).reach([.space, .return]) { _ in configuration.trigger() }
-    }
-}
-
 /// A row that one can press, also with the keys.
-private struct PlainReach: PrimitiveButtonStyle {
+struct PlainReach: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button(configuration).buttonStyle(.plain).reach([.space, .return]) { _ in configuration.trigger() }
     }
@@ -186,7 +176,7 @@ struct BrainKeyField: View {
             HStack(spacing: 8) {
                 SecureField("Key", text: $setup.key, prompt: Text("Paste your key"))
                     .focused($typing)
-                    .textFieldStyle(.roundedBorder)
+                    .slot()
                     .labelsHidden()
                     .onSubmit { setup.tryKey(switching: switching) }
                     .disabled(setup.trying)
@@ -201,10 +191,10 @@ struct BrainKeyField: View {
                 word
                 Spacer(minLength: 0)
                 if let brain, let page = brain.page {
-                    Link("Get a Key", destination: page)
-                        .controlSize(.small)
+                    Link(destination: page) { Text("Get a Key").underline() }
+                        .buttonStyle(.plain)
                         .reach([.space, .return]) { _ in openURL(page) }
-                        .font(.system(size: 12, design: .rounded))
+                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
                         .accessibilityLabel("Get a key from \(brain.name)")
                 }
             }
@@ -244,14 +234,14 @@ struct AddressForm: View {
                 }
                 field("Address") {
                     HStack(spacing: 8) {
-                        TextField("Address", text: $setup.address.host, prompt: Text(verbatim: "http://localhost:11434")).labelsHidden().onSubmit { setup.tryAddress() }
+                        TextField("Address", text: $setup.address.host, prompt: Text(verbatim: "http://localhost:11434")).labelsHidden().onSubmit { setup.tryAddress() }.slot()
                         if setup.trying { ProgressView().controlSize(.small).accessibilityLabel("Asking it") } else {
                             Button("Test") { setup.tryAddress() }.disabled(setup.address.host.isEmpty)
                         }
                     }
                 }
                 field("Key") {
-                    SecureField("Key", text: $setup.key, prompt: Text("Only if it needs one")).labelsHidden().onSubmit { setup.tryAddress() }
+                    SecureField("Key", text: $setup.key, prompt: Text("Only if it needs one")).labelsHidden().onSubmit { setup.tryAddress() }.slot()
                 }
                 if setup.knowsAddress {
                     field("Model") {
@@ -267,7 +257,7 @@ struct AddressForm: View {
                                 if models.indices.contains(to) { setup.choose(models[to]) }
                             }
                         } else {
-                            TextField("Model", text: $setup.address.model, prompt: Text("Its name")).labelsHidden()
+                            TextField("Model", text: $setup.address.model, prompt: Text("Its name")).labelsHidden().slot()
                         }
                     }
                     GridRow {
@@ -279,7 +269,6 @@ struct AddressForm: View {
                     }
                 }
             }
-            .textFieldStyle(.roundedBorder)
             if let problem = setup.problem { BrainWord(problem, good: false) } else if let news = setup.news { BrainWord(news, good: true) }
             if setup.knowsAddress {
                 if let url = setup.address.url, let advice = Elsewhere.advice(for: url) { PanelNote(advice) }

@@ -16,17 +16,17 @@ struct PanelHead: View {
     init(_ title: String, _ line: String = "") { (self.title, self.line) = (title, line) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 22, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.system(size: 30, weight: .semibold, design: .rounded)).tracking(-0.4).accessibilityAddTraits(.isHeader)
             if !line.isEmpty {
-                Text(line).font(.system(size: 13, design: .rounded)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.system(size: 13.5, design: .rounded)).lineSpacing(2).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.bottom, 2)
     }
 }
 
-/// Rows that belong together, with a title over them and a note under them.
+/// Rows that belong together, with a title over them and a note under them. A fine line lies over each
+/// row, as in a printed list, and no box is around them.
 struct PanelGroup<Content: View>: View {
     let title: String
     let note: String
@@ -37,20 +37,19 @@ struct PanelGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 12) {
             if !title.isEmpty {
-                Text(title).font(.system(size: 13, weight: .semibold, design: .rounded)).padding(.leading, 2).accessibilityAddTraits(.isHeader)
+                Text(title).font(.system(size: 15, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
-                        if row.id != rows.first?.id { Divider().padding(.horizontal, 14) }
+                        Rectangle().fill(Color.ink.opacity(0.11)).frame(height: 1)
                         row
                     }
                 }
             }
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            if !note.isEmpty { PanelNote(note).padding(.horizontal, 2) }
+            if !note.isEmpty { PanelNote(note) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
@@ -80,7 +79,7 @@ struct PanelRow<Control: View>: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 13, weight: .medium, design: .rounded))
+                Text(name).font(.system(size: 14, weight: .medium, design: .rounded))
                 if !more.isEmpty { PanelNote(more) }
             }
             .layoutPriority(1)
@@ -91,9 +90,8 @@ struct PanelRow<Control: View>: View {
             // Colour is for what is on. A row of orange buttons would only shout.
             control.fixedSize().buttonStyle(PanelButtons()).toggleStyle(PanelToggle()).tint(nil)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(minHeight: 44)
+        .padding(.vertical, 12)
+        .frame(minHeight: 48)
     }
 }
 
@@ -130,9 +128,20 @@ struct PanelChoice<Value: Hashable>: View {
 
     var body: some View {
         var row = PanelRow(name, more) {
-            Picker(name, selection: $now) { ForEach(all, id: \.value) { Text($0.name).tag($0.value) } }
-                .labelsHidden()
-                .frame(maxWidth: 230)
+            let chosen = all.first { $0.value == now }?.name ?? ""
+            Menu {
+                Picker(name, selection: $now) { ForEach(all, id: \.value) { Text($0.name).tag($0.value) } }.labelsHidden().pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 7) {
+                    Text(chosen).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200).fixedSize()
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.6)
+                }
+            }
+                .menuStyle(.button)
+                .buttonStyle(Pill(ground: .ink.opacity(0.07), words: .ink))
+                .menuIndicator(.hidden)
+                .accessibilityLabel(name)
+                .accessibilityValue(chosen)
                 .accessibilityHint(more)
                 .reach([.upArrow, .downArrow]) { key in
                     guard let i = all.firstIndex(where: { $0.value == now }) else { return }
@@ -150,7 +159,7 @@ struct PanelNote: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.system(size: 12.5, design: .rounded)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -165,8 +174,7 @@ struct PanelKeys: View {
                 Text(key)
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .frame(minWidth: 26, minHeight: 24)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.14), lineWidth: 1))
+                    .background(Color.ink.opacity(0.07), in: .rect(cornerRadius: 7, style: .continuous))
             }
         }
         .accessibilityElement()
@@ -202,7 +210,7 @@ private struct Reach: ViewModifier {
                 return .handled
             }
             .overlay {
-                if here, Keys.own.move { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.fastdive.opacity(0.65), lineWidth: 2.5).padding(-3) }
+                if here, Keys.own.move { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.fastdive.opacity(0.65), lineWidth: 2.5).padding(-3) }
             }
     }
 }
@@ -212,10 +220,49 @@ extension View {
     func reach(_ keys: Set<KeyEquivalent>, _ does: @escaping (KeyEquivalent) -> Void) -> some View { modifier(Reach(keys: keys, does: does)) }
 }
 
-/// The buttons of the rows.
+extension View {
+    /// How a field to write in looks.
+    func slot() -> some View {
+        textFieldStyle(.plain)
+            .font(.system(size: 13, design: .rounded))
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Color.ink.opacity(0.04), in: .capsule)
+            // `strokeBorder` leaves a short line at both ends of a capsule.
+            .overlay { Capsule(style: .circular).inset(by: 0.5).stroke(Color.ink.opacity(0.16), lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
+/// The quiet buttons.
 struct PanelButtons: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.bordered).tint(nil).reach([.space, .return]) { _ in configuration.trigger() }
+        Button(configuration).buttonStyle(Pill(ground: .ink.opacity(0.07), words: .ink)).reach([.space, .return]) { _ in configuration.trigger() }
+    }
+}
+
+/// The one button on a page that does what the page is for.
+struct MainButton: PrimitiveButtonStyle {
+    static let color = Color(red: 0.8, green: 0.27, blue: 0.13)
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(Pill(ground: .ink, words: .paper)).reach([.space, .return]) { _ in configuration.trigger() }
+    }
+}
+
+private struct Pill: ButtonStyle {
+    let ground: Color
+    let words: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+            .foregroundStyle(words)
+            .padding(.horizontal, 13)
+            .frame(height: 28)
+            .background(ground, in: .capsule)
+            .contentShape(.capsule)
+            .opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.4)
     }
 }
 
