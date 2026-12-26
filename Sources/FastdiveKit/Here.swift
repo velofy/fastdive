@@ -63,6 +63,19 @@ public struct Finger: Equatable, Sendable {
     /// Hindi words that mean something else in English.
     private static let hindi: Set<String> = ["is", "in", "us", "use"]
 
+    /// Words that are about something in front of them, without pointing at it.
+    private static let objects: Set<String> = [
+        "it", "them", "its", "selected", "selection", "highlighted", "text", "word", "words", "sentence", "paragraph", "lines", "file", "files", "folder", "folders",
+        "translate", "rewrite", "rephrase", "shorten", "shorter", "longer", "summarize", "summarise", "summary", "explain", "grammar", "spelling", "typos",
+        "anuvad", "chhota", "chota", "lamba", "अनुवाद", "छोटा", "लंबा", "फ़ाइल", "फाइल",
+    ]
+
+    /// Whether the words can be about what the person has selected or points at. Overheard ones that are
+    /// not take no selection along.
+    public static func refers(_ text: String) -> Bool {
+        !words(in: text).isEmpty || text.lowercased().split { !$0.isLetter }.contains { objects.contains(String($0)) }
+    }
+
     /// The words that point, in order. In letters that this list does not know, the whole request counts as one.
     static func words(in text: String) -> [String] {
         let all = text.lowercased().split { !$0.isLetter }.map(String.init)

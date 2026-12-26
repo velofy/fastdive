@@ -31,6 +31,8 @@ const SAME: u32 = 5;
 const MISSES: u32 = 8;
 /// How often a step may leave the screen just as it was, before Claude is told.
 const IDLE: u32 = 4;
+/// What a tool of the app does that is still there afterwards.
+const CHANGES: &[&str] = &["add", "remove", "pause", "resume", "start", "stop"];
 /// What a call says when the person said no. That is no failure.
 const DENIED: &str = "the user said no. Stop here and do not try another way";
 
@@ -255,6 +257,8 @@ pub struct Engine {
     left: Option<String>,
     /// What it did lately, and how to take it back.
     undo: Undo,
+    /// The words of the request can be about what the person has selected or points at.
+    points: bool,
 }
 
 impl Engine {
@@ -321,6 +325,7 @@ impl Engine {
             revived: false,
             left: None,
             undo: Undo::new(),
+            points: true,
         }
     }
 
@@ -380,12 +385,14 @@ impl Engine {
                     self.cut(v.get("cut").str());
                 }
                 self.open = v.get("open").is_true();
+                self.points = v.get("points") != &Value::Bool(false);
                 self.undo.asks(&v);
                 self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "guess" => {
                 self.cut(v.get("cut").str());
                 self.open = v.get("open").is_true();
+                self.points = v.get("points") != &Value::Bool(false);
                 if !self.undo.is_on() {
                     self.undo.asks(&v);
                 }
@@ -454,6 +461,8 @@ impl Engine {
             // Nobody waits for their answers any more.
             self.calls.clear();
             if self.revived || self.deaths >= RESTARTS {
+                // A step can still be on its way.
+                self.halt();
                 self.finish(false, "The connection closed. Please ask again.");
             } else {
                 // The work goes on where it was. What is risky asks again, because no yes comes along.
@@ -563,7 +572,8 @@ impl Engine {
     fn again(&mut self, text: &str, note: &str) {
         self.halt();
         let (show, careful) = (self.show, self.careful);
-        self.open = false;
+        // As long as nothing has run, the words can still turn out to be for nobody.
+        self.open = self.open && self.ran == 0;
         let trail = std::mem::take(&mut self.trail);
         self.begin(text, show, careful);
         self.trail = trail;
@@ -874,6 +884,8 @@ impl Engine {
 
     fn send(&mut self, list: &str, picture: &[u8]) {
         let mut words = String::new();
+        // What somebody in the room said may be for nobody, and then no selection goes along with it.
+        let points = self.points || !self.open;
         if self.ways != self.told_ways || self.ways != self.taught && self.turn >= self.retell {
             words.push_str(&prompt::changed(&self.ways));
             // A guess may still be thrown away.
@@ -901,7 +913,7 @@ impl Engine {
         if !self.now.is_empty() {
             words.push_str(&format!("It is {}.\n", self.now));
         }
-        if let Some(screen) = &self.screen {
+        if let Some(screen) = self.screen.as_ref().filter(|_| points) {
             words.push_str(&screen.pointed());
         }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
@@ -1094,7 +1106,7 @@ impl Engine {
             "routine" | "job" | "agents" => {
                 let with = json::object().text("name", &call.name).text("text", &json::write(&call.input));
                 let what = call.input.get("do").str();
-                if matches!(what, "add" | "remove" | "pause" | "resume" | "start" | "stop") {
+                if CHANGES.contains(&what) {
                     self.undo.used(self.turn, &self.asked, &format!("{} {} \"{}\"", call.name, what, words::clip(call.input.get("name").str(), 60)), false);
                 }
                 self.request("tool", with, Doing::Tooling);
@@ -1206,6 +1218,10 @@ impl Engine {
         }
         self.doing = Doing::Nothing;
         let call = self.calls.remove(0);
+        let what = call.input.get("do").str();
+        if ok && CHANGES.contains(&what) {
+            self.trail.push(format!("{} {} \"{}\"", call.name, what, words::clip(call.input.get("name").str(), 60)));
+        }
         if let Some(to) = &call.reply {
             self.out.push(Out::Line(wire::result(to, text, &[], !ok)));
         }
@@ -1359,6 +1375,11 @@ impl Engine {
                 _ => None,
             };
             self.undo.agreed(if weight.risk < guard::GRAVE { "" } else { &weight.question });
+            if let Some(call) = self.calls.first_mut().filter(|_| weight.risk == guard::GRAVE) {
+                if let Some(Ok(s)) = call.steps.get_mut(call.next) {
+                    s.asked = true;
+                }
+            }
             self.run(turn, &step, &listed.name, live);
             return;
         }

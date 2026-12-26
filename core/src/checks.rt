@@ -194,6 +194,16 @@ pub fn run() -> Vec<&'static str> {
     check(undo_knows_the_hand(), "undo knows the hand");
     check(a_held_key_proves_nothing(), "a held key proves nothing");
     check(undo_follows_a_proof(), "undo follows a proof");
+    check(undo_closes_only_the_page_it_opened(), "undo closes only the page it opened");
+    check(a_caller_undoes_only_their_own_work(), "a caller undoes only their own work");
+    check(undo_leaves_the_undo_of_others(), "undo leaves the undo of others");
+    check(a_message_that_waits_is_not_sent(), "a message that waits is not sent");
+    check(drags_that_pay_or_send_ask(), "drags that pay or send ask");
+    check(a_yes_knows_the_held_keys(), "a yes knows the held keys");
+    check(a_paste_or_a_space_can_press(), "a paste or a space can press");
+    check(a_broken_request_can_be_for_nobody(), "a broken request can be for nobody");
+    check(a_second_break_lets_go(), "a second break lets go");
+    check(overheard_words_take_no_selection(), "overheard words take no selection");
     failed
 }
 
@@ -3538,10 +3548,10 @@ fn undo_can_be_stopped_in_the_middle() -> bool {
     runs(&mut r, NOTES, 1);
     r.screen(NOTES, &document("Milk."));
     // A page that may be closed by now is not closed again.
-    let mut t = does("a new tab", CHROME, &document(""), "{\"do\":\"key\",\"text\":\"cmd+t\"}", 1, &document(""));
+    let mut t = opens("{\"do\":\"key\",\"text\":\"cmd+t\"}", (TRIP, &tabs(2)), (WEB, &tabs(3)));
     undoes(&mut t, "undo that", STILL);
-    t.screen(CHROME, &document(""));
-    t.here(CHROME, "");
+    t.screen(WEB, &tabs(3));
+    t.here(WEB, "");
     let closes = steps(&t, 1) == ["key cmd+w"];
     t.event("{\"type\":\"stop\"}");
     undoes(&mut t, "undo that", STILL);
@@ -3628,15 +3638,30 @@ fn undo_can_mean_their_own_work() -> bool {
 
 const WEB: &str = "\"app\":\"Safari\",\"bundle\":\"com.apple.Safari\",\"window\":\"Wikipedia\"";
 
+/// The tabs of a browser.
+fn tabs(n: u64) -> String {
+    let mut all = Vec::new();
+    for i in 0..n {
+        all.push(node(i + 1, "AXRadioButton", &format!("Page {}", i), "").replace("\"n\"", "\"s\":\"AXTabButton\",\"n\""));
+    }
+    format!("[{}]", all.join(","))
+}
+
+/// One step that opens something, with what was in front before and after it.
+fn opens(step: &str, before: (&str, &str), after: (&str, &str)) -> Play {
+    let mut p = Play::new("the page on tea", ",\"clock\":90");
+    p.screen(before.0, before.1);
+    p.call("act", &format!("{{\"steps\":[{}]}}", step));
+    runs(&mut p, before.0, 1);
+    p.stays(after.0, after.1);
+    p.ends("It is open.");
+    p
+}
+
+const TEA: &str = "{\"do\":\"open_url\",\"text\":\"https://en.wikipedia.org/wiki/Tea\"}";
+
 fn undo_closes_only_an_untouched_page() -> bool {
-    let tabs = |n: u64| {
-        let mut all = Vec::new();
-        for i in 0..n {
-            all.push(node(i + 1, "AXRadioButton", &format!("Page {}", i), "").replace("\"n\"", "\"s\":\"AXTabButton\",\"n\""));
-        }
-        format!("[{}]", all.join(","))
-    };
-    let opened = || does("the page on tea", TRIP, &tabs(2), "{\"do\":\"open_url\",\"text\":\"https://en.wikipedia.org/wiki/Tea\"}", 1, &tabs(3));
+    let opened = || opens(TEA, (TRIP, &tabs(2)), (WEB, &tabs(3)));
     let mut p = opened();
     undoes(&mut p, "undo that", STILL);
     p.screen(WEB, &tabs(3));
@@ -3872,4 +3897,189 @@ fn undo_follows_a_proof() -> bool {
     runs(&mut p, TRIP, 2);
     p.screen(TRIP, &old);
     proved && steps(&p, 2) == ["click ", "type Pune"] && told(&p) == "City and News are as before."
+}
+
+/// Another window of the same browser, a page that closed itself, a key that opened nothing, and a
+/// browser that came late: the person's own windows stay.
+fn undo_closes_only_the_page_it_opened() -> bool {
+    let taxes = TRIP.replace("Trip", "My taxes, not sent yet");
+    let finder = "\"app\":\"Finder\",\"bundle\":\"com.apple.finder\",\"window\":\"Documents\"";
+    let leaves = |mut p: Play, app: &str, count: u64| {
+        let before = p.times("step");
+        undoes(&mut p, "undo that", STILL);
+        p.screen(app, &tabs(count));
+        // The model gets to see it, and has to decide.
+        p.screen(app, &tabs(count));
+        p.times("step") == before && sent(&p).contains("The user wants it taken back.")
+    };
+    let other = leaves(opens(TEA, (TRIP, &tabs(2)), (WEB, &tabs(3))), &taxes, 5);
+    let fewer = leaves(opens(TEA, (TRIP, &tabs(2)), (WEB, &tabs(3))), WEB, 2);
+    let closed = leaves(opens(TEA, (NOTES, NODES), (&taxes, &tabs(2))), &taxes, 2);
+    let nothing = leaves(opens("{\"do\":\"key\",\"text\":\"cmd+t\"}", (&taxes, &tabs(2)), (&taxes, &tabs(2))), &taxes, 2);
+    let late = leaves(opens(TEA, (finder, "[]"), (finder, "[]")), WEB, 3);
+    let mut plain = Play::new("open velofy.co", ",\"clock\":90");
+    plain.ok();
+    let blind = leaves(plain, &taxes, 5);
+    // The first page of Safari shows no tabs, and a new window of the Finder has a name of its own.
+    let closes = |mut p: Play, app: &str, nodes: &str| {
+        undoes(&mut p, "undo that", STILL);
+        p.screen(app, nodes);
+        runs(&mut p, app, 1);
+        steps(&p, 1) == ["key cmd+w"]
+    };
+    let recents = finder.replace("Documents", "Recents");
+    let second = closes(opens(TEA, (TRIP, "[]"), (WEB, &tabs(2))), WEB, &tabs(2));
+    let window = closes(opens("{\"do\":\"key\",\"text\":\"cmd+n\"}", (finder, "[]"), (&recents, "[]")), &recents, "[]");
+    other && fewer && closed && nothing && late && blind && second && window
+}
+
+/// Somebody on the line whose own request came to nothing cannot get at the work of the person, nor
+/// at what stood there before.
+fn a_caller_undoes_only_their_own_work() -> bool {
+    let after = trip("Goa", "b@x.org", "Large", "on");
+    let caller = |who: &str| format!("{},\"who\":\"{}\"", STILL, who);
+    let mut p = filled();
+    undoes(&mut p, "open Foobar for me please", &caller("one"));
+    p.screen(TRIP, &after);
+    p.call("act", "{\"steps\":[{\"do\":\"open_app\",\"text\":\"Foobar\"}]}");
+    p.here(TRIP, "");
+    let n = p.n();
+    p.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":false,\"why\":\"there is no app called Foobar on this Mac\"}}", n));
+    p.stays(TRIP, &after);
+    p.ends("There is no such app.");
+    let (before, asked_before) = (p.times("step"), asked(&p));
+    undoes(&mut p, "undo that", &caller("one"));
+    if p.last("see") {
+        p.screen(TRIP, &after);
+    }
+    let own = told(&p).starts_with("The last thing I did was for somebody else") && p.times("step") == before && asked(&p) == asked_before;
+    // One caller is not another one.
+    let mut q = Play::new("fill it in", &format!(",\"clock\":90,\"who\":\"one\""));
+    q.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    q.call("act", "{\"steps\":[{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true}]}");
+    runs(&mut q, TRIP, 1);
+    q.stays(TRIP, &trip("Goa", "a@x.org", "Small", "off"));
+    q.ends("It is in.");
+    undoes(&mut q, "undo that", &caller("two"));
+    own && told(&q).starts_with("The last thing I did was for somebody else") && q.times("step") == 1
+}
+
+/// The person archived something after that, and the app offers to take back their work, not Fastdive's.
+fn undo_leaves_the_undo_of_others() -> bool {
+    let mut p = mailed();
+    let before = p.times("step");
+    undoes(&mut p, "undo that", ",\"clock\":130,\"stepped\":100");
+    p.screen(MAIL, &format!("[{},{},{}]", node(5, "AXButton", "New", ""), node(6, "AXStaticText", "Conversation archived.", ""), node(7, "AXButton", "Undo", "")));
+    p.times("step") == before && !steps(&p, 1).iter().any(|s| s.contains("Undo"))
+}
+
+fn a_message_that_waits_is_not_sent() -> bool {
+    let steps = "{\"do\":\"type\",\"id\":1,\"text\":\"Friday at one, but not later\"},{\"do\":\"key\",\"text\":\"return\"}";
+    let chat = |lines: &[&str]| {
+        let mut all = String::from("[{\"r\":\"AXTextArea\",\"n\":\"Note\",\"v\":\"\",\"x\":10,\"y\":600,\"w\":300,\"h\":40,\"f\":true}");
+        for (i, line) in lines.iter().enumerate() {
+            all.push_str(&format!(",{{\"r\":\"AXStaticText\",\"i\":{},\"n\":\"{}\",\"x\":10,\"y\":{},\"w\":300,\"h\":20}}", 50 + i, line, 40 + 30 * i));
+        }
+        all.push(']');
+        all
+    };
+    let proves = |focus: &str, line: &str| {
+        let mut p = pressed(steps, 1, &chat(&["When do we meet?"]));
+        p.here(CUSTOMER, focus);
+        let asks = p.last("ask");
+        if asks {
+            p.answer(true);
+            p.here(CUSTOMER, focus);
+        }
+        p.ok();
+        p.stays(CUSTOMER, &chat(&["When do we meet?", "Friday at one, but not later", line]));
+        p.line(RAN);
+        (asks, ended_there(&p))
+    };
+    let waits = ["Pending", "Queued", "Waiting for network", "Sending", "In the Outbox", "Tap to resend", "Undelivered"].iter().all(|l| proves("", l) == (false, false));
+    // What needed a yes is not done because its words stand there.
+    let field = ",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Message\"}";
+    waits && proves("", "Added now") == (false, true) && proves(field, "Now") == (true, false)
+}
+
+fn drags_that_pay_or_send_ask() -> bool {
+    let asks = |role: &str, name: &str, drop: &str| {
+        let mut p = Play::new("do it", "");
+        p.screen(NOTES, &format!("[{{\"r\":\"{}\",\"n\":\"{}\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}}]", role, name));
+        p.call("act", "{\"steps\":[{\"do\":\"drag\",\"id\":1,\"to_x\":400,\"to_y\":10}]}");
+        p.here(NOTES, &format!(",\"hit\":{{\"r\":\"{}\",\"n\":\"{}\"}},\"drop\":{{{}}}", role, name, drop));
+        p.times("ask") == 1 && p.times("step") == 0
+    };
+    let on = |role: &str, name: &str| format!("\"r\":\"{}\",\"n\":\"{}\",\"app\":\"Notes\",\"bundle\":\"com.apple.Notes\"", role, name);
+    let grave = asks("AXSlider", "Slide to pay", &on("AXGroup", "")) && asks("AXSlider", "Slide to delete account", &on("AXGroup", ""))
+        && ["Drop here to pay", "Drop here to send", "Drop here to delete"].iter().all(|n| asks("AXImage", "Handle", &on("AXGroup", n)));
+    // Nobody can tell whose window that is.
+    let unknown = asks("AXRow", "report.pdf", "\"r\":\"\",\"n\":\"\",\"app\":\"\",\"bundle\":\"unknown\"");
+    // A row or a card is called by what it holds.
+    let plain = !asks("AXRow", "Pay the electrician", &on("AXRow", "Send invoices")) && !asks("AXSlider", "Volume", &on("AXGroup", "")) && !asks("AXImage", "Logo", &on("AXGroup", "Page 2"));
+    grave && unknown && plain
+}
+
+/// A yes to "Delete" is none to Delete with Option.
+fn a_yes_knows_the_held_keys() -> bool {
+    let mut p = Play::new("do it", "");
+    p.screen(NOTES, "[{\"r\":\"AXButton\",\"n\":\"Delete\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}]");
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1,\"hold\":\"opt\"}]}");
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Delete\"}");
+    p.newest("ask").get("detail").str() == "Delete with ⌥"
+}
+
+fn a_paste_or_a_space_can_press() -> bool {
+    let asks = |app: &str, step: &str, more: &str| hands(app, step, more).times("ask") == 1;
+    let send = ",\"focus\":{\"r\":\"AXButton\",\"n\":\"Send\"}";
+    asks(TERMINAL, "{\"do\":\"key\",\"text\":\"cmd+v\"}", "") && asks(TERMINAL, "{\"do\":\"menu\",\"text\":\"Edit > Paste\"}", "") && !asks(NOTES, "{\"do\":\"key\",\"text\":\"cmd+v\"}", "")
+        && asks(NOTES, "{\"do\":\"type\",\"text\":\" \"}", send) && asks(NOTES, "{\"do\":\"type\",\"text\":\"a b\"}", send) && !asks(NOTES, "{\"do\":\"type\",\"text\":\"a b\"}", ",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Body\"}")
+}
+
+/// Words without the name, and the connection breaks before anything has run: they can still be for
+/// nobody. A job that was started is not started again.
+fn a_broken_request_can_be_for_nobody() -> bool {
+    let mut p = Play::new("send him the file", ",\"open\":true");
+    p.screen(NOTES, NODES);
+    let first = sent(&p).contains("aside");
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    p.line(UP);
+    p.screen(NOTES, NODES);
+    let second = sent(&p).contains("aside");
+    p.ends("aside");
+    let mut q = Play::new("research tea and then open notes", "");
+    q.screen(NOTES, NODES);
+    q.call("job", "{\"do\":\"start\",\"name\":\"Tea\",\"task\":\"research tea\"}");
+    let n = q.n();
+    q.event(&format!("{{\"type\":\"tool\",\"n\":{},\"ok\":true,\"text\":\"started\"}}", n));
+    q.event("{\"type\":\"closed\",\"why\":\"\"}");
+    q.line(UP);
+    q.screen(NOTES, NODES);
+    first && second && p.times("aside") == 1 && sent(&q).contains("job start \"Tea\"")
+}
+
+fn a_second_break_lets_go() -> bool {
+    let mut p = at_work("write a list");
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    p.line(UP);
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"drag\",\"id\":2,\"to_x\":400,\"to_y\":300,\"hold\":\"cmd\"}]}");
+    p.here(NOTES, "");
+    if p.last("ask") {
+        p.answer(true);
+        p.here(NOTES, "");
+    }
+    let (runs_, halts) = (p.last("step"), p.times("halt"));
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    runs_ && p.times("halt") == halts + 1 && p.times("done") == 1
+}
+
+/// The app says whether the words can be about a selection. With the name, it always goes along.
+fn overheard_words_take_no_selection() -> bool {
+    let takes = |more: &str| {
+        let mut p = Play::new("what is the weather tomorrow", more);
+        p.screen(&format!("{},\"meant\":{{\"text\":\"SECRET PLAN\",\"over\":true}}", NOTES), NODES);
+        sent(&p).contains("SECRET PLAN")
+    };
+    !takes(",\"open\":true,\"points\":false") && takes(",\"open\":true,\"points\":true") && takes(",\"open\":false,\"points\":false")
 }

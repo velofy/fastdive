@@ -67,6 +67,8 @@ pub struct Step {
     /// What the person reads instead of the step, when it puts something back. What was there before is
     /// shown to nobody, and no history keeps it.
     pub back: String,
+    /// It ran only because the person said yes to it.
+    pub asked: bool,
 }
 
 impl Step {
@@ -92,6 +94,7 @@ impl Step {
             about: words::clip(v.get("about").str(), 120),
             vague: false,
             back: String::new(),
+            asked: false,
         };
         step.find_ends();
         step.check()?;
@@ -115,6 +118,7 @@ impl Step {
             about: String::new(),
             vague: false,
             back: String::new(),
+            asked: false,
         }
     }
 

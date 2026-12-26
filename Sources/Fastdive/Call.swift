@@ -21,6 +21,8 @@ final class Call: Listener {
     var onMiss: ((String) -> Void)?
     var onClose: (() -> Void)?
     private(set) var open = true
+    /// Anybody can be on a line, so each call is somebody else.
+    let who = UUID().uuidString
 
     private let wire: Wire
     private let voice = Voice(phone: true)
