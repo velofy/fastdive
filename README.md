@@ -118,9 +118,10 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Use a female voice", "use a male voice", "another voice" | changes its voice, and answers with the new one. |
 | "Fastdive, think with Codex" | switches to that one, and says where your words go from now on. Names of companies work too. |
 | "Work faster", "slow down so I can follow", "normal speed" | changes its pace, also while it works. |
+| "Fastdive, from now on use Apple Mail for email" | says it back and always does it so. "What are my instructions?" reads them, and "forget the one about mail" removes that one. |
 | "Open the control panel" | shows everything there is to set. |
 
-This works in English, Hindi and a mix of both, for example "female voice lagao", "apni awaaz badlo" or "Fastdive, Codex se socho". What it thinks with changes only after the name "Fastdive". Somebody on your phone line can't change any of it.
+This works in English, Hindi and a mix of both, for example "female voice lagao", "apni awaaz badlo" or "Fastdive, Codex se socho". What it thinks with and your instructions change only after the name "Fastdive". Somebody on your phone line can't change any of it.
 
 **Approve without a click**
 
@@ -286,6 +287,7 @@ One window with everything there is to set. Open it from the menu, or say "open 
 | Thinks With | The programs, companies and addresses, your keys, and the model. |
 | Voice | Female or male, each voice to hear, and whether it speaks its answers. |
 | Listening | Always Listen, Focus Mode, and which microphone it uses. **Automatic** prefers the one in your Mac. |
+| Your Instructions | How you want things done, in your own words, such as "My browser is Arc" or "Prices in rupees". They can't turn off a question before it sends, pays or deletes. |
 | Safety | **Ask Before Every Action**, not only the risky ones. **Only Show Me How**: it points, and you press. **Take a Spoken Yes**: when it's off, only a click says yes. **Pace**: Calm rests after each step so you can follow, Fast is as quick as apps can take. **Show It Only the App in Front**: everything else in the picture that it gets is grey. The apps and sites where it always asks. |
 | Features | What's in the menu too: dictation, routines, background jobs, coding agents, the history and the tour. |
 | Phone Line | Your line from Chert. |
@@ -344,6 +346,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 - **Background jobs** are done by Claude Code or Codex, with your own plan there. If Fastdive thinks with another company, it asks you once before the first task goes to Anthropic or OpenAI. A job can only search the web, read pages and hand in its document, which goes to its own folder in Documents/Fastdive. The websites that Claude Code opens see your IP address. Codex searches at OpenAI. Jobs end when you quit Fastdive, and their documents stay.
 - **Coding agents** ask through a socket on your Mac that only your own account can open. To switch this on, Fastdive adds its hooks to the settings of Claude Code or Codex, and keeps a copy of the file. To switch it off, it takes them out again. What they ask is put into words on your Mac, without a model. What you think with hears of your agents only when you ask about them. A question that comes while you're away is in the text to you.
 - **Your routines and reminders** are in a file on your Mac that other accounts can't read. Remove one and it's gone from there. The apps and sites where it always asks are kept in its settings.
+- **Your instructions** are kept in its settings. They go to what you chose to think with, at the start of a session or with your next request. A background job gets only those about language, prices and units.
 - **Velofy gets nothing.** With a phone line, Fastdive also keeps the IDs of the texts it has read. Claude Code runs with its session files off. Codex keeps nothing of these talks on your Mac either.
 
 ## Build it

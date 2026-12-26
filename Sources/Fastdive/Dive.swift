@@ -80,6 +80,8 @@ final class Dive {
     private(set) var mood = Face.Mood.calm
     /// What the mascot says, or what it hears.
     private(set) var words = ""
+    /// What it is at in a long request, in words for the person. They stand there instead of its steps.
+    @ObservationIgnored private var aim = ""
     /// The words are only a hint to speak.
     private(set) var hinting = false
     private(set) var question: Question? {
@@ -370,6 +372,9 @@ final class Dive {
 
     /// The apps, by their bundles, and the sites where it asks before every step. See `Prompts`.
     func ask(in apps: [String], sites: [String]) { engine.event("strict", ["apps": apps, "sites": sites]) }
+
+    /// How the person wants things done, and the browser that opens pages by itself. See `Ways`.
+    func wants(_ lines: [String], browser: String) { engine.event("ways", ["lines": lines, "browser": browser]) }
 
     /// Finds what it thinks with, checks that it can be used, and starts a session.
     func connect() {
@@ -915,6 +920,7 @@ final class Dive {
 
     private func send(_ text: String) {
         (busy, begun, acting) = (true, false, false)
+        aim = ""
         asked = (text, Date())
         prefix = ""
         note(.asked(text, remote: remote))
@@ -1315,6 +1321,7 @@ final class Dive {
             if caller != nil { end("\(brain.name) on your Mac is signed out. Open Fastdive’s Control Panel there.", .sorry) }
             onSetup?()
         case "begin":
+            aim = ""
             ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
         case "enough":
@@ -1325,6 +1332,9 @@ final class Dive {
             mood = Self.moods[c.mood ?? ""] ?? .calm
         case "say":
             (words, hinting) = (shown(c.text ?? ""), false)
+        case "then":
+            aim = shown(c.text ?? "")
+            (words, hinting) = (aim, false)
         case "speak":
             if let caller {
                 caller.says(c.text ?? "")
@@ -1425,7 +1435,7 @@ final class Dive {
     private func step(_ c: Command) {
         (acting, begun) = (true, true)
         watch.mode = .takeover
-        words = c.label ?? ""
+        words = aim.isEmpty ? c.label ?? "" : aim
         let app = front, turn = hands.now
         Task {
             watch.moving = true

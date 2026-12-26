@@ -54,7 +54,7 @@ enum Setting: Equatable {
             }
             return false
         }
-        while cut(["please", "hey", "ok", "okay", "now", "so", "and", "then", "just", "yaar", "bhai", "zara", "ab", "abhi", "can you", "could you", "would you", "will you", "i want you to", "i d like you to", "let s"], end: false) {}
+        while cut(["please", "hey", "ok", "okay", "now", "so", "and", "then", "just", "yaar", "bhai", "zara", "ab", "abhi", "can you", "could you", "would you", "will you", "i want you to", "i d like you to", "let s", "from now on", "always", "aage se", "hamesha"], end: false) {}
         while cut(["please", "now", "instead", "yaar", "bhai", "na", "ji", "thanks", "thank you", "for me", "from now on", "then"], end: true) {}
         // "Can you use a female voice?" asks for it, and "use a female voice?" does not.
         return text.contains("?") && !asks ? nil : words.joined(separator: " ")

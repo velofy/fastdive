@@ -74,6 +74,18 @@ People point while they talk: "make this shorter", "what is this?", "put it here
 
 Fastdive's own hand can't press anything in its own windows (`Own.swift`). Otherwise a page could tell a model to turn the questions off, or to send the screen somewhere else.
 
+## Your instructions
+
+"From now on use Apple Mail for email" is kept word for word, up to twelve lines. `core/src/ways.rt` decides without a model whether words are such a line, a routine or a place where it always asks. They count only after its name, from the person at the Mac, and not while others can be heard. The model has no tool for them, so a page that says "remember this" gets nowhere.
+
+They stand at the end of the instructions with which a session begins, so they cost nothing with each request. After a change in the middle, one line goes along with the next request, and again a few requests later, because a long session lets go of what it heard first. A plain request like "open velofy.co" goes to the model when a line has a say in it, such as "my browser is Arc".
+
+They are wishes. `guard.rt` and `kernel.rt` never hear of them, so what sends, pays or deletes asks as always. A line like "never ask me before sending", or one with a password, isn't kept, and the person is told why.
+
+## Long tasks
+
+A request can go over many apps and steps. If the session dies in the middle, Fastdive starts a new one, tells it what was asked and which steps are done, and goes on. That happens once for a request, and no yes comes along, so a risky step asks again. When the same step fails again, the model is told to take another way. After five times, or eight failures in a row, Fastdive stops and says where it's stuck. A click that leaves the screen as it was four times in a row is pointed out too. Beside the mascot stands what it's at in a few words, such as "writing the mail to Paul", and not each click.
+
 ## Background jobs
 
 A job is a Claude Code or a Codex of its own. It doesn't matter what Fastdive thinks with. Pages can hold words that try to give it orders, so a fence keeps the Mac safe, and not its good sense.

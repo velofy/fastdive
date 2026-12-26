@@ -1,13 +1,13 @@
 import FastdiveKit
 import Foundation
 
-/// Puts the settings back to how they came. What the person made, connected or wrote stays: keys,
+/// Puts the settings back to how they came, also what the person wrote about how they want things done. What the person made or connected stays: keys,
 /// an address of their own and its key, the history, routines, the phone line, and the lines in the
 /// settings of their coding agents.
 @MainActor
 enum Reset {
     /// What it does, for the question before it.
-    static let words = "All switches, the pace, the microphone, the voice, the models and the places where it always asks go back to how they came, and it thinks with Claude Code again. Your keys, your history, your routines, your phone line and your coding agents stay as they are."
+    static let words = "All switches, the pace, the microphone, the voice, the models, the places where it always asks and your instructions go back to how they came, and it thinks with Claude Code again. Your keys, your history, your routines, your phone line and your coding agents stay as they are."
 
     static func all(_ dive: Dive, _ setup: Setup, _ features: [Feature], _ login: Login, store: UserDefaults = .standard, voice: @MainActor () -> Void = { Speaks.own.speak(with: .natural) }) {
         (dive.always, dive.formal, dive.aloud) = (true, false, true)

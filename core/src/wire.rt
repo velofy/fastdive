@@ -27,6 +27,8 @@ pub enum Said {
     Ran { request: String },
     /// The turn is over.
     Ends { ok: bool, text: String },
+    /// Its company does not answer, and Claude Code tries it again. The number counts these tries.
+    Retries(u64),
     Nothing,
 }
 
@@ -57,6 +59,7 @@ pub fn read(line: &str) -> Said {
             let ok = v.get("subtype").str() == "success" && !v.get("is_error").is_true();
             Said::Ends { ok, text: String::from(v.get("result").str()) }
         }
+        "system" if v.get("subtype").str() == "api_retry" => Said::Retries(v.get("attempt").uint().unwrap_or(1)),
         _ => Said::Nothing,
     }
 }

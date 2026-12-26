@@ -216,6 +216,7 @@ final class Speed {
             mark("asks")
             engine.event("answer", ["n": n, "yes": false])
         case "draw": mark("draw:\((c.on ?? []).map { Int($0) })")
+        case "then": mark("then:\(c.text ?? "")")
         case "say" where !marks.contains { $0.0 == "said" }: mark("said")
         case "speak":
             mark("spoken")
