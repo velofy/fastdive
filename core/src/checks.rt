@@ -153,6 +153,13 @@ pub fn run() -> Vec<&'static str> {
     check(what_was_said_is_done(), "what was said is done");
     check(an_undo_knows_what_after_a_break(), "an undo knows what after a break");
     check(once_is_no_wish(), "once is no wish");
+    check(every_round_gets_further(), "every round gets further");
+    check(early_steps_run_once_after_a_guess(), "early steps run once after a guess");
+    check(nobody_gets_an_old_picture(), "nobody gets an old picture");
+    check(a_page_that_opens_is_open(), "a page that opens is open");
+    check(a_file_is_no_page(), "a file is no page");
+    check(more_ways_to_take_it_back(), "more ways to take it back");
+    check(the_wait_counts_once(), "the wait counts once");
     check(what_ran_early_is_no_promise(), "what ran early is no promise");
     check(a_new_session_knows_what_ran_early(), "a new session knows what ran early");
     check(stop_ends_what_began_early(), "stop ends what began early");
@@ -4738,8 +4745,8 @@ impl Storm {
     }
 
     fn blows(&mut self) {
-        const WORDS: &[&str] = &["undo that", "open Safari and write milk", "stop", "volume up", "what is this", "click New Note", "open Notes"];
-        let words = WORDS.get(self.pick(7) as usize).copied().unwrap_or("");
+        const WORDS: &[&str] = &["undo that", "open Safari and write milk", "stop", "volume up", "what is this", "click New Note", "open Notes", "go to github.com and please open a new tab and go to velofy.co and tell me which is faster", "open Safari and go to github.com and look for the price"];
+        let words = WORDS.get(self.pick(9) as usize).copied().unwrap_or("");
         let open = self.pick(3) == 0;
         match self.pick(20) {
             0 | 1 | 2 | 3 | 4 | 5 => {
@@ -4811,4 +4818,119 @@ fn it_never_seems_dead() -> bool {
         }
     }
     true
+}
+
+impl Speaks {
+    /// The Mac does whatever is wanted, so many times at most.
+    fn goes(&mut self, most: usize) {
+        for _ in 0..most {
+            match self.p.done.iter().rev().find(|v| !v.get("n").is_null()).map(|v| String::from(v.get("do").str())).unwrap_or(String::new()).as_str() {
+                "see" => self.p.screen(CHAT, NODES),
+                "where" => self.p.here(CHAT, ""),
+                "step" => self.p.ok(),
+                _ => return,
+            }
+        }
+    }
+}
+
+/// Manners in the middle do not make it open the same page again and again.
+fn every_round_gets_further() -> bool {
+    let is = |ask: &str, labels: &str| {
+        let mut s = Speaks::new("");
+        s.says("ask", ask, 100);
+        s.goes(60);
+        s.labels() == labels && asked(&s.p) == 1
+    };
+    let mut many = String::from("open Safari and go to a.com");
+    for _ in 0..12 {
+        many.push_str(" and go to b.com and go to c.com");
+    }
+    many.push_str(" and tell me which is best");
+    let mut s = Speaks::new("");
+    s.says("ask", &many, 100);
+    s.goes(200);
+    is("go to github.com and please open a new tab and go to velofy.co and tell me which is faster", "Open github.com, Open velofy.co") && is("open Safari and can you open a new tab and go to github.com and look for the price", "Open Safari, Open github.com")
+        && is("open Safari and just open a new tab and visit github.com and", "Open Safari") && s.p.times("step") == 6 && asked(&s.p) == 1
+}
+
+/// All the words are there before a short silence, so Claude is asked first and the steps run then.
+fn early_steps_run_once_after_a_guess() -> bool {
+    let run = |open: &str| {
+        let mut s = Speaks::new("");
+        s.p.event(&format!("{{\"type\":\"heard\",\"read\":true,\"still\":true,\"early\":true,\"text\":\"{}\"}}", PRICE));
+        s.p.event(&format!("{{\"type\":\"guess\",\"text\":\"{}\"{}}}", PRICE, open));
+        s.goes(6);
+        s.p.event(&format!("{{\"type\":\"ask\",\"text\":\"{}\",\"since\":300{}}}", PRICE, open));
+        s
+    };
+    let mut s = run("");
+    s.p.call("act", "{\"steps\":[{\"do\":\"open_url\",\"text\":\"https://github.com\"},{\"do\":\"click\",\"id\":1}]}");
+    s.goes(1);
+    let mut t = run(",\"open\":true");
+    t.p.line(&text("aside"));
+    t.p.ends("aside");
+    s.labels() == "Open Safari, Open github.com, Click New Note" && t.p.times("aside") == 1 && t.p.aloud().is_empty()
+}
+
+/// Somebody leaves, and later a phone or a routine asks for something else.
+fn nobody_gets_an_old_picture() -> bool {
+    let old = |end: &str| {
+        let mut s = Speaks::new("");
+        s.p.event("{\"type\":\"heard\",\"early\":true,\"text\":\"open Safari\"}");
+        let looks = s.p.last("see");
+        s.p.screen("\"app\":\"Mail\",\"bundle\":\"com.apple.mail\",\"window\":\"Salary letter\"", "[{\"r\":\"AXButton\",\"n\":\"Old thing\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}]");
+        s.p.event(end);
+        s.p.event("{\"type\":\"ask\",\"text\":\"go to github.com and summarize this page\",\"who\":\"phone\"}");
+        s.goes(10);
+        looks && asked(&s.p) == 1 && !sent(&s.p).contains("Salary letter") && !sent(&s.p).contains("Old thing")
+    };
+    old("{\"type\":\"stop\"}") && old("{\"type\":\"stop\",\"talk\":true}")
+}
+
+/// The Mac still opens the page while they go on, or come back to it.
+fn a_page_that_opens_is_open() -> bool {
+    let start = || {
+        let mut s = Speaks::new("");
+        s.read("go to velofy.co and");
+        s.read("go to velofy.co and look");
+        s.goes(2);
+        let under_way = s.p.last("step");
+        s.says("ask", "go to velofy.co and look for the price", 0);
+        s.p.event("{\"type\":\"stop\",\"talk\":true}");
+        (s, under_way)
+    };
+    let (mut s, first) = start();
+    s.p.event("{\"type\":\"listen\",\"more\":true}");
+    s.says("ask", "go to velofy.co and look for the price of the Pro plan", 100);
+    s.goes(10);
+    let (mut t, second) = start();
+    t.p.event("{\"type\":\"resume\"}");
+    t.goes(10);
+    first && second && s.labels() == "Open velofy.co" && asked(&s.p) == 1 && t.labels() == "Open velofy.co" && sent(&t.p).contains("Done for it so far: Open https://velofy.co.")
+}
+
+fn a_file_is_no_page() -> bool {
+    let files = ["config.yaml", "app.tsx", "style.css", "main.go", "notes.ipynb", "book.epub", "letter.odt", "backup.tar", "Cargo.lock", "report.pdf", "a.b.c.log", "version2.final"];
+    let pages = ["velofy.co", "github.com/velofy/readme.md", "bbc.co.uk", "irctc.co.in", "heyias.com slash plus", "https://excalidraw.com"];
+    files.iter().all(|f| quick::read(&format!("open {}", f), &[]).is_none() && quick::read(&format!("{} kholo", f), &[]).is_none() && begins(&format!("open {} and tell me the port", f)).is_empty())
+        && pages.iter().all(|p| quick::read(&format!("open {}", p), &[]).is_some_and(|s| s.verb == Verb::OpenUrl)) && quick::read("go to example.museum", &[]).is_some()
+}
+
+fn more_ways_to_take_it_back() -> bool {
+    ["let’s not, open Chrome", "let's not", "lets not do that", "forget it for now", "nah, open Chrome", "wrong one, open Chrome", "rehne do", "chhodo yaar", "galat, Chrome kholo", "leave it"].iter().all(|t| begins(&format!("open Safari and {}", t)).is_empty())
+        && begins("open Safari and let me see the news") == "Safari"
+}
+
+/// The time since the last step is told with the guess and again with the request.
+fn the_wait_counts_once() -> bool {
+    let mut s = Speaks::new("");
+    s.read("open Safari and");
+    s.read("open Safari and go");
+    s.step();
+    s.says("guess", "open Safari and go", 50);
+    let first = s.p.newest("see").get("settle").uint().unwrap_or(0);
+    s.says("ask", "open Safari and go on with my list", 100);
+    let second = s.p.newest("see").get("settle").uint().unwrap_or(0);
+    first > 50 && first == second + 50 && s.p.times("see") == 3
 }

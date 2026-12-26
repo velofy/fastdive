@@ -7,13 +7,19 @@ use crate::words;
 /// The request without its manners. It may go on with what was asked before: "and scroll down".
 fn bare(ask: &str) -> String {
     let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '।')).to_lowercase();
-    let mut plain = lower.as_str();
+    let plain = kindly(&lower);
+    String::from(plain.trim_end_matches(" please").trim())
+}
+
+/// Without the words before a request that ask for nothing.
+fn kindly(all: &str) -> &str {
+    let mut plain = all;
     for polite in ["and then ", "and ", "then ", "aur phir ", "aur ", "please ", "can you ", "could you ", "please ", "just "].iter() {
         if let Some(rest) = plain.strip_prefix(*polite) {
             plain = rest;
         }
     }
-    String::from(plain.trim_end_matches(" please").trim())
+    plain
 }
 
 /// The step for `ask`, if it is one of these. It opens or scrolls, so it can do no harm.
@@ -42,7 +48,7 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
     // In Hindi the verb comes last.
     for verb in KHOLO.iter() {
         if let Some(what) = plain.strip_suffix(*verb) {
-            return open(what.trim(), apps);
+            return open(what.trim(), apps).filter(|_| !is_file(what));
         }
     }
     for verb in OPEN.iter() {
@@ -57,10 +63,20 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
 const KHOLO: &[&str] = &[" kholo", " khol do", " khol", " open karo", " open kar do", " open kar", " chalu karo", " chala do"];
 const OPEN: &[&str] = &["open up ", "open ", "launch ", "start ", "switch to ", "go to ", "visit "];
 
+/// How addresses end that people say aloud. "Open config.yaml" means a file, and there are more kinds of
+/// files than anybody can list.
+const ENDINGS: &[&str] = &[
+    "com", "org", "net", "io", "co", "dev", "app", "ai", "in", "edu", "gov", "me", "tv", "info", "biz", "xyz", "online", "store", "shop", "blog", "news", "page", "site", "tech", "cloud", "design", "studio", "agency", "live", "world", "space", "email",
+    "fm", "gg", "to", "ly", "link", "wiki", "eu", "uk", "us", "ca", "au", "nz", "ie", "de", "at", "ch", "fr", "be", "nl", "es", "pt", "it", "se", "no", "dk", "fi", "is", "pl", "cz", "sk", "hu", "ro", "bg", "gr", "tr", "ru", "ua", "br", "ar", "mx", "cl",
+    "jp", "kr", "cn", "hk", "tw", "sg", "my", "th", "vn", "id", "ph", "pk", "bd", "lk", "np", "ae", "sa", "il", "za", "ng", "ke", "eg",
+];
+
 /// Whether the words are rather the name of a file than an address.
 fn is_file(what: &str) -> bool {
-    match what.rsplit_once('.') {
-        Some((_, end)) => matches!(end, "txt" | "pdf" | "doc" | "docx" | "xls" | "xlsx" | "csv" | "key" | "pages" | "numbers" | "ppt" | "pptx" | "png" | "jpg" | "jpeg" | "gif" | "heic" | "mov" | "wav" | "zip" | "dmg" | "json" | "html" | "xml" | "md" | "py" | "js" | "ts" | "sh" | "rs" | "swift" | "log"),
+    let bare = what.strip_prefix("https://").or_else(|| what.strip_prefix("http://")).unwrap_or(what);
+    let host = bare.split('/').next().unwrap_or("").split(" slash ").next().unwrap_or("");
+    match host.rsplit_once('.') {
+        Some((_, end)) => !ENDINGS.contains(&end.trim()),
         None => false,
     }
 }
@@ -96,6 +112,7 @@ pub fn first(ask: &str, apps: &[String]) -> Option<Step> {
 /// The step that `all` begins with, and the words after it. A browser opens an address in a tab of
 /// its own, so "open a new tab and go to velofy.co" is one step.
 fn take<'a>(all: &'a str, apps: &[String]) -> Option<(Step, Option<&'a str>)> {
+    let all = kindly(all);
     if let Some(step) = read(all, apps) {
         return Some((step, None));
     }
@@ -148,7 +165,7 @@ const BEGIN: &[&str] = &[
     "remind", "run", "say", "see", "share", "sign", "start", "take", "tell", "turn", "use", "visit", "watch", "what", "when", "where", "which", "who", "why",
 ];
 /// Words that take back what was said before them, as a recognizer writes them.
-const BACK: &[&str] = &["no", "nope", "not", "nowait", "don", "dont", "wait", "actually", "sorry", "never", "oops", "stop", "cancel", "rather", "instead", "nahi", "nahin", "mat", "ruko", "nein", "non"];
+const BACK: &[&str] = &["no", "nope", "not", "nowait", "don", "dont", "wait", "actually", "sorry", "never", "oops", "stop", "cancel", "rather", "instead", "forget", "nah", "wrong", "nahi", "nahin", "mat", "ruko", "rehne", "chhodo", "chodo", "galat", "nein", "non"];
 
 /// Whether another request begins here, so that the one before it is complete: "Notes and write
 /// milk", but not yet "Notes and Numbers".
@@ -167,8 +184,9 @@ fn begins(more: &str) -> bool {
 fn takes_back(more: &str) -> bool {
     let words = name::words(more);
     let start = words.iter().take(2).map(|w| w.as_str()).collect::<Vec<&str>>().join(" ");
+    let lets = words.first().is_some_and(|w| w.as_str() == "let" || w.as_str() == "lets") && words.iter().take(3).any(|w| w.as_str() == "not");
     match words.first() {
-        Some(w) => BACK.contains(&w.as_str()) || matches!(start.as_str(), "i mean" | "i meant" | "make that" | "change that" | "scratch that" | "hold on" | "let s not"),
+        Some(w) => BACK.contains(&w.as_str()) || matches!(start.as_str(), "i mean" | "i meant" | "make that" | "change that" | "scratch that" | "hold on" | "leave it") || lets,
         None => false,
     }
 }

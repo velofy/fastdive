@@ -31,6 +31,8 @@ const SAME: u32 = 5;
 const MISSES: u32 = 8;
 /// How often a step may leave the screen just as it was, before Claude is told.
 const IDLE: u32 = 4;
+/// Most steps that run for the start of a request before Claude reads the rest of it.
+const AT_ONCE: usize = 6;
 /// What a tool of the app does that is still there afterwards.
 const CHANGES: &[&str] = &["add", "remove", "pause", "resume", "start", "stop"];
 /// What a call says when the person said no. That is no failure.
@@ -179,15 +181,16 @@ struct Early {
     back: Vec<u8>,
     /// The app reads the words closely, because they may turn into the next step.
     close: bool,
-    /// How long the Mac still needs to show the last step, in milliseconds.
+    /// How long the Mac needs to show the last step, and how long ago that was, in milliseconds.
     settle: u64,
+    past: u64,
     /// The turn of the first of these steps.
     turn: u64,
 }
 
 impl Early {
     fn new() -> Early {
-        Early { on: false, more: false, live: String::new(), read: String::new(), sure: Vec::new(), did: Vec::new(), strays: Vec::new(), stuck: false, failed: false, before: None, looked: false, back: Vec::new(), close: false, settle: 0, turn: 0 }
+        Early { on: false, more: false, live: String::new(), read: String::new(), sure: Vec::new(), did: Vec::new(), strays: Vec::new(), stuck: false, failed: false, before: None, looked: false, back: Vec::new(), close: false, settle: 0, past: 0, turn: 0 }
     }
 }
 
@@ -467,6 +470,8 @@ impl Engine {
                     self.pending = None;
                 }
                 self.stop();
+                // What was in front then is nothing for a later request, which can come from somebody else.
+                self.early = Early::new();
             }
             "resume" => {
                 // The app waits for an end, also when there is nothing left to go on with.
@@ -653,7 +658,7 @@ impl Engine {
     /// The steps at the start of these words that need not wait for the rest, unless the person has said how
     /// they want such things.
     fn soon(&self, text: &str) -> Vec<Step> {
-        quick::early(text, &self.apps).iter().take_while(|s| !ways::matter(&self.ways, &self.browser, s)).cloned().collect()
+        quick::early(text, &self.apps).iter().take(AT_ONCE).take_while(|s| !ways::matter(&self.ways, &self.browser, s)).cloned().collect()
     }
 
     /// The steps that a reading is certain about. In the middle of speech it can be wrong, so the words
@@ -729,6 +734,8 @@ impl Engine {
             return;
         }
         if self.held {
+            // They belong to the start of the request, and Claude has done nothing yet.
+            self.ran = 0;
             self.look();
         } else if self.waiting {
             self.go_on();
@@ -741,15 +748,18 @@ impl Engine {
 
     /// Looks at the screen for Claude, once it shows what ran before.
     fn look(&mut self) {
-        let settle = std::mem::take(&mut self.early.settle);
-        self.see(See::Ask, settle, 0);
+        self.see(See::Ask, self.early.settle.saturating_sub(self.early.past), 0);
     }
 
     /// What ran early counts for the words that it ran for, and for no others. `since` is how long ago
     /// the last of it was done, in milliseconds.
     fn recall(&mut self, v: &Value) {
+        if !self.early.on && !self.is_leading() {
+            // Nobody has spoken: it comes from a phone or a routine.
+            self.early = Early::new();
+        }
         match v.get("since").uint() {
-            Some(ms) => self.early.settle = self.early.settle.saturating_sub(ms),
+            Some(ms) => self.early.past = ms,
             None if self.is_leading() || self.early.more => {}
             None => {
                 self.early.did.clear();
@@ -771,9 +781,8 @@ impl Engine {
     /// Tells Claude what ran before all the words were there.
     fn mention(&mut self) {
         let (count, _) = quick::after(&self.asked, &self.early.did, &self.apps);
-        let named = |s: &Step| if s.verb == Verb::OpenUrl { format!("Open {}", s.text) } else { label(s, "") };
-        let did: Vec<String> = self.early.did.iter().take(count).map(named).collect();
-        let strays: Vec<String> = self.early.did.iter().skip(count).chain(self.early.strays.iter()).map(named).collect();
+        let did: Vec<String> = self.early.did.iter().take(count).map(early_label).collect();
+        let strays: Vec<String> = self.early.did.iter().skip(count).chain(self.early.strays.iter()).map(early_label).collect();
         for one in did.iter().chain(strays.iter()) {
             // A new session has to know of it too.
             if !self.trail.contains(one) {
@@ -851,8 +860,18 @@ impl Engine {
     fn pause(&mut self) {
         let busy = !self.held && (self.promise.is_empty() || self.odd) && (self.active || self.waiting || !(self.is_leading() || matches!(self.doing, Doing::Nothing)));
         // Only the first request counts when they speak twice.
+        let first = self.pending.is_none();
         let pending = self.pending.take().or_else(|| if busy { Some(self.asked.clone()) } else { None });
         self.stop();
+        if busy && first {
+            // Claude may not have heard of these yet.
+            for step in self.early.did.iter() {
+                let one = early_label(step);
+                if !self.trail.contains(&one) {
+                    self.trail.push(one);
+                }
+            }
+        }
         self.pending = pending;
     }
 
@@ -862,7 +881,8 @@ impl Engine {
             Some(text) => text,
             None => return false,
         };
-        self.again(&text, "(You were at this request already when the user spoke. See what is done, and do the rest.)");
+        let done = if self.trail.is_empty() { String::new() } else { format!(" Done for it so far: {}.", words::clip(&self.trail.join(", "), 600)) };
+        self.again(&text, &format!("(You were at this request already when the user spoke.{} See what is done, and do the rest.)", done));
         true
     }
 
@@ -1028,8 +1048,11 @@ impl Engine {
                 return;
             }
             // Claude needs to see the page before it can do the rest.
-            let first: Vec<Step> = self.soon(&left).iter().take_while(|s| matches!(s.verb, Verb::OpenApp | Verb::OpenUrl)).cloned().collect();
-            if !self.early.stuck && first.iter().any(|s| s.verb == Verb::OpenUrl) {
+            let most = AT_ONCE.saturating_sub(self.early.did.len());
+            let first: Vec<Step> = self.soon(&left).iter().take(most).take_while(|s| matches!(s.verb, Verb::OpenApp | Verb::OpenUrl)).cloned().collect();
+            // All that ran has to count as done, or the same page would open again and again.
+            let further = quick::after(&self.asked, &self.early.did, &self.apps).0 == self.early.did.len();
+            if further && !self.early.stuck && first.iter().any(|s| s.verb == Verb::OpenUrl) {
                 self.early.sure.extend(first);
                 self.waiting = true;
                 self.mood("working");
@@ -1890,6 +1913,7 @@ impl Engine {
             self.undo.stepped(ok);
             if let Some(step) = self.early.did.last().cloned() {
                 self.early.settle = settle_after(&step);
+                self.early.past = 0;
                 if !ok {
                     self.notes.push(format!("({} did not work: {}.)", label(&step, ""), why));
                     self.early.did.pop();
@@ -2121,8 +2145,8 @@ impl Engine {
     fn halt(&mut self) {
         self.undo.stop();
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
-        if matches!(self.doing, Doing::Leading) {
-            // It ends in the middle, so nobody can count on it.
+        if matches!(self.doing, Doing::Leading) && !self.early.did.last().is_some_and(|s| s.verb == Verb::OpenUrl) {
+            // It ends in the middle, so nobody can count on it. But a page opens all the same.
             self.early.did.pop();
         }
         if matches!(self.doing, Doing::Noticing) {
@@ -2430,6 +2454,11 @@ fn spot(screen: &Screen, id: Option<u64>, at: Option<(f64, f64)>) -> Option<(f64
         }
         _ => None,
     }
+}
+
+/// A step that ran early, for Claude. The person sees an address without its start.
+fn early_label(step: &Step) -> String {
+    if step.verb == Verb::OpenUrl { format!("Open {}", step.text) } else { label(step, "") }
 }
 
 /// How long the Mac needs to show one step, in milliseconds.

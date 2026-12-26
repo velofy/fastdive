@@ -216,4 +216,94 @@ struct EarlyTests {
             dive.stop()
         }
     }
+
+    // What a review of this found
+
+    /// Manners in the middle do not make it open the same page again and again.
+    @Test func aPageOpensOnce() async {
+        dive.voice.began = Date()
+        dive.voice.onEnd?("Fastdive, go to github.com and please open a new tab and go to velofy.co and tell me which one is faster.")
+        #expect(await soon { mac.requests.count == 1 })
+        await calm()
+        #expect(mac.steps == ["Open github.com", "Open velofy.co"])
+    }
+
+    /// All the words come before the first silence, so Claude is asked first and the steps run then.
+    @Test func afterAGuessTooItOpensOnce() async {
+        let text = "Fastdive, open Safari and go to velofy.co and look for the price."
+        dive.voice.began = Date()
+        dive.voice.onWords?("Fastdive, open Safari")
+        dive.voice.onPause?(text)
+        #expect(await soon { mac.requests.count == 1 })
+        dive.voice.onEnd?(text)
+        await calm()
+        mac.calls("act", #"{"steps":[{"do":"open_url","text":"https://velofy.co"},{"do":"scroll","amount":5}]}"#)
+        #expect(await soon { mac.steps.count == 3 })
+        await calm()
+        #expect(mac.steps.filter { $0 == "Open velofy.co" }.count == 1)
+    }
+
+    /// What was for somebody else in the room is not answered, whatever opened for it.
+    @Test func itNeverSaysAside() async {
+        dive.voice.began = Date()
+        dive.voice.onEnd?("Fastdive, write hello")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.ends("Wrote it.")
+        await calm()
+        let text = "Open Safari and go to velofy.co and look what Mira wrote there"
+        dive.voice.began = Date()
+        dive.voice.onWords?("Open Safari")
+        dive.voice.onPause?(text)
+        #expect(await soon { mac.requests.count == 2 })
+        dive.voice.onEnd?(text)
+        await calm()
+        #expect(mac.requests.last?.contains("aside") == true)
+        mac.ends("aside")
+        await calm()
+        #expect(dive.words != "aside")
+    }
+
+    /// They go on while the Mac is still opening the page.
+    @Test func goingOnOpensNothingTwice() async {
+        mac.slow = true
+        say("Fastdive, go to velofy.co", "Fastdive, go to velofy.co and look", "Fastdive, go to velofy.co and look for the price")
+        #expect(await soon { mac.steps.count == 1 })
+        dive.voice.onEnd?("Fastdive, go to velofy.co and look for the price")
+        await calm()
+        dive.voice.began = Date()
+        dive.voice.onWords?("of the Pro plan")
+        mac.slow = false
+        mac.go()
+        await calm()
+        dive.voice.onEnd?("of the Pro plan")
+        #expect(await soon { mac.requests.count == 1 })
+        await calm()
+        #expect(mac.steps == ["Open velofy.co"])
+    }
+
+    /// Escape, and later somebody on the phone asks for something. What was in front then is not for them.
+    @Test func nobodyElseGetsAnOldPicture() async {
+        final class Phone: Caller {
+            func says(_ text: String) {}
+            func asks(_ question: String, _ detail: String, grave: Bool) {}
+            func ends(_ text: String) {}
+        }
+        (mac.screen["app"], mac.screen["window"], mac.screen["bundle"]) = ("Mail", "Salary letter", "com.apple.mail")
+        dive.voice.began = Date()
+        dive.voice.onWords?("Fastdive, open Safari")
+        await calm()
+        dive.watch.onEscape?()
+        await calm()
+        (mac.screen["app"], mac.screen["window"], mac.screen["bundle"]) = ("Safari", "Velofy", "com.apple.Safari")
+        let phone = Phone()
+        #expect(dive.take("go to github.com and summarize this page", from: phone) == nil)
+        #expect(await soon { mac.requests.count == 1 })
+        #expect(mac.requests.last?.contains("Salary letter") == false)
+    }
+
+    @Test func aFileIsNoPage() async {
+        say("Fastdive, open config.yaml", "Fastdive, open config.yaml and tell")
+        await calm()
+        #expect(mac.steps.isEmpty)
+    }
 }
