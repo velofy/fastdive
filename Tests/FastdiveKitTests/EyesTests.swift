@@ -34,6 +34,13 @@ import Testing
         #expect(Eyes.mark(long).hasPrefix("\(long.unicodeScalars.count).") && Eyes.mark(long + "a") != Eyes.mark(long + "b"))
     }
 
+    /// Claude reads the beginning, and the end tells whether the words have arrived.
+    @Test func aLongValueKeepsItsBeginningAndItsEnd() {
+        let old = String(repeating: "a", count: 5000), typed = "Bring the drawings."
+        #expect(Eyes.ends(of: typed) == typed)
+        #expect(Eyes.ends(of: old + typed).hasPrefix("aaaa") && Eyes.ends(of: old + typed).hasSuffix(typed) && Eyes.ends(of: old + typed).count == 601)
+    }
+
     @Test func onlyWindowsThatMayBeSeenAreNamed() {
         let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
         let big = CGRect(x: -1800, y: 100, width: 900, height: 700)

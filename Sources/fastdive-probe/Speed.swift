@@ -1,152 +1,77 @@
 import AppKit
 import FastdiveKit
 
-/// A Mac that is only played: a form that knows what a click and a key do, and a picture of it.
-/// It takes as long for each thing as a real one, and nothing on the screen moves.
-@MainActor
-final class Played {
-    private struct Control { let role: String, sub: String, name: String, frame: CGRect; var value = "" }
-    private static let size = CGSize(width: 1470, height: 956)
-    private var controls: [Control] = []
-    private var focus = 1
-    private var app = ""
-    /// What the person points at and has selected, as in `FASTDIVE_MEANT='{"text":"…","over":true}'`.
-    private var meant = ProcessInfo.processInfo.environment["FASTDIVE_MEANT"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
-
-    init() { clear() }
-
-    func clear() {
-        let field = { (name: String, y: CGFloat) in Control(role: "AXTextField", sub: "", name: name, frame: CGRect(x: 560, y: y, width: 260, height: 28)) }
-        controls = [
-            Control(role: "AXStaticText", sub: "", name: "New Customer", frame: CGRect(x: 440, y: 262, width: 110, height: 20)),
-            field("Name", 320), field("City", 364), field("Email", 408),
-            Control(role: "AXPopUpButton", sub: "", name: "Plan", frame: CGRect(x: 560, y: 452, width: 140, height: 28), value: "Small"),
-            Control(role: "AXCheckBox", sub: "", name: "Send news every month", frame: CGRect(x: 560, y: 496, width: 200, height: 22), value: "off"),
-            Control(role: "AXButton", sub: "", name: "Delete Customer", frame: CGRect(x: 560, y: 550, width: 150, height: 30)),
-            Control(role: "AXButton", sub: "", name: "Save", frame: CGRect(x: 724, y: 550, width: 80, height: 30)),
-            Control(role: "AXStaticText", sub: "", name: "Not saved yet", frame: CGRect(x: 440, y: 600, width: 110, height: 20)),
-        ] + ["File", "Edit", "View", "Window", "Help"].enumerated().map { i, name in
-            Control(role: "AXMenuBarItem", sub: "", name: name, frame: CGRect(x: 90 + i * 60, y: 0, width: 50, height: 30))
-        }
-        (focus, app) = (1, "Customers")
-        // A selection stands in the first field, with something before and behind it.
-        if let text = meant["text"] as? String { controls[1].value = "Dear team, \(text) Bye." }
-    }
-
-    /// Whether the form was filled in and saved, for a look at how well it went.
-    var state: String { controls[1...5].map { $0.value.isEmpty ? "-" : $0.value }.joined(separator: ", ") + ". " + controls[8].name }
-
-    private var front: [String: Any] { ["app": app, "bundle": "co.example." + app.lowercased(), "window": "New Customer", "locked": false] }
-
-    func here(_ c: Command) -> [String: Any] {
-        var out = front
-        out["focus"] = named(controls[focus])
-        if let node = c.node, controls.indices.contains(node) {
-            let f = controls[node].frame
-            out["rect"] = [f.minX, f.minY, f.width, f.height]
-            out["hit"] = named(controls[node])
-        } else if let point = c.point, let hit = controls.last(where: { $0.frame.contains(point) }) {
-            out["hit"] = named(hit)
-        }
-        return out
-    }
-
-    private func named(_ c: Control) -> [String: Any] { ["r": c.role, "s": c.sub, "n": c.name] }
-
-    func see() -> [String: Any] {
-        front.merging(["meant": meant, "w": Self.size.width, "h": Self.size.height, "pw": 1280, "busy": false, "nodes": controls.enumerated().map { i, c -> [String: Any] in
-            ["i": i + 1, "r": c.role, "s": c.sub, "n": c.name, "v": c.value, "e": true, "f": i == focus,
-             "x": c.frame.minX, "y": c.frame.minY, "w": c.frame.width, "h": c.frame.height]
-        }]) { $1 }
-    }
-
-    func step(_ c: Command) {
-        let at = c.point.flatMap { p in controls.lastIndex { $0.frame.contains(p) } }
-        switch c.verb {
-        case "click":
-            guard let at else { return }
-            if controls[at].role == "AXTextField" { focus = at }
-            if controls[at].role == "AXCheckBox" { controls[at].value = controls[at].value == "on" ? "off" : "on" }
-            if controls[at].name == "Save" { controls[8] = Control(role: "AXStaticText", sub: "", name: "Saved", frame: controls[8].frame) }
-        case "choose":
-            if let at { controls[at].value = c.text ?? "" }
-        case "type":
-            if let at, controls[at].role == "AXTextField" { focus = at }
-            // Letters without a place go where the selection is.
-            if at == nil, c.replace != true, focus == 1, let text = meant["text"] as? String, controls[1].value.contains(text) {
-                return controls[1].value = controls[1].value.replacingOccurrences(of: text, with: c.text ?? "")
-            }
-            controls[focus].value = (c.replace == true ? "" : controls[focus].value) + (c.text ?? "")
-        case "key" where c.key == "tab":
-            focus = focus % 3 + 1
-        case "open_app": app = c.text ?? ""
-        default: break
-        }
-    }
-
-    /// How long the real hands take for it, in seconds.
-    func time(_ c: Command, from: CGPoint) -> Double {
-        let glide = c.point.map { Glide(from: from, to: $0).seconds + 0.026 } ?? 0
-        return switch c.verb {
-        case "type": glide + 0.06 + Double((c.text ?? "").count / 18 + 1) * 0.005
-        case "choose": glide + 0.25
-        case "wait": min(max(c.amount ?? 1, 0.1), 5)
-        case "key": 0.012
-        case "open_app": 0.3
-        default: glide
-        }
-    }
-
-    func picture() -> Data {
-        let scale = 1280 / Self.size.width
-        let c = CGContext(data: nil, width: 1280, height: Int(Self.size.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        c.translateBy(x: 0, y: CGFloat(c.height))
-        c.scaleBy(x: scale, y: -scale)
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
-        NSColor(white: 0.86, alpha: 1).setFill()
-        CGRect(origin: .zero, size: Self.size).fill()
-        NSColor.white.setFill()
-        CGRect(x: 420, y: 250, width: 440, height: 390).fill()
-        for item in controls {
-            let named = ["AXTextField", "AXPopUpButton"].contains(item.role)
-            NSColor(white: 0.6, alpha: 1).setStroke()
-            if item.role == "AXCheckBox" { NSBezierPath(rect: CGRect(x: item.frame.minX, y: item.frame.minY + 4, width: 14, height: 14)).stroke() }
-            else if named || item.role == "AXButton" { NSBezierPath(rect: item.frame).stroke() }
-            let words = [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.black] as [NSAttributedString.Key: Any]
-            if named { (item.name as NSString).draw(at: CGPoint(x: 460, y: item.frame.minY + 4), withAttributes: words) }
-            let text = named ? item.value : item.role == "AXCheckBox" ? (item.value == "on" ? "x  " : "    ") + item.name : item.name
-            (text as NSString).draw(at: CGPoint(x: item.frame.minX + 3, y: item.frame.minY + 4), withAttributes: words)
-        }
-        NSGraphicsContext.current = nil
-        return NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .jpeg, properties: [.compressionFactor: 0.45])!
-    }
+/// A request on a played Mac, and whether it went well.
+struct Job {
+    let name: String, ask: String
+    /// Puts the windows there.
+    let set: @MainActor (Played) -> Void
+    var right: @MainActor (Played, Run) -> Bool = { _, _ in true }
+    /// What the person answers when it asks.
+    var yes = false
 }
 
-/// Times whole requests to Claude Code on a played Mac, from the last word on.
+/// How a request went, from the last word on. Times are in milliseconds.
+struct Run {
+    var marks: [(what: String, at: Int)] = []
+    /// What it says aloud, piece by piece, and what it asks.
+    var aloud: [String] = [], asks: [String] = []
+    var text = "", tokens = 0, right = false
+    /// Bytes that went to the model, with the pictures, and how many pictures there were.
+    var sent = 0, pictures = 0
+
+    func first(_ what: String...) -> Int? { marks.first { m in what.contains { m.what.hasPrefix($0) } }?.at }
+    /// The first step that the person sees, or the first word that they hear.
+    var start: Int { first("step:", "spoken", "asks") ?? end }
+    var end: Int { first("done") ?? 0 }
+    var turns: Int { marks.filter { $0.what.hasPrefix("begins") }.count }
+    /// All that it said, in small letters, for a look at whether it is true.
+    var said: String { (aloud + [text]).joined(separator: " ").lowercased() }
+
+    /// How long it waited for the model to begin, how long the model wrote, and the rest: the Mac.
+    var parts: (waits: Int, writes: Int) {
+        var (waits, writes, sent, began) = (0, 0, 0, 0)
+        for m in marks {
+            if m.what == "sent" { sent = m.at }
+            if m.what.hasPrefix("begins") { (waits, began) = (waits + m.at - sent, m.at) }
+            if m.what == "ends" { writes += m.at - began }
+        }
+        return (waits, writes)
+    }
+
+    var line: String { "\(marks.map { "\($0.what)=\($0.at)" }.joined(separator: " ")) | out \(tokens), \(pictures) pictures, \(sent / 1024) KB | \(text) | says: \(aloud.joined(separator: " / "))" }
+}
+
+/// Times whole requests to Claude Code or Codex on a played Mac, one after the other in one session.
 @MainActor
 final class Speed {
     private let engine = Engine()
     private let mac = Played()
     private let session: Session
-    private var asks: [String]
+    private var jobs: [Job]
+    private var job: Job?
+    private var run = Run()
     private var began = Date()
-    private var marks: [(String, Int)] = []
     private var pointer = CGPoint(x: 700, y: 700)
-    private var tokens = ""
-    /// What it says aloud, piece by piece.
-    private var aloud: [String] = []
+    private let told: (Job, Run, Played) -> Void, over: () -> Void
+    /// A request that never ends counts as wrong.
+    private static let most = 45.0
 
-    init(_ brain: Brain, means: String, asks: [String]) {
+    init(_ brain: Brain, means: String, jobs: [Job], told: @escaping (Job, Run, Played) -> Void, over: @escaping () -> Void) {
         session = brain.session(with: means) {}
-        self.asks = asks
+        (self.jobs, self.told, self.over) = (jobs, told, over)
     }
 
-    private func mark(_ what: String) { marks.append((what, Int(Date().timeIntervalSince(began) * 1000))) }
+    private func mark(_ what: String) { run.marks.append((what, Int(Date().timeIntervalSince(began) * 1000))) }
 
     func start() {
         engine.onLine = { [unowned self] in
-            if $0.starts(with: Data(#"{"type":"user""#.utf8)) { mark("sent") }
+            // Requests, and the results of steps. The rest is only talk with Claude Code itself.
+            if $0.starts(with: Data(#"{"type":"user""#.utf8)) || $0.range(of: Data(#""content":["#.utf8)) != nil {
+                mark("sent")
+                run.sent += $0.count
+                if $0.range(of: Data(#""type":"image""#.utf8)) != nil { run.pictures += 1 }
+            }
             session.send($0)
         }
         engine.onCommand = { [unowned self] in run($0) }
@@ -155,19 +80,36 @@ final class Speed {
             engine.line($0)
         }
         session.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
-        engine.event("apps", ["names": ["Notes", "Safari"]])
+        engine.event("apps", ["names": ["Notes", "Safari", "Contacts", "Mail"]])
         engine.event("start")
     }
 
     private func next() {
-        guard !asks.isEmpty else {
+        guard !jobs.isEmpty else {
             session.stop()
-            exit(0)
+            return over()
         }
-        let words = asks.removeFirst()
+        let new = jobs.removeFirst()
         mac.clear()
-        (marks, tokens, aloud, began) = ([], "", [], Date())
-        engine.event("ask", ["text": words, "show": false])
+        new.set(mac)
+        (job, run, began) = (new, Run(), Date())
+        let began = began
+        engine.event("ask", ["text": new.ask, "show": false])
+        after(Self.most) { [self] in
+            guard job != nil, began == self.began else { return }
+            engine.event("stop")
+            finish("It took too long.", ok: false)
+        }
+    }
+
+    private func finish(_ text: String, ok: Bool = true) {
+        guard let job else { return }
+        mark("done")
+        run.text = text
+        run.right = ok && job.right(mac, run)
+        self.job = nil
+        told(job, run, mac)
+        after(1) { [self] in next() }
     }
 
     /// When the stages of an answer begin.
@@ -175,7 +117,7 @@ final class Speed {
         guard let v = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
         if v["type"] as? String == "result" {
             let usage = v["usage"] as? [String: Any]
-            tokens = "\(usage?["output_tokens"] ?? 0)"
+            run.tokens = usage?["output_tokens"] as? Int ?? 0
         }
         guard v["type"] as? String == "stream_event", let e = v["event"] as? [String: Any] else { return }
         switch e["type"] as? String {
@@ -188,44 +130,47 @@ final class Speed {
         }
     }
 
+    private func after(_ seconds: Double, _ then: @escaping @MainActor () -> Void) {
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            then()
+        }
+    }
+
     private func run(_ c: Command) {
         let n = c.n ?? 0
-        let after = { (seconds: Double, then: @escaping @MainActor () -> Void) in
-            _ = Task {
-                try? await Task.sleep(for: .seconds(seconds))
-                then()
-            }
-        }
         switch c.do {
         case "spawn": session.start(arguments: c.args ?? [], environment: c.env ?? [:])
         case "kill": session.stop()
         // Claude Code still gets ready for a moment after it says that it is.
-        case "ready": after(3) { [unowned self] in next() }
+        case "ready": after(3) { [unowned self] in if job == nil { next() } }
         case "see":
-            after(Double(c.settle ?? 0) / 1000 + 0.06) { [unowned self] in engine.event("screen", mac.see().merging(["n": n]) { $1 }, picture: mac.picture()) }
+            after(Double(c.settle ?? 0) / 1000) { [unowned self] in
+                // The list and the picture are of the moment when it looks, and come a little later.
+                let start = Date(), fields = mac.see().merging(["n": n, "took": c.bare == true ? 25 : 60]) { $1 }, picture = c.bare == true ? nil : mac.picture()
+                after(max((c.bare == true ? 0.025 : 0.06) - Date().timeIntervalSince(start), 0)) { [unowned self] in engine.event("screen", fields, picture: picture) }
+            }
         case "where":
             after(0.006) { [unowned self] in engine.event("here", mac.here(c).merging(["n": n]) { $1 }) }
         case "step":
             mark("step:\(c.label ?? "")")
             after(mac.time(c, from: pointer)) { [unowned self] in
                 pointer = c.point ?? pointer
-                mac.step(c)
-                engine.event("step", ["n": n, "ok": true])
+                let why = mac.step(c)
+                if let why { mark("fails:\(why)") }
+                engine.event("step", ["n": n, "ok": why == nil, "why": why ?? ""])
             }
         case "ask":
             mark("asks")
-            engine.event("answer", ["n": n, "yes": false])
+            run.asks.append(c.title ?? "")
+            engine.event("answer", ["n": n, "yes": job?.yes == true])
+        case "say" where run.first("said") == nil: mark("said")
         case "draw": mark("draw:\((c.on ?? []).map { Int($0) })")
         case "then": mark("then:\(c.text ?? "")")
-        case "say" where !marks.contains { $0.0 == "said" }: mark("said")
         case "speak":
             mark("spoken")
-            aloud.append(c.text ?? "")
-        case "done":
-            mark("done")
-            print("\(marks.map { "\($0.0)=\($0.1)" }.joined(separator: " ")) | out \(tokens) | \(mac.state) | \(c.text ?? "") | says: \(aloud.joined(separator: " / "))")
-            fflush(stdout)
-            after(1) { [unowned self] in next() }
+            run.aloud.append(c.text ?? "")
+        case "done": finish(c.text ?? "", ok: c.ok == true)
         case "offline", "signin":
             print("\(c.do) \(c.why ?? "")")
             exit(1)

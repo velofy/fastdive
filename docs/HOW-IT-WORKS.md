@@ -27,8 +27,12 @@ Nothing waits for its turn. The times here are from Claude Code with Sonnet 5.6.
 - The screen is read while you fall silent, so it's ready when your words are.
 - Claude starts at your first short silence. If you go on talking, what it had is thrown away unseen.
 - "Open Notes and write milk" opens Notes as soon as you're done, while Claude still thinks about the rest.
-- When the new screen itself shows that typing, a choice or a tick worked, Fastdive says so at once and Claude doesn't look again. On a played form, "set the plan to large" took 1.8 seconds from request to spoken answer instead of 3.0 (medians of 4 and 5 real requests). A click on a button like Save still gets the second look.
+- When the window itself shows that the steps worked, Fastdive says so at once and Claude doesn't look again. That is so for typing, a choice, a tick, a new line such as "Saved" after Save, a message that stands in the talk after Send, or a mail that left its list after Archive. `core/src/proof.rt` has the rules. In doubt they prove nothing, for example when a new line complains, when "Saved" was there before, or when a dialog comes up. Then Claude looks. The words of a proof are English, so in a window in another language it looks more often.
+- When the app needs longer to say so, as a web page does, Fastdive goes on reading the list while Claude looks. The first of the two who is sure ends the request. While a window says "Exporting…", it waits for up to three seconds, and Claude is not asked in between.
+- While it waits, it reads only the list. Only the last look brings a picture.
 - Plain requests need no model at all, also several in one sentence: "open Safari", "scroll down", "new tab", "volume up", "google the weather in Delhi", or "click Save" when exactly one control in front has that name. In our tests with a recorded voice, the click came 0.25 to 0.4 seconds after the last word, and 1.3 to 1.4 seconds when Claude chose it. These steps are weighed like all others, so "click Send" still asks first. When the name is not clear, Claude takes over.
+
+`fastdive-probe bench` measures this with short tasks on windows that are only played, and checks whether each comes out right. In three rounds each on 26 December 2026, the 14 tasks took 2.7 seconds instead of 3.9 (medians of 42 real requests, from the request to the last spoken word), and all came out right both before and after. "Change the city and save it" took 2.0 seconds instead of 3.4, and a reply that was sent 2.2 instead of 3.9, without the time that a person takes to say yes. A real Mac and real apps need more time than played ones, so take these numbers as a comparison.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 

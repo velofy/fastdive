@@ -31,7 +31,7 @@ public struct Command: Decodable, Sendable {
     public let of: [Double]?
     public let fit, badge, pen: String?
     public let mood, why, model: String?
-    public let ok, held: Bool?
+    public let ok, held, bare: Bool?
     public let ran: Int?
 
     public var point: CGPoint? { x.flatMap { x in y.map { CGPoint(x: x, y: $0) } } }

@@ -124,6 +124,15 @@ pub fn run() -> Vec<&'static str> {
     check(careful_asks_once_for_a_call(), "careful asks once for a call");
     check(what_the_screen_shows_needs_no_second_look(), "what the screen shows needs no second look");
     check(what_it_does_not_show_is_looked_at(), "what it does not show is looked at");
+    check(a_line_can_prove_a_button(), "a line can prove a button");
+    check(it_does_not_claim_what_the_window_denies(), "it does not claim what the window denies");
+    check(what_left_the_list_is_gone(), "what left the list is gone");
+    check(it_waits_for_what_goes_on(), "it waits for what goes on");
+    check(the_list_can_be_first(), "the list can be first");
+    check(typed_text_is_seen_before_it_is_sent(), "typed text is seen before it is sent");
+    check(a_new_page_is_proved_by_what_stands_in_it(), "a new page is proved by what stands in it");
+    check(a_message_that_was_sent_stands_in_the_window(), "a message that was sent stands in the window");
+    check(a_new_complaint_ends_the_proof(), "a new complaint ends the proof");
     check(joined_requests_need_no_model(), "joined requests need no model");
     check(the_first_app_opens_at_once(), "the first app opens at once");
     check(the_first_app_waits_for_all_words(), "the first app waits for all words");
@@ -183,6 +192,8 @@ pub fn run() -> Vec<&'static str> {
     check(undo_shows_no_old_text(), "undo shows no old text");
     check(undo_breaks_into_a_request(), "undo breaks into a request");
     check(undo_knows_the_hand(), "undo knows the hand");
+    check(a_held_key_proves_nothing(), "a held key proves nothing");
+    check(undo_follows_a_proof(), "undo follows a proof");
     failed
 }
 
@@ -547,6 +558,14 @@ impl Play {
     fn screen(&mut self, app: &str, nodes: &str) {
         let n = self.n();
         self.event(&format!("{{\"type\":\"screen\",\"n\":{},{},\"w\":1000,\"h\":800,\"pw\":500,\"nodes\":{}}}", n, app, nodes));
+    }
+
+    /// The window stays like this, however often it looks, until Claude has it.
+    fn stays(&mut self, app: &str, nodes: &str) {
+        let before = self.lines.len();
+        while self.last("see") && self.lines.len() == before {
+            self.screen(app, nodes);
+        }
     }
 
     fn here(&mut self, app: &str, more: &str) {
@@ -1807,11 +1826,7 @@ fn acted(steps: &str, count: usize, after: &str) -> Play {
         p.here(NOTES, "");
         p.ok();
     }
-    p.screen(NOTES, after);
-    // Without proof it looks once more, when the Mac had time to show it.
-    if p.last("see") {
-        p.screen(NOTES, after);
-    }
+    p.stays(NOTES, after);
     p.line(RAN);
     p
 }
@@ -1834,16 +1849,16 @@ fn what_the_screen_shows_needs_no_second_look() -> bool {
     // Claude still gets the new screen, for the next request.
     let told = p.result().0.contains("Delhi");
     let all = "{\"do\":\"type\",\"text\":\" City\"},{\"do\":\"key\",\"text\":\"tab\"},{\"do\":\"choose\",\"id\":2,\"text\":\"large\"},{\"do\":\"click\",\"id\":3}";
-    // It looks at once. A slow window gets its time, and can still prove it then.
+    // It looks at once, and only at the list. A slow window gets its time, and can still prove it then.
     let mut slow = Play::new("fill it in", "");
     slow.screen(NOTES, &form("Pune", "Small", "off"));
     slow.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", one));
     slow.line(WRITTEN);
     slow.here(NOTES, "");
     slow.ok();
-    let at_once = slow.last("see") && slow.newest("see").get("settle").num() == Some(0.0);
+    let at_once = slow.last("see") && slow.newest("see").get("settle").num() == Some(0.0) && slow.newest("see").get("bare").is_true();
     slow.screen(NOTES, &form("Pune", "Small", "off"));
-    let again = slow.last("see") && slow.newest("see").get("settle").num() == Some(40.0) && slow.aloud().is_empty() && slow.times("say") == 0;
+    let again = slow.last("see") && slow.newest("see").get("settle").num() == Some(30.0) && slow.aloud().is_empty() && slow.times("say") == 0;
     slow.screen(NOTES, &form("Delhi", "Small", "off"));
     slow.line(RAN);
     // Another call may still come while Claude writes, so nothing ends there.
@@ -1853,8 +1868,7 @@ fn what_the_screen_shows_needs_no_second_look() -> bool {
     more.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", one));
     more.here(NOTES, "");
     more.ok();
-    more.screen(NOTES, &form("Delhi", "Small", "off"));
-    more.screen(NOTES, &form("Delhi", "Small", "off"));
+    more.stays(NOTES, &form("Delhi", "Small", "off"));
     more.line(RAN);
     let goes_on = more.result().0.contains("Delhi") && !ended_there(&more) && more.aloud().is_empty();
     goes_on && at_once && again && ended_there(&slow) && over && done && told && ended_there(&acted(all, 4, &form("Pune City", "Large", "on")))
@@ -1875,6 +1889,262 @@ fn what_it_does_not_show_is_looked_at() -> bool {
     // Other words in the field, a box that did not change, and steps that leave no trace in the list.
     looks(kind, 1, "Delhi Cantt", "off") && looks(kind, 1, "delhi", "off") && looks(&format!("{},{}", kind, tick), 2, "Delhi", "off") && looks(&format!("{},{}", kind, save), 2, "Delhi", "off")
         && looks(&format!("{},{}", kind, key), 2, "Delhi", "off") && looks(tick, 1, "Delhi", "off")
+}
+
+/// A form with a line below its button, and rows of a list.
+fn page(line: &str, rows: &[&str]) -> String {
+    let mut all = String::from("[{\"r\":\"AXTextField\",\"n\":\"Reply\",\"v\":\"\",\"x\":10,\"y\":10,\"w\":80,\"h\":20,\"f\":true},{\"r\":\"AXButton\",\"n\":\"Save\",\"x\":10,\"y\":40,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Archive\",\"x\":100,\"y\":40,\"w\":80,\"h\":20}");
+    all.push_str(&format!(",{{\"r\":\"AXStaticText\",\"n\":\"{}\",\"x\":10,\"y\":70,\"w\":80,\"h\":20}}", line));
+    for (i, row) in rows.iter().enumerate() {
+        all.push_str(&format!(",{{\"r\":\"AXRow\",\"i\":{},\"n\":\"{}\",\"x\":10,\"y\":{},\"w\":80,\"h\":20}}", 50 + i, row, 100 + 30 * i));
+    }
+    all.push(']');
+    all
+}
+
+const CUSTOMER: &str = "\"app\":\"Customers\",\"bundle\":\"co.example.customers\",\"window\":\"New Customer\"";
+
+/// One call with closing words, up to the moment when all of its steps have run.
+fn pressed(steps: &str, count: usize, before: &str) -> Play {
+    let mut p = Play::new("do it", "");
+    p.screen(CUSTOMER, before);
+    p.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", steps));
+    p.line(WRITTEN);
+    for _ in 0..count {
+        p.here(CUSTOMER, "");
+        p.ok();
+    }
+    p
+}
+
+fn a_line_can_prove_a_button() -> bool {
+    let save = "{\"do\":\"click\",\"id\":2}";
+    let proves = |line: &str| {
+        let mut p = pressed(save, 1, &page("Not saved yet", &[]));
+        p.stays(CUSTOMER, &page(line, &[]));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    let says = ["Saved", "Saved!", "All changes saved", "Customer saved", "Your changes have been saved.", "Saved to Downloads", "Saved just now"].iter().all(|l| proves(l));
+    let hides = [
+        "Not saved yet", "Could not be saved", "It couldn’t be saved", "Saved 2 of 3 files", "2 of 3 saved", "Last saved yesterday", "Saved?", "Saved items", "Unsaved changes", "Will be saved later", "Saved, but not sent",
+        "Your card was saved from theft", "An email address is missing", "Sent", "", "Saved in part, please try again",
+    ].iter().any(|l| proves(l));
+    // It stood there before, so it says nothing about this click.
+    let mut old = pressed(save, 1, &page("Saved", &[]));
+    old.stays(CUSTOMER, &page("Saved", &[]));
+    old.line(RAN);
+    // Something else complains, or a dialog comes up.
+    let both = page("Saved", &[]).replace(']', ",{\"r\":\"AXStaticText\",\"n\":\"The email is invalid\",\"x\":10,\"y\":170,\"w\":80,\"h\":20}]");
+    let mut two = pressed(save, 1, &page("Not saved yet", &[]));
+    two.stays(CUSTOMER, &both);
+    two.line(RAN);
+    let mut box_ = pressed(save, 1, &page("Not saved yet", &[]));
+    box_.stays(&format!("{},\"box\":[0,0,300,200]", CUSTOMER), &page("Saved", &[]));
+    box_.line(RAN);
+    let mut cut = pressed(save, 1, &page("Not saved yet", &[]));
+    cut.stays(&format!("{},\"cut\":true", CUSTOMER), &page("Saved", &[]));
+    cut.line(RAN);
+    // The page is another one, and "Saved" may be the name of a folder there.
+    let folder = page("Saved", &[]).replace("Reply", "Search").replace("Archive", "Reload").replace("\"Save\"", "\"New\"");
+    let mut page_ = pressed(save, 1, &page("Not saved yet", &[]));
+    page_.stays(CUSTOMER, &folder);
+    page_.line(RAN);
+    says && !hides && !ended_there(&page_) && !ended_there(&old) && !ended_there(&two) && !ended_there(&box_) && !ended_there(&cut)
+}
+
+fn it_does_not_claim_what_the_window_denies() -> bool {
+    let shown = |line: &str, app: &str| {
+        let mut p = pressed("{\"do\":\"click\",\"id\":2}", 1, &page("A new one", &[]));
+        p.stays(app, &page(line, &[]));
+        p.times("say") > 0
+    };
+    // Whoever stops it now has not heard that it is done, and does not hear it.
+    let mut stop = pressed("{\"do\":\"click\",\"id\":2}", 1, &page("A new one", &[]));
+    stop.stays(CUSTOMER, &page("An email address is missing", &[]));
+    stop.event("{\"type\":\"stop\"}");
+    let quiet = stop.times("stopped") == 1 && stop.times("done") == 0;
+    quiet && shown("A new one", CUSTOMER) && shown("Looks good", CUSTOMER) && !shown("An email address is missing", CUSTOMER) && !shown("A new one", &format!("{},\"box\":[0,0,300,200]", CUSTOMER))
+}
+
+fn what_left_the_list_is_gone() -> bool {
+    let steps = "{\"do\":\"click\",\"id\":51},{\"do\":\"click\",\"id\":3}";
+    let after = |rows: &[&str], app: &str| {
+        let mut p = pressed(steps, 2, &page("Mail", &["Ravi", "Rina", "Meera"]));
+        p.stays(app, &page("Mail", rows));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    let other = CUSTOMER.replace("New Customer", "Archive");
+    // The wrong one, none, all of them, and another page.
+    after(&["Ravi", "Meera"], CUSTOMER) && after(&["Ravi", "Meera", "Kabir"], CUSTOMER) && !after(&["Rina", "Meera"], CUSTOMER) && !after(&["Ravi", "Rina", "Meera"], CUSTOMER) && !after(&[], CUSTOMER) && !after(&["Ravi", "Meera"], &other)
+}
+
+fn it_waits_for_what_goes_on() -> bool {
+    let save = "{\"do\":\"click\",\"id\":2}";
+    let mut p = pressed(save, 1, &page("Not saved yet", &[]));
+    for _ in 0..12 {
+        p.screen(CUSTOMER, &page("Saving, a moment", &[]));
+    }
+    let waits = p.last("see") && p.newest("see").get("bare").is_true() && p.newest("see").get("settle").num() == Some(100.0) && p.result().0.is_empty() && p.times("say") == 0;
+    p.screen(CUSTOMER, &page("Saved", &[]));
+    p.line(RAN);
+    // Not for ever, and then Claude sees how it is.
+    let mut long = pressed(save, 1, &page("Not saved yet", &[]));
+    long.stays(CUSTOMER, &page("Saving…", &[]));
+    let told = long.result().0.contains("Saving…") && long.aloud().is_empty() && long.times("see") < 45;
+    // A wheel that turned already says nothing.
+    let wheel = |line: &str| page(line, &[]).replace(']', ",{\"r\":\"AXBusyIndicator\",\"x\":10,\"y\":170,\"w\":20,\"h\":20}]");
+    let mut new = pressed(save, 1, &page("Not saved yet", &[]));
+    new.screen(CUSTOMER, &wheel("Saved"));
+    let turns = new.last("see") && new.result().0.is_empty();
+    let mut old = pressed(save, 1, &wheel("Not saved yet"));
+    old.screen(CUSTOMER, &wheel("Saved"));
+    old.line(RAN);
+    waits && ended_there(&p) && told && turns && ended_there(&old)
+}
+
+fn the_list_can_be_first() -> bool {
+    let save = "{\"do\":\"click\",\"id\":2}";
+    let looking = || {
+        let mut p = pressed(save, 1, &page("Not saved yet", &[]));
+        p.stays(CUSTOMER, &page("Not saved yet", &[]));
+        p.line(RAN);
+        p
+    };
+    // Claude looks at the screen, and the line comes before it has said anything.
+    let mut p = looking();
+    let looks = |p: &Play| p.newest("see").get("n").uint() == Some(p.n()) && p.newest("see").get("bare").is_true();
+    let quiet = p.aloud().is_empty() && p.times("say") == 1 && looks(&p);
+    p.screen(CUSTOMER, &page("Saved", &[]));
+    let over = p.aloud() == ["It is in."] && p.newest("done").get("text").str() == "It is in." && p.newest("done").get("ok").is_true();
+    let stops = p.lines.last().map_or(false, |v| v.get("request").get("subtype").str() == "interrupt");
+    // What Claude still says is stale, and the next request knows what happened.
+    p.line(&text("ok"));
+    p.ends("ok");
+    p.event("{\"type\":\"ask\",\"text\":\"and now\"}");
+    p.screen(CUSTOMER, &page("Saved", &[]));
+    let next = p.times("done") == 1 && p.aloud().len() == 1 && sent(&p).contains("Your steps worked") && !sent(&p).contains("stopped");
+    // Claude was first, and it says something else.
+    let mut other = looking();
+    other.line(&text("It did not save."));
+    other.screen(CUSTOMER, &page("Saved", &[]));
+    other.ends("It did not save.");
+    let claude = other.aloud() == ["It did not save."] && other.times("done") == 1 && other.newest("done").get("text").str() == "It did not save.";
+    // Its next step waits for the look, and goes on with the list of that one.
+    let mut on = looking();
+    on.line(&begin("t1", "act"));
+    on.line(&grow("{\"steps\":[{\"do\":\"click\",\"id\":2}"));
+    let holds = looks(&on);
+    on.screen(CUSTOMER, &page("Saved", &[]));
+    let goes = holds && on.last("where") && !on.aloud().contains(&"It is in.") && on.times("done") == 0;
+    // Another app came to the front: its controls are not those that Claude knows.
+    let mut away = looking();
+    let so_far = away.times("see");
+    away.screen(NOTES, &page("Saved", &[]));
+    let ends = away.times("see") == so_far && away.aloud().is_empty();
+    away.line(&begin("t1", "act"));
+    away.line(&grow("{\"steps\":[{\"do\":\"click\",\"id\":2}"));
+    let refused = away.newest("refused").get("why").str().contains("latest list") && away.times("step") == 1;
+    // And so is a button that is called something else by now.
+    let mut new = looking();
+    new.screen(CUSTOMER, &page("Working on it", &[]).replace("Archive", "Delete"));
+    new.line(&begin("t1", "act"));
+    new.line(&grow("{\"steps\":[{\"do\":\"click\",\"id\":3}"));
+    new.screen(CUSTOMER, &page("Working on it", &[]).replace("Archive", "Delete"));
+    let renamed = new.newest("refused").get("why").str().contains("latest list") && new.times("step") == 1;
+    // A stop ends it, also when the line comes after that.
+    let mut stop = looking();
+    let n = stop.n();
+    stop.event("{\"type\":\"stop\"}");
+    stop.event(&format!("{{\"type\":\"screen\",\"n\":{},{},\"w\":1000,\"h\":800,\"nodes\":{}}}", n, CUSTOMER, page("Saved", &[])));
+    quiet && over && stops && next && claude && goes && ends && refused && renamed && stop.times("done") == 1 && stop.aloud().is_empty()
+}
+
+fn typed_text_is_seen_before_it_is_sent() -> bool {
+    let steps = "{\"do\":\"type\",\"id\":1,\"text\":\"It’s fine\"},{\"do\":\"click\",\"id\":2}";
+    let run = |name: &str, stands: &str| {
+        let mut p = pressed(steps, 0, &page("Not saved yet", &[]));
+        p.here(CUSTOMER, "");
+        p.ok();
+        p.here(CUSTOMER, &format!(",\"focus\":{{\"r\":\"AXTextField\",\"n\":\"{}\",\"v\":\"{}\"}}", name, stands));
+        p.ok();
+        // The field is empty again.
+        p.stays(CUSTOMER, &page("Saved", &[]));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    // In another field it does not count.
+    run("Reply", "It's fine") && !run("Reply", "It’s") && !run("Reply", "") && !run("Search", "It's fine")
+}
+
+fn a_new_page_is_proved_by_what_stands_in_it() -> bool {
+    let steps = "{\"do\":\"open_app\",\"text\":\"Notes\"},{\"do\":\"key\",\"text\":\"cmd+n\"},{\"do\":\"type\",\"text\":\"Call Ravi\"}";
+    let after = |value: &str, h: u64, focused: bool| {
+        let mut p = pressed(steps, 3, &page("Mail", &[]));
+        p.stays(NOTES, &format!("[{{\"r\":\"AXTextArea\",\"n\":\"Note\",\"i\":70,\"v\":\"{}\",\"x\":10,\"y\":10,\"w\":300,\"h\":{},\"f\":{}}}]", value, h, focused));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    // An old note, the field for a search, and a note that does not have the keys.
+    after("Call Ravi", 400, true) && !after("Milk and eggs Call Ravi", 400, true) && !after("Call Ravi", 22, true) && !after("Call Ravi", 400, false) && !after("", 400, true)
+}
+
+fn a_message_that_was_sent_stands_in_the_window() -> bool {
+    let steps = "{\"do\":\"type\",\"id\":1,\"text\":\"Friday at one, but not later\"},{\"do\":\"key\",\"text\":\"return\"}";
+    let chat = |field: &str, lines: &[&str]| {
+        let mut all = format!("[{{\"r\":\"AXTextArea\",\"n\":\"Message\",\"v\":\"{}\",\"x\":10,\"y\":600,\"w\":300,\"h\":40,\"f\":true}},{{\"r\":\"AXButton\",\"n\":\"Send\",\"x\":320,\"y\":600,\"w\":60,\"h\":40}}", field);
+        for (i, line) in lines.iter().enumerate() {
+            all.push_str(&format!(",{{\"r\":\"AXStaticText\",\"i\":{},\"n\":\"{}\",\"x\":10,\"y\":{},\"w\":300,\"h\":20}}", 50 + i, line, 40 + 30 * i));
+        }
+        all.push(']');
+        all
+    };
+    let after = |field: &str, lines: &[&str]| {
+        let mut p = pressed(steps, 1, &chat("", &["When do we meet?"]));
+        p.here(CUSTOMER, "");
+        if p.last("ask") {
+            let n = p.n();
+            p.event(&format!("{{\"type\":\"answer\",\"n\":{},\"yes\":true}}", n));
+            p.here(CUSTOMER, "");
+        }
+        p.ok();
+        p.stays(CUSTOMER, &chat(field, lines));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    let mine = "Friday at one, but not later";
+    // The words of the message itself say nothing about how it went.
+    let mut wait = pressed(&steps.replace("Friday at one, but not later", "Please wait for me"), 1, &chat("", &[]));
+    wait.here(CUSTOMER, "");
+    wait.ok();
+    wait.screen(CUSTOMER, &chat("", &["Please wait for me"]));
+    wait.line(RAN);
+    // A long one is cut in the list.
+    let long = "Friday at one is fine with me, and I can bring the drawings of the house and the old photos too, if you like";
+    let mut cut = pressed(&steps.replace("Friday at one, but not later", long), 1, &chat("", &[]));
+    cut.here(CUSTOMER, "");
+    cut.ok();
+    cut.screen(CUSTOMER, &chat("", &[long]));
+    cut.line(RAN);
+    ended_there(&wait)
+        && ended_there(&cut)
+        && after("", &["When do we meet?", mine])
+        && after("", &["When do we meet?", "You: Friday at one, but not later", "Delivered"])
+        && !after(mine, &["When do we meet?"])
+        && !after(mine, &["When do we meet?", mine])
+        && !after("", &["When do we meet?"])
+        && !after("", &["When do we meet?", mine, "Not delivered"])
+}
+
+fn a_new_complaint_ends_the_proof() -> bool {
+    let after = |line: &str| {
+        let mut p = pressed("{\"do\":\"type\",\"id\":1,\"text\":\"asha\"}", 1, &page("Not saved yet", &[]));
+        p.stays(CUSTOMER, &page(line, &[]).replace("\"v\":\"\"", "\"v\":\"asha\""));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    after("Not saved yet") && after("4 letters") && !after("This email is not valid")
 }
 
 fn joined_requests_need_no_model() -> bool {
@@ -2997,7 +3267,7 @@ fn trip(city: &str, mail: &str, plan: &str, news: &str) -> String {
 }
 
 /// A document with the cursor in it.
-fn page(text: &str) -> String {
+fn document(text: &str) -> String {
     format!("[{}]", node(1, "AXTextArea", "", text).replace("\"x\"", "\"f\":true,\"x\""))
 }
 
@@ -3112,25 +3382,25 @@ fn undo_puts_back_choices_and_ticks() -> bool {
 }
 
 fn undo_takes_back_words_in_a_document() -> bool {
-    let mut p = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &page("Milk. Eggs. Bread."));
+    let mut p = does("write the rest", NOTES, &document("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &document("Milk. Eggs. Bread."));
     undoes(&mut p, "undo that", STILL);
-    p.screen(NOTES, &page("Milk. Eggs. Bread."));
+    p.screen(NOTES, &document("Milk. Eggs. Bread."));
     runs(&mut p, NOTES, 1);
     let once = steps(&p, 1) == ["key cmd+z"];
     // The app takes back one word at a time.
-    p.screen(NOTES, &page("Milk. Eggs."));
+    p.screen(NOTES, &document("Milk. Eggs."));
     let again = p.last("where");
     runs(&mut p, NOTES, 1);
-    p.screen(NOTES, &page("Milk."));
+    p.screen(NOTES, &document("Milk."));
     let end = p.times("step") == 3 && told(&p) == "What I wrote is gone again.";
     // Nothing happens, so Claude has to look at it.
-    let mut q = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    let mut q = does("write the rest", NOTES, &document("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &document("Milk. Eggs."));
     undoes(&mut q, "undo that", STILL);
-    q.screen(NOTES, &page("Milk. Eggs."));
+    q.screen(NOTES, &document("Milk. Eggs."));
     runs(&mut q, NOTES, 1);
     for _ in 0..5 {
         if q.last("see") && asked(&q) == 1 {
-            q.screen(NOTES, &page("Milk. Eggs."));
+            q.screen(NOTES, &document("Milk. Eggs."));
         }
     }
     // A page has one undo for all its fields, so the field that came after the text goes back first.
@@ -3155,26 +3425,26 @@ fn undo_takes_back_words_in_a_document() -> bool {
 
 /// One undo of the app can take too much. That comes back, and Claude goes on.
 fn undo_stops_where_the_persons_words_begin() -> bool {
-    let mut p = does("write the rest", NOTES, &page("Milk and rice."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk and rice. Eggs."));
+    let mut p = does("write the rest", NOTES, &document("Milk and rice."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &document("Milk and rice. Eggs."));
     undoes(&mut p, "undo that", STILL);
-    p.screen(NOTES, &page("Milk and rice. Eggs."));
+    p.screen(NOTES, &document("Milk and rice. Eggs."));
     runs(&mut p, NOTES, 1);
-    p.screen(NOTES, &page("Milk"));
+    p.screen(NOTES, &document("Milk"));
     runs(&mut p, NOTES, 1);
     let redo = steps(&p, 1) == ["key cmd+shift+z"];
-    p.screen(NOTES, &page("Milk and rice. Eggs."));
+    p.screen(NOTES, &document("Milk and rice. Eggs."));
     if p.last("see") {
-        p.screen(NOTES, &page("Milk and rice. Eggs."));
+        p.screen(NOTES, &document("Milk and rice. Eggs."));
     }
     // They have gone on writing since then, so no key is pressed at all.
-    let mut q = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    let mut q = does("write the rest", NOTES, &document("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &document("Milk. Eggs."));
     undoes(&mut q, "undo that", ",\"clock\":130,\"stepped\":100");
-    q.screen(NOTES, &page("Milk. Eggs. And my own words."));
+    q.screen(NOTES, &document("Milk. Eggs. And my own words."));
     // They only clicked somewhere, but the next thing to undo there can be theirs.
-    let mut r = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    let mut r = does("write the rest", NOTES, &document("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &document("Milk. Eggs."));
     undoes(&mut r, "undo that", ",\"clock\":130,\"stepped\":100");
     for _ in 0..2 {
-        r.screen(NOTES, &page("Milk. Eggs."));
+        r.screen(NOTES, &document("Milk. Eggs."));
     }
     let hands = r.times("step") == 1 && sent(&r).contains("could take back their own work");
     hands && redo && p.times("step") == 3 && asked(&p) == 2 && sent(&p).contains("select only your own words") && q.times("step") == 1 && told(&q) == "The text changed since, so I left it alone."
@@ -3258,19 +3528,19 @@ fn undo_can_be_stopped_in_the_middle() -> bool {
     runs(&mut q, TRIP, 2);
     q.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
     // In a document, too, it goes on where it was.
-    let mut r = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &page("Milk. Eggs. Bread."));
+    let mut r = does("write the rest", NOTES, &document("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &document("Milk. Eggs. Bread."));
     undoes(&mut r, "undo that", STILL);
-    r.screen(NOTES, &page("Milk. Eggs. Bread."));
+    r.screen(NOTES, &document("Milk. Eggs. Bread."));
     runs(&mut r, NOTES, 1);
     r.event("{\"type\":\"stop\"}");
     undoes(&mut r, "undo that", STILL);
-    r.screen(NOTES, &page("Milk. Eggs."));
+    r.screen(NOTES, &document("Milk. Eggs."));
     runs(&mut r, NOTES, 1);
-    r.screen(NOTES, &page("Milk."));
+    r.screen(NOTES, &document("Milk."));
     // A page that may be closed by now is not closed again.
-    let mut t = does("a new tab", CHROME, &page(""), "{\"do\":\"key\",\"text\":\"cmd+t\"}", 1, &page(""));
+    let mut t = does("a new tab", CHROME, &document(""), "{\"do\":\"key\",\"text\":\"cmd+t\"}", 1, &document(""));
     undoes(&mut t, "undo that", STILL);
-    t.screen(CHROME, &page(""));
+    t.screen(CHROME, &document(""));
     t.here(CHROME, "");
     let closes = steps(&t, 1) == ["key cmd+w"];
     t.event("{\"type\":\"stop\"}");
@@ -3568,4 +3838,38 @@ fn undo_knows_the_hand() -> bool {
     line.screen(TRIP, &form);
     // To select a line changes nothing, so there is nothing that it does by itself.
     back && asks && line.times("step") == 1
+}
+
+/// A click with Option on "Save" may do something else, whatever stands there after it.
+fn a_held_key_proves_nothing() -> bool {
+    let ends = |step: &str| {
+        let mut p = pressed(step, 1, &page("Not saved yet", &[]));
+        if p.last("ask") {
+            p.answer(true);
+            p.here(CUSTOMER, "");
+            p.ok();
+        }
+        p.stays(CUSTOMER, &page("Saved", &[]));
+        p.line(RAN);
+        ended_there(&p)
+    };
+    ends("{\"do\":\"click\",\"id\":2}") && !ends("{\"do\":\"click\",\"id\":2,\"hold\":\"cmd\"}") && !ends("{\"do\":\"click\",\"id\":2,\"hold\":\"shift\"}")
+}
+
+/// The window itself proved the last request, so Claude never looked at it. It can still be taken back.
+fn undo_follows_a_proof() -> bool {
+    let (old, new) = (trip("Pune", "a@x.org", "Small", "off"), trip("Goa", "a@x.org", "Small", "on"));
+    let mut p = Play::new("Goa, and news", ",\"clock\":90");
+    p.screen(TRIP, &old);
+    p.call("act", "{\"steps\":[{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true},{\"do\":\"click\",\"id\":4}],\"say\":\"It is in.\"}");
+    p.line(WRITTEN);
+    runs(&mut p, TRIP, 2);
+    p.screen(TRIP, &new);
+    p.line(RAN);
+    let proved = ended_there(&p);
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &new);
+    runs(&mut p, TRIP, 2);
+    p.screen(TRIP, &old);
+    proved && steps(&p, 2) == ["click ", "type Pune"] && told(&p) == "City and News are as before."
 }

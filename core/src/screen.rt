@@ -1,8 +1,7 @@
 //! What is on the screen: the front window's controls, named and numbered for Claude.
 use crate::json::{self, Value};
 use crate::kernel;
-use crate::quick;
-use crate::step::{Keys, Step, Verb};
+use crate::step::{Step, Verb};
 use crate::words;
 
 /// Most controls and most pieces of text in one list. A longer list is slower to read than
@@ -42,6 +41,8 @@ pub struct Thing {
     pub role: &'static str,
     pub name: String,
     pub value: String,
+    /// The value as the app tells it. Claude gets only its beginning.
+    pub whole: String,
     pub x: f64,
     pub y: f64,
     pub w: f64,
@@ -51,9 +52,7 @@ pub struct Thing {
     pub enabled: bool,
     pub focused: bool,
     pub secret: bool,
-    /// All of its value as the app sends it, for an undo. Of a long text it is only the start, and
-    /// `mark` tells one from the other. Neither is in the list for Claude.
-    pub whole: String,
+    /// Tells one long text from another, for an undo, because `whole` leaves out the middle of it.
     pub mark: String,
     /// It holds many lines, like a document.
     pub area: bool,
@@ -83,6 +82,12 @@ pub struct Screen {
     pub narrow: bool,
     /// What the person means with "this" and "here".
     meant: Meant,
+    /// Not all of the window is in the list.
+    pub cut: bool,
+    /// How many wheels and bars say that something is going on.
+    pub wheels: usize,
+    /// How long the look took, in milliseconds.
+    pub took: u64,
 }
 
 impl Screen {
@@ -105,6 +110,9 @@ impl Screen {
             tail: String::from(v.get("tail").str()),
             narrow: v.get("narrow").is_true(),
             meant: Meant::read(&Value::Null),
+            cut: v.get("cut").is_true(),
+            wheels: v.get("nodes").list().iter().filter(|n| matches!(n.get("r").str(), "AXBusyIndicator" | "AXProgressIndicator")).count(),
+            took: v.get("took").uint().unwrap_or(0),
         };
         if s.is_private() {
             s.window = String::new();
@@ -123,10 +131,13 @@ impl Screen {
             if thing.role == "text" {
                 texts += 1;
                 if texts > TEXTS {
+                    s.cut = true;
                     continue;
                 }
             }
-            if s.things.len() < CONTROLS + TEXTS && !s.repeats(&thing) {
+            if s.things.len() >= CONTROLS + TEXTS {
+                s.cut = true;
+            } else if !s.repeats(&thing) {
                 s.things.push(thing);
             }
         }
@@ -152,6 +163,7 @@ impl Screen {
             role,
             name,
             value: if secret { String::new() } else { words::clip(v.get("v").str(), VALUE) },
+            whole: if secret { String::new() } else { String::from(v.get("v").str()) },
             x,
             y,
             w,
@@ -160,7 +172,6 @@ impl Screen {
             enabled: !matches!(v.get("e"), Value::Bool(false)),
             focused: v.get("f").is_true(),
             secret,
-            whole: if secret { String::new() } else { String::from(v.get("v").str()) },
             mark: if secret { String::new() } else { String::from(v.get("all").str()) },
             area: v.get("r").str() == "AXTextArea",
         })
@@ -240,43 +251,6 @@ impl Screen {
         }
     }
 
-    /// Whether a later screen can show by itself that `step` has worked. See `proves`.
-    pub fn can_prove(&self, step: &Step) -> bool {
-        match step.verb {
-            Verb::Wait | Verb::Type | Verb::Choose | Verb::OpenApp => true,
-            Verb::Key => goes_on(step),
-            Verb::Click => self.target(step.id, step.at).is_some_and(|t| t.role == "checkbox"),
-            _ => false,
-        }
-    }
-
-    /// Whether this screen shows by itself that `step` has worked, so that nobody needs to look
-    /// again. `before` is the screen that the step was planned on. When in doubt, it does not.
-    pub fn proves(&self, step: &Step, before: &Screen) -> bool {
-        if self.busy {
-            return false;
-        }
-        let was = |t: &Thing| match before.find(t.id) {
-            Some(b) => b.value.clone(),
-            None => String::new(),
-        };
-        // An empty field, or one that was cleared first, holds exactly what was typed.
-        let holds = |t: &Thing| {
-            let typed = words::clip(&step.text, VALUE);
-            t.role == "field" && !t.secret && !typed.is_empty() && was(t) != t.value && (t.value == typed || (!step.replace && t.value.ends_with(&typed)))
-        };
-        match step.verb {
-            Verb::Wait => true,
-            Verb::Key => goes_on(step),
-            Verb::Type if step.has_place() => self.target(step.id, step.at).is_some_and(holds),
-            Verb::Type => self.things.iter().any(holds),
-            Verb::Choose => self.target(step.id, step.at).is_some_and(|t| t.role == "pop-up" && was(t) != t.value && quick::letters(&t.value) == quick::letters(&step.text)),
-            Verb::Click => self.target(step.id, step.at).is_some_and(|t| t.role == "checkbox" && !was(t).is_empty() && was(t) != t.value),
-            Verb::OpenApp => quick::same_app(&self.app.to_lowercase(), &step.text.to_lowercase()),
-            _ => false,
-        }
-    }
-
     /// The list that Claude reads. Places are in pixels of the picture.
     pub fn describe(&self) -> String {
         if self.is_private() {
@@ -347,7 +321,7 @@ impl Screen {
             mix(b as u64);
         }
         for t in self.things.iter() {
-            for b in t.name.bytes().chain(t.value.bytes()) {
+            for b in t.name.bytes().chain(t.whole.bytes()).chain(t.mark.bytes()) {
                 mix(b as u64);
             }
             mix(larger(t.x, 0.0) as u64);
@@ -537,9 +511,4 @@ pub fn role(role: &str, sub: &str) -> Option<&'static str> {
         ("AXDockItem", _) => "dock",
         _ => return None,
     })
-}
-
-/// Tab only goes to the next field, and what is typed there has its own proof.
-fn goes_on(step: &Step) -> bool {
-    Keys::read(&step.text).is_some_and(|k| k.key == "tab" && !(k.cmd || k.ctrl || k.opt))
 }
