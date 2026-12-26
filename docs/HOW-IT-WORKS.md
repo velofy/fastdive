@@ -95,6 +95,20 @@ A job is a Claude Code or a Codex of its own. It doesn't matter what Fastdive th
 
 If the job would go to another company than the one that Fastdive thinks with, Fastdive asks you first, once.
 
+## Undo that
+
+"Undo that" takes back what Fastdive did for the last request, and a second one goes on with the request before. `core/src/undo.rt` remembers for that what stood in each field, pop-up and tick box before its step, and what stood there after it.
+
+- **It looks first.** A control that no longer holds what Fastdive put there was changed by somebody else, so it stays as it is, and Fastdive says so. After its steps it looks again, and says only what the screen shows.
+- **A document goes back with ⌘Z,** one press for each look, until the old text is there. If one press takes more than Fastdive wrote, it puts that back and leaves the rest to the model. When you have typed or clicked since, it doesn't press ⌘Z at all, because the next thing to undo could be yours.
+- **A page that it opened is closed** only if you have touched nothing since. An app stays open.
+- **What was sent, paid or deleted stays so,** and it tells you. If the app itself shows an Undo at that moment, as mail apps do for a few seconds, it presses that.
+- **Everything else,** such as a button or a drag, goes to the model with a list of what was done and what was there before.
+
+The steps of an undo go through the same rules as all others: places that always ask still ask, and Stop works in the middle. Without its name, and when you have typed or clicked since, "undo that" may be about your own work, so the model gets to decide with both in view. Somebody on your phone line can only take back what was done for them.
+
+It keeps five requests for ten minutes, only in memory. What stands in a password field never gets there, and the history doesn't keep the old text either.
+
 ## Who it listens to
 
 Words without its name have to sound like a request, from the first word to the last. `core/src/name.rt` has the rules, in English and Hinglish. For ten seconds after you had time to read or hear an answer the two of you are talking, so anything may be a request. Those that do go to the model with a note that nobody said the name. If they were for somebody else, it answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history. The first time, the talk stays open for what is left of it. The second time in a row, it's over.

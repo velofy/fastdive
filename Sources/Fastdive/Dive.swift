@@ -171,6 +171,10 @@ final class Dive {
     @ObservationIgnored var onNote: [(Note) -> Void] = []
     /// The step that the last note tells of, with all that it types.
     @ObservationIgnored private(set) var latest: Command?
+    /// When its last step was over, and how many keys the person had pressed by then.
+    @ObservationIgnored private var stepped = (at: Date.distantPast, keys: UInt32(0))
+    /// This request began with the shortcut to talk.
+    @ObservationIgnored private var keyed = false
     @ObservationIgnored var onSetup: (() -> Void)?
 
     let voice = Voice()
@@ -459,6 +463,7 @@ final class Dive {
         pressed = Date()
         voice.held = true
         listen()
+        keyed = true
     }
 
     /// The shortcut comes up. Held, it was a push to talk. After a tap, silence ends the request.
@@ -500,7 +505,7 @@ final class Dive {
 
     /// Turns to the person. From here on, everything that they say is meant for it.
     private func attend(called: Bool = false) {
-        (self.called, doubted) = (called, false)
+        (self.called, doubted, keyed) = (called, false, false)
         fading?.cancel()
         dozing?.cancel()
         park()
@@ -646,7 +651,20 @@ final class Dive {
         if caller == nil { point(text) }
         // Who is elsewhere cannot see what it would show.
         return ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
+            .merging(["who": remote ? "phone" : "", "untouched": untouched, "stepped": stepped.at.timeIntervalSinceReferenceDate, "clock": Date().timeIntervalSinceReferenceDate]) { $1 }
     }
+
+    /// Whether the person has pressed no key and no button since its last step. "Undo that" can mean their own work then.
+    private var untouched: Bool {
+        if let trial { return !trial.touched }
+        let since = Date().timeIntervalSince(stepped.at) - 0.15
+        let still = { (kind: CGEventType) in CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: kind) >= since }
+        // The shortcut to talk is a key too.
+        let quiet = still(.keyDown) || (keyed && Self.keys &- stepped.keys < 2)
+        return quiet && still(.leftMouseDown) && still(.rightMouseDown) && still(.otherMouseDown)
+    }
+
+    private static var keys: UInt32 { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
 
     /// The time as Claude reads it.
     private static let clock = {
@@ -794,6 +812,8 @@ final class Dive {
         fading?.cancel()
         dozing?.cancel()
         quieten()
+        // "Undo that" means these words from now on, and no step before them.
+        engine.event("dictated")
         if trial == nil, !voice.open { voice.start(names: ["Fastdive"] + names) }
         (voice.eager, voice.pause) = (true, Self.beat)
         // The person can type in between. Only Escape ends it.
@@ -1442,7 +1462,7 @@ final class Dive {
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
             if c.point != nil || c.verb == "scroll" { finger.left = trial.map { $0.pointer } ?? Finger.place }
-            latest = c
+            (latest, stepped) = (c, (Date(), Self.keys))
             note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
             if why == nil { await hands.rest(turn: turn) }
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])

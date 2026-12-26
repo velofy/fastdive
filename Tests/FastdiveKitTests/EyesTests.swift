@@ -27,6 +27,13 @@ import Testing
         #expect(Eyes.points(CGRect(x: 10, y: 10, width: 2, height: 2), on: wide) == nil)
     }
 
+    /// Only the start of a long text goes to the engine, and an undo has to see a change at its end.
+    @Test func aLongTextIsKnownByItsMark() {
+        let long = String(repeating: "नमस्ते milk ", count: 200)
+        #expect(Eyes.mark(long) == Eyes.mark(long) && Eyes.mark(long) != Eyes.mark(long + "."))
+        #expect(Eyes.mark(long).hasPrefix("\(long.unicodeScalars.count).") && Eyes.mark(long + "a") != Eyes.mark(long + "b"))
+    }
+
     @Test func onlyWindowsThatMayBeSeenAreNamed() {
         let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
         let big = CGRect(x: -1800, y: 100, width: 900, height: 700)

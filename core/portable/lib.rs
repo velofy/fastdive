@@ -43,6 +43,8 @@ mod step;
 mod talk;
 #[path = "../src/tour.rt"]
 mod tour;
+#[path = "../src/undo.rt"]
+mod undo;
 #[path = "../src/ways.rt"]
 mod ways;
 #[path = "../src/wire.rt"]

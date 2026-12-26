@@ -55,7 +55,7 @@ final class History: Feature {
     }
 
     var offers: [Offer] {
-        [Offer("What It Did…", .does { [unowned self] in open() }).with { $0.more = "Every request with its steps, its questions and your answers." },
+        [Offer("What It Did…", .does { [unowned self] in open() }).with { $0.more = "Every request with its steps, its questions and your answers. Say “undo that” to take back the last one." },
          Offer("Keep a History", .turns(on) { [unowned self] in on.toggle() }).with { $0.more = "It stays on this Mac, for up to 30 days. Off, nothing new is kept." }]
     }
 
@@ -109,7 +109,8 @@ final class History: Feature {
             (now, asking) = (Deed(from: from, asked: Mask.hide(text)), nil)
             keep(now)
         case .step(let name, let app, let why):
-            let step = dive.latest
+            // What an undo puts back was never said or typed here, so it is not kept.
+            let step = dive.latest?.back == true ? nil : dive.latest
             // Words that wait for the person's yes are here already, but what is typed is here only once it is.
             let text = switch step?.verb {
             case "type": Mask.hide(step?.text ?? "")

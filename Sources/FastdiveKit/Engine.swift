@@ -19,6 +19,8 @@ public struct Command: Decodable, Sendable {
     public let way: [Double]?
     public let title, detail, about, name: String?
     public let grave: Bool?
+    /// The step puts back what was there before, and nobody but the control gets to see that.
+    public let back: Bool?
     public let lines, keep: [[Double]]?
     /// What a drawing is about.
     public let on: [Double]?

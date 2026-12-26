@@ -168,6 +168,8 @@ public final class Eyes: @unchecked Sendable {
         var sub: String
         var name: String
         var value: String
+        /// Tells a long value from any other, because `value` is only a part of it.
+        var all: String
         var frame: CGRect
         var enabled: Bool
         var focused: Bool
@@ -197,17 +199,20 @@ public final class Eyes: @unchecked Sendable {
             if role == "AXWebArea", let loaded = v[14] as? Bool, !loaded { busy = true }
 
             let text = { (i: Int) in (v[i] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-            var value = String(text(4).prefix(400))
+            let whole = text(4)
+            var value = String(whole.prefix(400))
+            var all = value == whole ? "" : Self.mark(whole)
             if role == kAXCheckBoxRole || role == kAXRadioButtonRole { value = (v[4] as? Int ?? 0) == 0 ? "off" : "on" }
             var name = text(2).isEmpty ? text(3) : text(2)
             if role == kAXStaticTextRole || role == "AXHeading" { (name, value) = (name.isEmpty ? value : name, "") }
             if name.isEmpty { name = text(9).isEmpty ? text(10) : text(9) }
             sub = Cover.sub(role, sub, name)
             if sub == Cover.secret { value = "" }
+            if value.isEmpty { all = "" }
 
             let place = found.count
             if sized {
-                found.append(Node(element: element, role: role, sub: sub, name: name, value: value, frame: frame,
+                found.append(Node(element: element, role: role, sub: sub, name: name, value: value, all: all, frame: frame,
                                   enabled: v[7] as? Bool ?? true, focused: v[8] as? Bool ?? false))
             }
             // Long tables and lists say which of their rows can be seen.
@@ -263,13 +268,16 @@ public final class Eyes: @unchecked Sendable {
             "window": window.map { AX.text($0, kAXTitleAttribute) } ?? "",
             "w": display.width, "h": display.height, "busy": busy,
             "nodes": zip(ids, found).map { id, n -> [String: Any] in
-                ["i": id, "r": n.role, "s": n.sub, "n": n.name, "v": n.value, "e": n.enabled, "f": n.focused,
+                ["i": id, "r": n.role, "s": n.sub, "n": n.name, "v": n.value, "all": n.all, "e": n.enabled, "f": n.focused,
                  "x": n.frame.minX - display.minX, "y": n.frame.minY - display.minY, "w": n.frame.width, "h": n.frame.height]
             },
         ]
         if let box { fields["box"] = [box.minX - display.minX, box.minY - display.minY, box.width, box.height] }
         return (fields, found, secrets)
     }
+
+    /// The length of a text, and a number that another text hardly has. It means nothing after this run of the app.
+    static func mark(_ text: String) -> String { "\(text.unicodeScalars.count).\(text.hashValue)" }
 
     // MARK: Right now
 

@@ -26,6 +26,7 @@ mod shell;
 mod step;
 mod talk;
 mod tour;
+mod undo;
 mod ways;
 mod wire;
 mod words;

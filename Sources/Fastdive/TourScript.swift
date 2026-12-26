@@ -85,7 +85,7 @@ enum Script {
 
     /// What to say next, in handwriting, for new people and for those who know it.
     static let tries = ["“Fastdive, what is this?”", "“Fastdive, open my calendar”", "“Show me how to add a folder”"]
-    static let new = ["“Fastdive, take dictation”", "“Remind me in twenty minutes to call Paul”", "“Fastdive, what did you do?”"]
+    static let new = ["“Fastdive, undo that”", "“Fastdive, take dictation”", "“Remind me in twenty minutes to call Paul”", "“Fastdive, what did you do?”"]
     static let stops = "To stop me: “Fastdive, stop”, or Escape"
 
     /// Letters take about as long to read as to say.

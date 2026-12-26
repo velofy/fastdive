@@ -51,6 +51,12 @@ pub struct Thing {
     pub enabled: bool,
     pub focused: bool,
     pub secret: bool,
+    /// All of its value as the app sends it, for an undo. Of a long text it is only the start, and
+    /// `mark` tells one from the other. Neither is in the list for Claude.
+    pub whole: String,
+    pub mark: String,
+    /// It holds many lines, like a document.
+    pub area: bool,
 }
 
 pub struct Screen {
@@ -154,6 +160,9 @@ impl Screen {
             enabled: !matches!(v.get("e"), Value::Bool(false)),
             focused: v.get("f").is_true(),
             secret,
+            whole: if secret { String::new() } else { String::from(v.get("v").str()) },
+            mark: if secret { String::new() } else { String::from(v.get("all").str()) },
+            area: v.get("r").str() == "AXTextArea",
         })
     }
 
