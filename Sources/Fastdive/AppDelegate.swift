@@ -113,7 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func windowWillClose(_ note: Notification) { if note.object as? NSWindow == setupWindow { setup.close() } }
 
     /// The helper for calls has to free the line, which takes a moment.
-    func applicationWillTerminate(_ note: Notification) { phone.calls.stop() }
+    func applicationWillTerminate(_ note: Notification) {
+        dive.letGo()
+        phone.calls.stop()
+    }
 
     @objc private func openPhone() {
         if phoneWindow == nil {

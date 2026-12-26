@@ -14,7 +14,7 @@ use crate::motion;
 use crate::name;
 use crate::quick;
 use crate::screen::Screen;
-use crate::step::{self, Keys, Verb};
+use crate::step::{self, Keys, Step, Verb};
 use crate::talk::{self, Answer, Nod, Report};
 use crate::tour::{self, Said};
 use crate::wire::Reader;
@@ -131,6 +131,14 @@ pub fn run() -> Vec<&'static str> {
     check(only_questions_are_read_out(), "only questions are read out");
     check(a_place_can_always_ask(), "a place can always ask");
     check(strict_places_are_heard(), "strict places are heard");
+    check(held_keys_are_read(), "held keys are read");
+    check(a_drag_can_leave_out_its_ends(), "a drag can leave out its ends");
+    check(a_stroke_keeps_its_form(), "a stroke keeps its form");
+    check(the_hand_gets_all_of_it(), "the hand gets all of it");
+    check(a_drag_stays_on_the_screen(), "a drag stays on the screen");
+    check(where_a_drag_ends_counts(), "where a drag ends counts");
+    check(held_keys_are_weighed(), "held keys are weighed");
+    check(a_stopped_drag_never_runs(), "a stopped drag never runs");
     failed
 }
 
@@ -187,6 +195,7 @@ fn plain_requests_need_no_model() -> bool {
     is("Open Safari.", Verb::OpenApp, "Safari") && is("please open chrome", Verb::OpenApp, "Google Chrome")
         && is("Notes kholo.", Verb::OpenApp, "Notes") && is("chrome open kar do", Verb::OpenApp, "Google Chrome") && is("scroll karo neeche", Verb::Scroll, "")
         && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
+        && quick::read("Scroll to the right.", &apps).is_some_and(|s| s.across > 0.0 && s.amount == 0.0) && quick::read("scroll left", &apps).is_some_and(|s| s.across < 0.0)
         && is("Can you please open my notes?", Verb::OpenApp, "Notes") && is("open YouTube", Verb::OpenUrl, "https://www.youtube.com")
         && is("Turn up the volume.", Verb::Key, "volume_up") && is("awaaz band karo", Verb::Key, "mute") && is("pause the music", Verb::Key, "pause") && quick::read("mute", &apps).is_none() && quick::read("pause", &apps).is_none()
         && is("Google weather in Delhi & Pune.", Verb::OpenUrl, "https://www.google.com/search?q=weather+in+delhi+%26+pune") && is("chai recipe google karo", Verb::OpenUrl, "https://www.google.com/search?q=chai+recipe")
@@ -2261,4 +2270,186 @@ fn agents_are_followed() -> bool {
         && !ran.get("mark").str().is_empty()
         && ran.get("mark").str() == read("PermissionRequest", call).get("mark").str()
         && ran.get("mark").str() != read("PostToolUse", ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls -a\"}").get("mark").str()
+}
+
+// The hand
+
+/// A step of the model, or nothing when it is refused.
+fn step(source: &str) -> Option<Step> {
+    match json::parse(source).map(|v| Step::read(&v)) {
+        Some(Ok(s)) => Some(s),
+        _ => None,
+    }
+}
+
+/// Why a step is refused, for the model to read.
+fn fault(source: &str) -> String {
+    match json::parse(source).map(|v| Step::read(&v)) {
+        Some(Err(why)) => why,
+        _ => String::new(),
+    }
+}
+
+fn held_keys_are_read() -> bool {
+    let shows = |keys: &str| Keys::held(keys).map(|k| k.show());
+    let hold = |of: &str, keys: &str| step(&format!("{{\"do\":\"{}\",\"id\":1,\"to_id\":2,\"amount\":3,\"text\":\"a\",\"hold\":\"{}\"}}", of, keys));
+    shows("Shift") == Some(String::from("⇧")) && shows("cmd + option") == Some(String::from("⌥⌘")) && shows("alt+ctrl") == Some(String::from("⌃⌥"))
+        && ["", "+", "a", "cmd+c", "space", "fn"].iter().all(|k| Keys::held(k).is_none())
+        && ["click", "double_click", "triple_click", "right_click", "drag", "scroll"].iter().all(|v| hold(v, "shift").is_some_and(|s| s.hold.is_some()))
+        // Some models fill in all that there is.
+        && ["type", "key", "menu", "wait", "hover"].iter().all(|v| hold(v, "shift").is_none() && hold(v, "").is_some_and(|s| s.hold.is_none()))
+        && fault("{\"do\":\"click\",\"id\":1,\"hold\":\"space\"}").contains("only shift, cmd, opt and ctrl")
+}
+
+fn a_drag_can_leave_out_its_ends() -> bool {
+    let drag = |more: &str| step(&format!("{{\"do\":\"drag\"{}}}", more));
+    let many = |n: usize| drag(&format!(",\"points\":[{}]", vec!["5,6"; n].join(",")));
+    let ends = drag(",\"points\":[1,2,3,4,5,6]").is_some_and(|s| s.at == Some((1.0, 2.0)) && s.points == [(3.0, 4.0)] && s.to == Some((5.0, 6.0)));
+    let half = drag(",\"id\":4,\"points\":[3,4,5,6]").is_some_and(|s| s.at.is_none() && s.points == [(3.0, 4.0)] && s.to == Some((5.0, 6.0)));
+    let whole = drag(",\"x\":1,\"y\":2,\"to_id\":7,\"points\":[3,4]").is_some_and(|s| s.at == Some((1.0, 2.0)) && s.points == [(3.0, 4.0)] && s.to.is_none());
+    let plain = drag(",\"id\":1,\"to_id\":2,\"points\":[]").is_some_and(|s| s.points.is_empty());
+    ends && half && whole && plain && many(60).is_some() && many(61).is_none() && drag(",\"points\":[1,2]").is_none() && drag(",\"points\":[1,2,3]").is_none()
+        && drag(",\"points\":[1,2,\"3\",4]").is_none() && step("{\"do\":\"click\",\"id\":1,\"points\":[1,2]}").is_none() && step("{\"do\":\"scroll\",\"id\":1}").is_none()
+}
+
+/// Corners stay sharp, a ring gets round, and no stroke takes too long.
+fn a_stroke_keeps_its_form() -> bool {
+    let square = [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0), (100.0, 100.0)];
+    let drawn = motion::stroke(&square);
+    let corners = square.iter().skip(1).all(|p| drawn.contains(p)) && drawn.iter().all(|(x, y)| [100.0, 300.0].iter().any(|e| (x - e).abs() < 0.01 || (y - e).abs() < 0.01));
+    let ring: Vec<(f64, f64)> = (0..9).map(|i| (i as f64 * 45.0_f64).to_radians()).map(|a| (500.0 + 200.0 * a.cos(), 400.0 + 200.0 * a.sin())).collect();
+    let line = motion::stroke(&ring);
+    let off = |p: &(f64, f64)| ((p.0 - 500.0).hypot(p.1 - 400.0) - 200.0).abs();
+    // The first and the last part have only one neighbor, so they are flatter. Straight ones would be off by 15.
+    let eighth = line.len() / 8;
+    let round = line.len() > 60 && line.iter().all(|p| off(p) < 10.0) && line.iter().skip(eighth).take(line.len() - 2 * eighth).all(|p| off(p) < 2.0);
+    let mut before = (700.0, 400.0);
+    let mut most: f64 = 0.0;
+    for p in line.iter() {
+        most = most.max((p.0 - before.0).hypot(p.1 - before.1));
+        before = *p;
+    }
+    let long: Vec<(f64, f64)> = (0..60).map(|i| ((i % 2) as f64 * 3000.0, i as f64)).collect();
+    let ticks = motion::stroke(&long).len() as u64;
+    let still = motion::stroke(&[(5.0, 5.0), (5.0, 5.0)]).is_empty();
+    corners && round && most < 20.0 && ticks * motion::TICK <= 3000 && ticks >= 59 && still && motion::stroke(&[(0.0, 0.0), (9000.0, 0.0)]).len() as u64 * motion::TICK <= 180
+}
+
+fn hands(app: &str, input: &str, here: &str) -> Play {
+    let mut p = Play::new("do it", "");
+    p.screen(app, NODES);
+    p.call("act", &format!("{{\"steps\":[{}]}}", input));
+    p.here(app, here);
+    p
+}
+
+fn the_hand_gets_all_of_it() -> bool {
+    let copy = hands(NOTES, "{\"do\":\"drag\",\"id\":1,\"to_id\":2,\"hold\":\"option+shift\"}", "");
+    let c = copy.newest("step");
+    let held = c.get("opt").is_true() && c.get("shift").is_true() && !c.get("cmd").is_true() && c.get("label").str() == "Drag New Note with ⌥⇧" && c.get("x2").num() == Some(550.0) && c.get("way").is_null();
+    let draw = hands(NOTES, "{\"do\":\"drag\",\"points\":[100,100,150,100,150,150]}", "");
+    let d = draw.newest("step");
+    let way = d.get("way").list();
+    // The picture is half as large as the screen.
+    let through = d.get("x").num() == Some(200.0) && d.get("x2").num() == Some(300.0) && d.get("y2").num() == Some(300.0) && way.len() > 8 && way.len() % 2 == 0
+        && way.last().and_then(|v| v.num()) == Some(300.0) && way.chunks_exact(2).any(|p| p[0].num() == Some(300.0) && p[1].num() == Some(200.0));
+    let line = hands(NOTES, "{\"do\":\"triple_click\",\"id\":2}", "");
+    let side = hands(NOTES, "{\"do\":\"scroll\",\"id\":2,\"across\":-8}", "");
+    let s = side.newest("step");
+    let zoom = hands(NOTES, "{\"do\":\"scroll\",\"amount\":-4,\"hold\":\"cmd\"}", "");
+    held && through && line.newest("step").get("verb").str() == "triple_click" && line.newest("step").get("label").str() == "Triple-click Body"
+        && s.get("across").num() == Some(-8.0) && s.get("x").num() == Some(550.0) && s.get("label").str() == "Scroll left in Body" && zoom.newest("step").get("label").str() == "Scroll up with ⌘"
+}
+
+fn a_drag_stays_on_the_screen() -> bool {
+    let p = hands(NOTES, "{\"do\":\"drag\",\"points\":[1,1,490,5,495,200,490,395,-900,99999]}", "");
+    let way = p.newest("step").get("way").list();
+    let none = hands(NOTES, "{\"do\":\"drag\",\"id\":1,\"to_id\":77}", "");
+    way.len() > 20 && way.chunks_exact(2).all(|p| p[0].num().is_some_and(|x| x >= 0.0 && x < 1000.0) && p[1].num().is_some_and(|y| y >= 0.0 && y < 800.0)) && none.times("where") == 0 && none.times("step") == 0
+}
+
+fn where_a_drag_ends_counts() -> bool {
+    let drop = |more: &str| hands(NOTES, "{\"do\":\"drag\",\"id\":1,\"to_id\":2}", &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"New Note\"}},\"drop\":{{{}}}", more));
+    let own = "\"app\":\"Notes\",\"bundle\":\"com.apple.Notes\"";
+    let runs = |more: &str| drop(more).times("step") == 1;
+    let asks = |more: &str, title: &str| {
+        let p = drop(more);
+        p.times("step") == 0 && p.newest("ask").get("title").str() == title && p.newest("ask").get("detail").str() == "New Note"
+    };
+    let never = |more: &str| {
+        let p = drop(more);
+        p.times("step") == 0 && p.times("ask") == 0 && p.times("refused") == 1
+    };
+    let bin = asks("\"r\":\"AXDockItem\",\"s\":\"AXTrashDockItem\",\"n\":\"কিছু\",\"app\":\"Dock\",\"bundle\":\"com.apple.dock\"", "Move this to the Bin?")
+        && ["Trash", "Papierkorb", "ゴミ箱", "कचरा", "Bin"].iter().all(|n| asks(&format!("\"r\":\"AXRow\",\"n\":\"{}\",{}", n, own), "Move this to the Bin?"))
+        && asks(&format!("\"r\":\"AXGroup\",\"n\":\"Drop here to delete\",{}", own), "Delete this, or lose the changes?");
+    let away = asks("\"r\":\"AXTextArea\",\"n\":\"Message\",\"app\":\"Slack\",\"bundle\":\"com.tinyspeck.slackmacgap\"", "Drop this in Slack?");
+    let closed = never("\"r\":\"\",\"n\":\"\",\"app\":\"1Password\",\"bundle\":\"com.1password.1password\"") && never("\"r\":\"AXButton\",\"n\":\"OK\",\"app\":\"\",\"bundle\":\"com.apple.SecurityAgent\"")
+        && never(&format!("\"r\":\"AXTextField\",\"s\":\"AXSecureTextField\",\"n\":\"Password\",{}", own));
+    // To let go on the same button is to press it, and on an item of a menu to choose that.
+    let press = |input: &str, here: &str| {
+        let p = hands(NOTES, input, here);
+        p.times("step") == 0 && p.newest("ask").get("title").str() == "Send this?"
+    };
+    let presses = press("{\"do\":\"drag\",\"id\":4,\"to_id\":4}", "") && press("{\"do\":\"drag\",\"points\":[25,70,30,72,26,71]}", "")
+        && press("{\"do\":\"drag\",\"x\":300,\"y\":300,\"to_x\":310,\"to_y\":300}", &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"Send\"}},\"drop\":{{\"r\":\"AXButton\",\"n\":\"Send\",\"same\":true,{}}}", own))
+        && press("{\"do\":\"drag\",\"id\":1,\"to_x\":310,\"to_y\":300}", &format!(",\"drop\":{{\"r\":\"AXMenuItem\",\"n\":\"Send\",{}}}", own));
+    // A drag that is stopped goes back to its start, which would press "Send" too. A row can't be pressed like that.
+    let back = press("{\"do\":\"drag\",\"id\":4,\"to_id\":2}", "") && press("{\"do\":\"drag\",\"id\":2,\"to_x\":310,\"to_y\":300}", ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Send\"}")
+        && hands(NOTES, "{\"do\":\"drag\",\"id\":2,\"to_x\":310,\"to_y\":300}", ",\"hit\":{\"r\":\"AXRow\",\"n\":\"Send\"}").times("step") == 1;
+    let option = hands(NOTES, "{\"do\":\"drag\",\"id\":1,\"to_id\":1,\"hold\":\"opt\"}", "");
+    bin && away && closed && presses && back && option.times("step") == 0 && option.newest("ask").get("title").str().contains("with Option") && runs(&format!("\"r\":\"AXGroup\",\"n\":\"Page\",{}", own)) && runs(&format!("\"r\":\"AXRow\",\"n\":\"Reset\",\"bundle\":\"\"")) == false
+}
+
+fn held_keys_are_weighed() -> bool {
+    let click = |keys: &str, app: &str, id: u64, hit: &str| {
+        let p = hands(app, &format!("{{\"do\":\"click\",\"id\":{},\"hold\":\"{}\"}}", id, keys), hit);
+        if p.times("step") == 1 { String::new() } else { String::from(p.newest("ask").get("title").str()) }
+    };
+    let option = "Press this with Option? It may do more than it says.";
+    let group = ",\"hit\":{\"r\":\"AXGroup\",\"n\":\"\"}";
+    // Whatever a click does without the keys still counts.
+    let grave = ["shift", "cmd", "opt", "ctrl+shift"].iter().all(|k| click(k, NOTES, 4, "") == "Send this?");
+    let more = click("opt", NOTES, 1, "") == option && click("opt+cmd", NOTES, 2, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"\"}") == option && click("opt", NOTES, 2, group).is_empty() && click("cmd", NOTES, 1, "").is_empty() && click("shift", NOTES, 2, "").is_empty();
+    let terminal = click("cmd", TERMINAL, 2, "") == "Open this from the terminal?" && click("shift", TERMINAL, 2, "").is_empty();
+    // Where it asks before every step, a scroll with a key is a step too.
+    let scroll = |more: &str, here: &str| {
+        let mut p = Play::new("zoom in", ",\"careful\":true");
+        p.screen(NOTES, NODES);
+        p.call("act", &format!("{{\"steps\":[{{\"do\":\"scroll\",\"amount\":3{}}}]}}", more));
+        p.here(NOTES, here);
+        p.times("ask")
+    };
+    let zooms = scroll("", "") == 0 && scroll(",\"hold\":\"cmd\"", "") == 1 && scroll(",\"id\":2", ",\"hit\":{\"r\":\"AXSlider\",\"n\":\"Volume\"}") == 1;
+    let risky = hands(NOTES, "{\"do\":\"drag\",\"id\":1,\"to_id\":2,\"risky\":true}", "").times("ask") == 1;
+    grave && more && terminal && zooms && risky
+}
+
+/// A stop between the look and the drag, an answer that comes late, and a yes for another end.
+fn a_stopped_drag_never_runs() -> bool {
+    let start = || {
+        let mut p = Play::new("move it", "");
+        p.screen(NOTES, NODES);
+        p.call("act", "{\"steps\":[{\"do\":\"drag\",\"id\":1,\"to_id\":2,\"hold\":\"opt\"},{\"do\":\"click\",\"id\":1,\"hold\":\"shift\"}]}");
+        p
+    };
+    let mut p = start();
+    let late = p.n();
+    p.event("{\"type\":\"stop\"}");
+    p.event(&format!("{{\"type\":\"here\",\"n\":{},{}}}", late, NOTES));
+    let mut q = start();
+    q.here(NOTES, "");
+    let old = q.n();
+    q.event("{\"type\":\"stop\"}");
+    let halts = q.times("halt") == 1;
+    q.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":true}}", old));
+    let slack = ",\"drop\":{\"r\":\"\",\"n\":\"\",\"app\":\"Slack\",\"bundle\":\"com.tinyspeck.slackmacgap\"}";
+    let mut r = start();
+    r.here(NOTES, slack);
+    r.answer(true);
+    r.here(NOTES, &slack.replace("Slack", "Mail").replace("com.tinyspeck.slackmacgap", "com.apple.mail"));
+    let again = r.times("ask") == 2 && r.times("step") == 0;
+    r.answer(true);
+    r.here(NOTES, &slack.replace("Slack", "Mail").replace("com.tinyspeck.slackmacgap", "com.apple.mail"));
+    p.times("step") == 0 && q.times("step") == 1 && halts && again && r.times("step") == 1
 }

@@ -26,7 +26,10 @@ struct OwnTests {
     @Test(arguments: [
         #"{"do":"step","verb":"click","x":10,"y":10}"#,
         #"{"do":"step","verb":"double_click","x":10,"y":10}"#,
+        #"{"do":"step","verb":"triple_click","x":10,"y":10}"#,
+        #"{"do":"step","verb":"click","x":10,"y":10,"shift":true}"#,
         #"{"do":"step","verb":"right_click","x":10,"y":10}"#,
+        #"{"do":"step","verb":"drag","x":10,"y":10,"x2":20,"y2":20,"way":[15,30,20,20],"opt":true}"#,
         #"{"do":"step","verb":"drag","x":10,"y":10,"x2":20,"y2":20}"#,
         #"{"do":"step","verb":"type","text":"no","x":10,"y":10}"#,
         #"{"do":"step","verb":"type","text":"no"}"#,

@@ -9,6 +9,9 @@ enum Setting: Equatable {
     /// What to think with. Some names can mean two of them.
     case brain([Brain])
     case panel
+    case pace(Pace)
+    /// So many steps quicker than now, or slower.
+    case faster(Int)
 
     /// The setting that the words ask for. They have to be all that was said: "the female voice in this
     /// song is great" is about something else. `apps` are the names of the apps on this Mac, and
@@ -22,6 +25,7 @@ enum Setting: Equatable {
         if fits(goesOn("")) || fits(change) { return .next(nil) }
         // Without the name, these are also words between people, and "open settings" is about the Mac.
         if fits(controls) || called && fits(settings) { return .panel }
+        if let pace = pace(said, called ? .called : .talking) { return pace }
         guard called else { return nil }
         for (name, brains) in names {
             if fits(thinks(name)) { return .brain(brains) }
@@ -30,6 +34,10 @@ enum Setting: Equatable {
         }
         return fits(thinks("google")) ? .brain([.gemini]) : nil
     }
+
+    /// What the words want while it works. Without its name only these count then, because they do no harm,
+    /// and not "hurry up", which people say to each other all day.
+    static func passing(_ text: String) -> Setting? { plain(text).flatMap { pace($0, .working) } }
 
     // MARK: Words
 
@@ -90,6 +98,49 @@ enum Setting: Equatable {
         ("fireworks(?: ai)?", [.fireworks]), ("cerebras", [.cerebras]), ("my own (?:address|model|server)|(?:the |my )?local model", [.other]),
     ]
 
+    /// When something is said: after its name, in a talk with it, or while it works.
+    private enum Moment { case called, talking, working }
+
+    private static func pace(_ said: String, _ moment: Moment) -> Setting? {
+        func fits(_ pattern: String) -> Bool { said.range(of: "^(?:\(pattern))$", options: .regularExpression) != nil }
+        if fits(follow) { return .pace(.calm) }
+        // In a talk, "faster" alone can be about the video that it just started, so it has to say who works.
+        let works = "(?:work|move|click) ", does = moment == .talking ? works : "(?:(?:work|move|click|go|get|be|do (?:it|this|that)) )?"
+        if fits("\(does)\(some)(?:faster|quicker|more quickly)") { return .faster(1) }
+        if fits("\(does)\(some)(?:slower|more slowly)") { return .faster(-1) }
+        if fits("\(works)(?:at |in )?(?:your |the |a )?\(normal)|\(works)normally(?: again)?|normal(?:ly)? kaam karo") { return .pace(.balanced) }
+        guard moment != .talking else { return nil }
+        if fits(quickly) { return .faster(1) }
+        if fits(slowly) { return .faster(-1) }
+        if fits(normally) { return .pace(.balanced) }
+        guard moment == .called else { return nil }
+        if fits(hurry) { return .faster(1) }
+        if fits(easy) { return .faster(-1) }
+        if fits(most) { return .pace(.fast) }
+        if fits(least) { return .pace(.calm) }
+        return Pace.allCases.first { fits("(?:set|change|switch|put|turn) (?:your |the )?(?:pace|speed) (?:to|on) \($0)|(?:(?:use|take|try|set|(?:switch|change|go) to) )?(?:the |your |a )?\($0) (?:pace|mode|speed)") }.map { .pace($0) }
+    }
+
+    private static let some = "(?:(?:a bit|a little|a little bit|a lot|much|even|still) )?"
+    private static let bit = "(?: a bit| a little| a little bit| a lot)?"
+    private static let slow = "(?:slow down|(?:work |move |go )?(?:slow|slowly|slower|more slowly)|not so fast)"
+    private static let normal = "(?:normal|usual|regular) (?:speed|pace)(?: again)?"
+    // Hindi has the verb at the end.
+    private static let now = "(?:(?:thoda|thodi|zara|aur|bhi|kaam) )*"
+    private static let dheere = "(?:dhe?ere|dhire|slow|slowly)(?: dhe?ere| dhire)?"
+    private static let goes = "(?:karo|kar do|kardo|kar|kariye|kijiye|chalo|chal|chalao|chala|kaam karo|kaam kar|kaam kariye|ho jao)"
+
+    private static let follow = "\(slow)\(bit) so(?: that)? i can (?:follow|see|watch|keep up|understand)(?: (?:you|it|along|that|this|what you do|what you re doing|what you are doing|each step|every step|the steps))?"
+        + "|\(now)(?:\(dheere)|a+ra+m se)(?: \(goes))? (?:ta+ki|jisse) (?:main|mai|mein|mujhe|hum)(?: \\w+){1,4}"
+    private static let quickly = "speed (?:it |things )?up\(bit)|\(now)(?:tez|tej|tezi se|teji se|fast) \(goes)|(?:aur|thoda|aur thoda|thoda aur) (?:tez|tej|fast)|speed (?:thodi |aur )?(?:badha+o|badha do|badha|tez karo|tej karo|fast karo)"
+    private static let slowly = "slow (?:it |things )?down\(bit)|not so fast|\(now)\(dheere) \(goes)|(?:aur|thoda|aur thoda|thoda aur) \(dheere)|speed (?:thodi |aur )?(?:kam|slow|dheemi) (?:karo|kar do|kar)"
+    private static let normally = "(?:(?:(?:go|switch|change|get)(?: back)?|back) to |(?:go )?(?:at |in )?)(?:your |the |a )?\(normal)|(?:wapas )?normal speed (?:(?:se|pe|par|mein|me) )?(?:\(goes)|rakho|aao)|speed normal (?:karo|kar do|rakho)"
+    /// People say these to each other all day, so they need its name.
+    private static let hurry = "hurry(?: up)?|be quick|\(now)(?:jaldi|jaldi jaldi|jaldi se)(?: \(goes))?"
+    private static let easy = "\(now)a+ra+m se(?: \(goes))?"
+    private static let most = "(?:work |move |go |be )?(?:really |very |as )?fast(?: as (?:you can|possible))?|(?:(?:work|move|go) )?(?:at |to )?(?:full|top|maximum|max) speed"
+    private static let least = "(?:work|move|go|be) (?:really |very )?(?:slow|slowly|calm|calmly)|i (?:can t|cannot|can not) (?:follow|keep up)(?: with)?(?: you)?|you(?: a?re| are)?(?: going| working| moving)? too fast(?: for me)?"
+
     private static func thinks(_ name: String) -> String {
         [
             "think (?:with|using) (?:\(name))",
@@ -116,11 +167,18 @@ final class SpokenSettings: Feature {
          open: @escaping (Controls.Pane?) -> Void) {
         (self.dive, self.speaks, self.state, self.open) = (dive, speaks ?? .own, state, open)
         dive.takers.append { [unowned self] in take($0) }
+        dive.asides.append { [unowned self] in
+            guard let pace = Setting.passing($0) else { return false }
+            dive.mention(moves(pace, isHindi($0)))
+            return true
+        }
     }
+
+    private func isHindi(_ text: String) -> Bool { Talk.isHindi(text) || text.unicodeScalars.contains { (0x900...0x97f).contains($0.value) } }
 
     private func take(_ text: String) -> Bool {
         guard let setting = Setting.read(text, apps: dive.names, called: dive.called) else { return false }
-        let hindi = Talk.isHindi(text) || text.unicodeScalars.contains { (0x900...0x97f).contains($0.value) }
+        let hindi = isHindi(text)
         switch setting {
         case .voice(let side):
             let same = speaks.side == side
@@ -132,8 +190,31 @@ final class SpokenSettings: Feature {
             dive.finish(hindi ? "यह रहा control panel." : "Here it is.")
         case .brain(let all):
             think(with: all, text)
+        case .pace, .faster:
+            dive.finish(moves(setting, hindi))
         }
         return true
+    }
+
+    // MARK: The pace
+
+    /// Changes how quickly it works, and what to say about that.
+    private func moves(_ how: Setting, _ hindi: Bool) -> String {
+        let old = dive.pace
+        let new: Pace? = switch how {
+        case .pace(let pace): pace == old ? nil : pace
+        case .faster(let steps): old.by(steps)
+        default: nil
+        }
+        dive.pace = new ?? old
+        return switch (new, dive.pace) {
+        case (nil, .fast): hindi ? "इससे तेज़ नहीं हो सकता।" : "That’s as fast as I go."
+        case (nil, .calm): hindi ? "इससे धीरे नहीं हो सकता।" : "That’s as slow as I go."
+        case (nil, .balanced): hindi ? "अभी normal speed ही है।" : "That’s my normal speed already."
+        case (_, .fast): hindi ? "ठीक है, अब काम तेज़ चलेगा।" : "Okay, I’m quicker now."
+        case (_, .calm): hindi ? "ठीक है, अब हर step के बाद थोड़ा pause होगा।" : "Okay, I’ll rest after each step now."
+        case (_, .balanced): hindi ? "ठीक है, अब normal speed है।" : "Okay, back to my normal speed."
+        }
     }
 
     // MARK: The voice

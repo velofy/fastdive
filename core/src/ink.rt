@@ -579,8 +579,23 @@ fn through(points: &[Point], sharp: f64) -> Vec<Point> {
 }
 
 fn smooth(points: &[Point], sharp: f64) -> Vec<Point> {
-    // Two steps of length 1 with such a turn between them come this far.
-    let least = 2.0 * (sharp / 2.0).to_radians().cos();
+    let way = apart(points);
+    let mut out: Vec<Point> = Vec::new();
+    for i in 1..way.len() {
+        let long = (way[i].0 - way[i - 1].0).hypot(way[i].1 - way[i - 1].1);
+        let steps = (long / STEP).ceil().max(1.0).min(600.0) as usize;
+        for s in 0..steps {
+            out.push(along(&way, i, s as f64 / steps as f64, sharp));
+        }
+    }
+    if let Some(last) = way.last() {
+        out.push(*last);
+    }
+    out
+}
+
+/// The points without those that stay where the last one was.
+pub fn apart(points: &[Point]) -> Vec<Point> {
     let mut way: Vec<Point> = Vec::new();
     for p in points.iter() {
         let new = match way.last() {
@@ -591,26 +606,19 @@ fn smooth(points: &[Point], sharp: f64) -> Vec<Point> {
             way.push(*p);
         }
     }
-    let mut out: Vec<Point> = Vec::new();
-    for i in 1..way.len() {
-        let (a, b) = (way[i - 1], way[i]);
-        let long = (b.0 - a.0).hypot(b.1 - a.1);
-        let (start, end) = (heading(&way, i - 1, i, least), heading(&way, i, i, least));
-        let steps = (long / STEP).ceil().max(1.0).min(600.0) as usize;
-        for s in 0..steps {
-            let t = s as f64 / steps as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            let (h1, h2, h3, h4) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2);
-            out.push((
-                h1 * a.0 + h2 * start.0 + h3 * b.0 + h4 * end.0,
-                h1 * a.1 + h2 * start.1 + h3 * b.1 + h4 * end.1,
-            ));
-        }
-    }
-    if let Some(last) = way.last() {
-        out.push(*last);
-    }
-    out
+    way
+}
+
+/// Where a smooth line through `way` is on its part that ends at point `i`, from 0 to 1. Turns of
+/// more than `sharp` degrees stay corners.
+pub fn along(way: &[Point], i: usize, t: f64, sharp: f64) -> Point {
+    // Two steps of length 1 with such a turn between them come this far.
+    let least = 2.0 * (sharp / 2.0).to_radians().cos();
+    let (a, b) = (way[i - 1], way[i]);
+    let (start, end) = (heading(way, i - 1, i, least), heading(way, i, i, least));
+    let (t2, t3) = (t * t, t * t * t);
+    let (h1, h2, h3, h4) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2);
+    (h1 * a.0 + h2 * start.0 + h3 * b.0 + h4 * end.0, h1 * a.1 + h2 * start.1 + h3 * b.1 + h4 * end.1)
 }
 
 /// Which way the line goes at point `at`, and how strongly, on its part that ends at point `to`.

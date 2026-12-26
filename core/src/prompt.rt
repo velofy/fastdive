@@ -43,16 +43,19 @@ Rules:
 /// The tools, as MCP lists them.
 const TOOLS: &str = r#"[
 {"name":"act","description":"Runs steps on the Mac, in order, and returns the new screen. A failed step ends the list.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
-"do":{"enum":["click","double_click","right_click","hover","drag","choose","type","key","scroll","menu","open_app","open_url","wait"]},
+"do":{"enum":["click","double_click","triple_click","right_click","hover","drag","choose","type","key","scroll","menu","open_app","open_url","wait"]},
 "id":{"type":"integer","description":"number of the control in the latest list"},
 "x":{"type":"number","description":"place in the picture, when there is no id"},
 "y":{"type":"number"},
 "to_id":{"type":"integer","description":"where a drag ends"},
 "to_x":{"type":"number"},
 "to_y":{"type":"number"},
+"points":{"type":"array","items":{"type":"number"},"description":"drag: goes through x,y,x,y and so on without a stop, to draw in the app itself, lasso or bend. The last is the end"},
+"hold":{"type":"string","description":"keys that are down during a click, drag or scroll, like shift or cmd+shift. To select text, click its start, then its end with shift"},
 "text":{"type":"string","description":"type: the text. key: like cmd+shift+s or return, or volume_up, volume_down, mute, unmute, play, pause, next_track, previous_track. choose: the choice's name. menu: like File > Save As. open_app: the app's name. open_url: the address"},
 "replace":{"type":"boolean","description":"type: clear the field first"},
-"amount":{"type":"number","description":"scroll: lines, down is positive. wait: seconds, 5 at most"},
+"amount":{"type":"number","description":"scroll: lines, down is positive, in the control or place given. wait: seconds, 5 at most"},
+"across":{"type":"number","description":"scroll: lines sideways, right is positive"},
 "risky":{"type":"boolean","description":"true if this very step sends, posts, pays, deletes or cannot be taken back"},
 "about":{"type":"string","description":"with risky: what it does, with the amount and who gets it, such as: pays 499 rupees to Amazon. Ten words at most"}}}},
 "say":{"type":"string","description":"after steps, and only when they finish the request: what is done now, in twelve words at most"}}}},

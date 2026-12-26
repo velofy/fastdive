@@ -26,6 +26,8 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         "scroll up" => return Some(scroll(-12.0)),
         "scroll down a bit" | "scroll down a little" => return Some(scroll(5.0)),
         "scroll up a bit" | "scroll up a little" => return Some(scroll(-5.0)),
+        "scroll right" | "scroll to the right" | "right scroll karo" | "daayein scroll karo" => return Some(sideways(12.0)),
+        "scroll left" | "scroll to the left" | "left scroll karo" | "baayein scroll karo" => return Some(sideways(-12.0)),
         "page down" => return Some(Step::new(Verb::Key, "page_down")),
         "page up" => return Some(Step::new(Verb::Key, "page_up")),
         "neeche scroll karo" | "niche scroll karo" | "scroll karo neeche" | "scroll karo niche" | "neeche karo" | "niche karo" => return Some(scroll(12.0)),
@@ -675,6 +677,12 @@ pub fn same_app(app: &str, what: &str) -> bool {
 fn scroll(lines: f64) -> Step {
     let mut s = Step::new(Verb::Scroll, "");
     s.amount = lines;
+    s
+}
+
+fn sideways(lines: f64) -> Step {
+    let mut s = Step::new(Verb::Scroll, "");
+    s.across = lines;
     s
 }
 

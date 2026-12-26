@@ -32,6 +32,17 @@ Nothing waits for its turn. The times here are from Claude Code with Sonnet 5.6.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 
+## Its hand
+
+It clicks once, twice or three times, with Shift, Command, Option or Control down if a step needs that. It drags straight, or through up to 60 places in one stroke of three seconds at most, and scrolls both ways inside the control that is meant.
+
+Apps get what a real hand sends: the keys go down before the button, the button rests before it moves and before it lets go, and there are places on the way. Some apps ignore a drag without these.
+
+- **A stop lets go.** The keys come up first, then a drag goes back to where it began, so nothing is dropped on the way. `HandsTests.swift` stops every kind of step after every single event, and looks that nothing is still down.
+- **What a drag costs** depends on where it ends. Onto the Bin, onto something that deletes, or into another app, it asks. Onto a password field or into a private app, it never goes. If it begins on a button that sends, pays or deletes, it asks too.
+- **Keys can change a click.** Option on a button always asks, and so does Command in a terminal. Everything that asks without a key asks with one.
+- **Pace** is Calm, Balanced or Fast. No glide gets slower than the proof allows, so Calm rests for 0.7 seconds after each step instead.
+
 ## What it thinks with
 
 The engine speaks the lines of Claude Code and no other language. Every session takes those lines and answers with them, so the engine doesn't notice which one it is. The rules about asking, drawing and stopping are in the engine, so they're the same for all.
@@ -48,6 +59,8 @@ A key is checked with a free question to its own company before it's kept. Many 
 ## Settings by voice
 
 "Use a female voice", "think with Codex" and "open the control panel" need no model. `SpokenSettings.swift` takes them only when they are all that was said, so "the female voice in this song is great" changes nothing. It knows them in English, in Hindi and in a mix of both. What it thinks with changes only after its name, and not during a call or a film. Nobody on the phone line can do it, and no page and no model can get there.
+
+"Work faster", "slow down so I can follow" and "normal speed" change the pace, also in the middle of the work, which goes on.
 
 Fastdive's own hand can't press anything in its own windows (`Own.swift`). Otherwise a page could tell a model to turn the questions off, or to send the screen somewhere else.
 
@@ -66,7 +79,7 @@ Words without its name have to sound like a request, from the first word to the 
 
 After that it needs its name again, or a clear request. If you go on without either, it shows "If that was for me, say “Fastdive” first", once after each answer and never during a call or a film.
 
-While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
+While it works, words without its name change nothing. Three things get through: a plain "stop", its pace, such as "faster" or "slow down" and nothing else in the sentence, and the rest of your own sentence if it comes right after the request. A pace never answers a question, and during a call or a film it needs the name. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
 
 A question that comes up is answered by a click or by voice. `core/src/talk.rt` decides what counts: the whole utterance has to be the answer, so "yes, that was a good film" is none. For a step that sends, pays or deletes, "okay" and "right" are too weak. An utterance that began before the question came up never counts, and silence never does either. When one question takes the place of another, the new one takes no yes for about a second, because that yes can still be meant for the first. The question says what the step itself says, such as the command or the button, and only then what the model thinks it does.
 

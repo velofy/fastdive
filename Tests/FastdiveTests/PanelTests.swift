@@ -31,7 +31,7 @@ final class PanelTests {
     private static let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
 
     private nonisolated static func mine(_ key: String) -> Bool {
-        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "brain", "microphone", "voice", "agentsDone", "line"].contains(key)
+        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "pace", "brain", "microphone", "voice", "agentsDone", "line"].contains(key)
             || ["away.", "NSWindow Frame Fastdive"].contains { key.hasPrefix($0) }
     }
 
@@ -151,6 +151,7 @@ final class PanelTests {
 
     @Test func theSwitchesOfFastdiveAreLive() {
         #expect(isSeen({ _ = dive.careful }) { dive.careful = true })
+        #expect(isSeen({ _ = dive.pace }) { dive.pace = .calm })
         #expect(isSeen({ _ = dive.narrow }) { dive.narrow = true })
         #expect(isSeen({ _ = dive.always }) { dive.always = false })
         #expect(isSeen({ _ = dive.formal }) { dive.formal = true })
@@ -194,10 +195,11 @@ final class PanelTests {
         Microphone.chosen = "gone"
         for (key, value) in ["model.claude": "a", "voice.pace": "b", "voice.natural.off": "c", "other.host": "https://models.example", "model.other": "d"] { store.set(value, forKey: key) }
         dive.brain = .codex
+        dive.pace = .fast
         login.on = true
         var voices = 0
         Reset.all(dive, setup, features, login, store: store) { voices += 1 }
-        #expect(dive.always && !dive.formal && dive.aloud && !dive.careful && !dive.show && dive.hearsYes && !dive.narrow)
+        #expect(dive.always && !dive.formal && dive.aloud && !dive.careful && !dive.show && dive.hearsYes && !dive.narrow && dive.pace == .balanced)
         #expect(Microphone.chosen == nil && dive.brain == .code && !login.on && voices == 1)
         #expect(store.string(forKey: "model.claude") == nil && store.string(forKey: "voice.pace") == nil)
         #expect(store.stringArray(forKey: "askApps") ?? [] == [] && store.stringArray(forKey: "askSites") ?? [] == [])

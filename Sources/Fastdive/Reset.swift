@@ -7,11 +7,12 @@ import Foundation
 @MainActor
 enum Reset {
     /// What it does, for the question before it.
-    static let words = "All switches, the microphone, the voice, the models and the places where it always asks go back to how they came, and it thinks with Claude Code again. Your keys, your history, your routines, your phone line and your coding agents stay as they are."
+    static let words = "All switches, the pace, the microphone, the voice, the models and the places where it always asks go back to how they came, and it thinks with Claude Code again. Your keys, your history, your routines, your phone line and your coding agents stay as they are."
 
     static func all(_ dive: Dive, _ setup: Setup, _ features: [Feature], _ login: Login, store: UserDefaults = .standard, voice: @MainActor () -> Void = { Speaks.own.speak(with: .natural) }) {
         (dive.always, dive.formal, dive.aloud) = (true, false, true)
         (dive.careful, dive.show, dive.hearsYes, dive.narrow) = (false, false, true, false)
+        dive.pace = .balanced
         Microphone.chosen = nil
         dive.voice.choose()
         features.forEach { $0.reset() }
