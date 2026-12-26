@@ -31,6 +31,8 @@ mod motion;
 mod name;
 #[path = "../src/prompt.rt"]
 mod prompt;
+#[path = "../src/proof.rt"]
+mod proof;
 #[path = "../src/quick.rt"]
 mod quick;
 #[path = "../src/screen.rt"]

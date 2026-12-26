@@ -5,6 +5,7 @@ use crate::ink;
 use crate::json::{self, Object, Value};
 use crate::kernel;
 use crate::prompt;
+use crate::proof;
 use crate::quick;
 use crate::screen::{Screen, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
@@ -19,6 +20,22 @@ const LONG_CALL: usize = 4;
 /// How often a session that dies is started again before the person is told.
 const RESTARTS: u32 = 3;
 
+// How long it waits for what the steps did, in milliseconds. In between it looks at the list alone,
+// which takes a moment, and only the last look brings a picture.
+
+/// Between two looks, and between two looks at something that is still going on.
+const BEAT: u64 = 30;
+const SLOW_BEAT: u64 = 100;
+/// Until something has changed at all.
+const CHANGE: u64 = 180;
+/// Until a page has loaded, or a window is no longer at work.
+const WORK: u64 = 3000;
+/// While Claude compares its closing words with the screen, the list may still prove them first.
+const LATE_BEAT: u64 = 60;
+const LATE: u64 = 2400;
+/// It has waited enough, whatever the next look shows.
+const ENOUGH: u64 = 60000;
+
 /// What comes out of the engine.
 pub enum Out {
     /// A line for Claude Code.
@@ -31,7 +48,7 @@ pub enum Out {
 enum Doing {
     Nothing,
     /// A picture and a list of the screen.
-    Seeing { why: See, tries: u32 },
+    Seeing { why: See, waited: u64 },
     /// A picture of another display.
     Peeking,
     /// The place where the next step goes.
@@ -48,9 +65,11 @@ enum Doing {
 #[derive(Clone, Copy, PartialEq)]
 enum See {
     Ask,
-    /// Right after the steps. It counts only when it shows that they worked.
+    /// After the steps, at the list alone.
     Proof,
     After,
+    /// At the list alone, while Claude looks too.
+    Late,
     Look,
 }
 
@@ -65,6 +84,8 @@ struct Call {
     /// What to draw, for the tools that draw.
     items: Vec<Value>,
     next: usize,
+    /// Steps whose text stood in its field when the next one ran.
+    seen: Vec<usize>,
     /// Something of it is on the screen.
     drew: bool,
     failed: Option<String>,
@@ -89,6 +110,7 @@ impl Call {
             steps: Vec::new(),
             items: Vec::new(),
             next: 0,
+            seen: Vec::new(),
             drew: false,
             failed: None,
             reply: None,
@@ -107,6 +129,13 @@ impl Call {
             self.items.push(part.clone());
         }
     }
+}
+
+/// Steps that are done and not proved yet, and the screen that they were planned on.
+struct Late {
+    steps: Vec<Result<Step, String>>,
+    seen: Vec<usize>,
+    before: Screen,
 }
 
 pub struct Engine {
@@ -170,6 +199,10 @@ pub struct Engine {
     told: bool,
     /// They are certainly true, so Claude's turn can end with them.
     over: bool,
+    /// What could still prove them.
+    late: Option<Late>,
+    /// The window says something else, so the person has not read them.
+    odd: bool,
     /// Claude's message is complete, so no other call is still to come.
     written: bool,
     /// There is a drawing on the screen, or something that `show` points at.
@@ -223,6 +256,8 @@ impl Engine {
             promise: String::new(),
             told: false,
             over: false,
+            late: None,
+            odd: false,
             written: false,
             drawn: false,
             pointed: false,
@@ -568,16 +603,25 @@ impl Engine {
         }
     }
 
-    fn see(&mut self, why: See, settle: u64, tries: u32) {
-        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hidden()), Doing::Seeing { why, tries });
+    /// Looks at the screen after `settle` milliseconds. `waited` is how long it has waited with these.
+    fn see(&mut self, why: See, settle: u64, waited: u64) {
+        let with = json::object().with("settle", json::num(settle)).with("hide", hidden()).with("bare", Value::Bool(matches!(why, See::Proof | See::Late)));
+        self.request("see", with, Doing::Seeing { why, waited });
     }
 
     fn saw(&mut self, screen: Screen, picture: &[u8]) {
-        let (why, tries) = match self.doing {
-            Doing::Seeing { why, tries } => (why, tries),
+        let (why, waited) = match self.doing {
+            Doing::Seeing { why, waited } => (why, waited),
             _ => return,
         };
         self.doing = Doing::Nothing;
+        let mut screen = screen;
+        if let (See::Proof | See::Late, Some(old)) = (why, &self.screen) {
+            // Without a picture it does not know how large one is.
+            screen.scale = old.scale;
+        }
+        // A large window takes its time to be read, and that is waiting too.
+        let waited = waited + screen.took;
         if why == See::Ask && !self.tried && !self.wondered && !self.show && !self.careful {
             // The page may still load: a plain step does not depend on the rest of it.
             if let Some(step) = quick::on_screen(&self.asked, &screen) {
@@ -594,31 +638,56 @@ impl Engine {
                 return;
             }
         }
+        if why == See::Late {
+            self.looked_on(screen, waited);
+            return;
+        }
+        // Claude, or its next step, may need the page that is still loading.
+        if why == See::Ask && screen.busy && waited < 12 * 180 {
+            self.see(why, 180, waited + 180);
+            return;
+        }
         let proved = matches!(why, See::Proof | See::After) && self.written && self.proves(&screen);
-        if why == See::Proof && !proved {
-            let settle = self.calls.first().map_or(0, settle);
-            self.see(See::After, settle, 0);
-            return;
+        if matches!(why, See::Proof | See::After) && !proved {
+            if let Some(more) = self.patience(&screen, waited) {
+                self.see(See::Proof, more, waited + more);
+                return;
+            }
+            if why == See::Proof {
+                self.see(See::After, 0, ENOUGH);
+                return;
+            }
         }
-        let print = screen.print();
-        // The window has not caught up with the step yet, or the page is still loading.
-        let failed = self.calls.first().map_or(false, |c| c.failed.is_some());
-        let same = why == See::After && !failed && print == self.before && tries < 2;
-        let loading = screen.busy && tries < 12;
-        if same || loading {
-            self.see(why, if loading { 180 } else { 110 }, tries + 1);
-            return;
-        }
-        self.before = print;
+        self.before = screen.print();
         let list = screen.describe();
-        let picture = if screen.is_private() { &[] } else { picture };
-        self.screen = Some(screen);
+        // Nobody looks at the picture of steps that are proved.
+        let picture = if screen.is_private() || proved { &[] } else { picture };
+        let before = std::mem::replace(&mut self.screen, Some(screen));
         if why == See::Ask {
             self.send(&list, picture);
             self.go_ahead();
         } else {
-            self.reply(&list, picture, proved);
+            self.reply(&list, picture, proved, before);
         }
+    }
+
+    /// How long to wait for the next look at what the steps did, or nothing when this one has to do.
+    fn patience(&self, now: &Screen, waited: u64) -> Option<u64> {
+        let (call, before) = match (self.calls.first(), &self.screen) {
+            (Some(call), Some(before)) if call.failed.is_none() => (call, before),
+            _ => return None,
+        };
+        // Some pages never stop loading. The one that was there before is such a page.
+        let loads = now.busy && !(before.busy && now.window == before.window);
+        let works = loads || proof::at_work(&call.steps, now, before);
+        let most = if works {
+            WORK
+        } else if now.print() == self.before {
+            CHANGE + settle(call)
+        } else {
+            settle(call)
+        };
+        if waited >= most { None } else { Some(if works { SLOW_BEAT } else { BEAT }) }
     }
 
     fn send(&mut self, list: &str, picture: &[u8]) {
@@ -682,21 +751,22 @@ impl Engine {
         }
     }
 
+    /// Whether a look at the list alone can end the request: the first call has closing words, and each
+    /// of its steps leaves a trace there.
+    fn hopes(&self, before: &Screen) -> bool {
+        self.calls.first().map_or(false, |c| c.failed.is_none() && !c.input.get("say").str().is_empty() && proof::hopes(&c.steps, before))
+    }
+
     /// Whether the new screen itself shows that each step of the first call has worked.
     fn proves(&self, now: &Screen) -> bool {
         match (self.calls.first(), &self.screen) {
-            (Some(call), Some(before)) => {
-                call.failed.is_none() && !call.steps.is_empty() && call.steps.iter().all(|s| match s {
-                    Ok(step) => now.proves(step, before),
-                    Err(_) => false,
-                })
-            }
+            (Some(call), Some(before)) => self.hopes(before) && proof::done(&call.steps, &call.seen, now, before),
             _ => false,
         }
     }
 
     /// Answers the first call with the new screen, and goes on to the next one.
-    fn reply(&mut self, list: &str, picture: &[u8], proved: bool) {
+    fn reply(&mut self, list: &str, picture: &[u8], proved: bool, before: Option<Screen>) {
         if self.calls.is_empty() {
             return;
         }
@@ -712,8 +782,15 @@ impl Engine {
             let say = words::clip(call.input.get("say").str(), 200);
             if call.name.as_str() == "act" && !failed && !say.is_empty() && self.calls.is_empty() {
                 // The person can read it now. The voice and the happy face wait for Claude's second
-                // look, unless there is nothing left to find out. See `Said::Ran`.
-                self.tell("say", json::object().text("text", &say));
+                // look, unless there is nothing left to find out. See `Said::Ran`. When the window has
+                // something to say itself, such as an error, not even the bubble says it.
+                self.odd = !proved && match (&before, &self.screen) {
+                    (Some(before), Some(now)) => proof::objects(&call.steps, now, before),
+                    _ => false,
+                };
+                if !self.odd {
+                    self.tell("say", json::object().text("text", &say));
+                }
                 if proved {
                     self.said.clear();
                     self.speak(&say);
@@ -721,12 +798,66 @@ impl Engine {
                 self.promise = say;
                 self.told = proved;
                 self.over = proved;
+                if let (false, Some(before)) = (proved, before) {
+                    self.look_on(call, before);
+                }
             }
             if self.promise.is_empty() || !self.over {
                 self.mood("thinking");
             }
         }
         self.advance();
+    }
+
+    /// The app may need a moment longer than the steps to say that it is done. Claude looks at the screen
+    /// in the meantime, and the first of the two who is sure ends the request.
+    fn look_on(&mut self, call: Call, before: Screen) {
+        if proof::hopes(&call.steps, &before) {
+            self.late = Some(Late { steps: call.steps, seen: call.seen, before });
+            self.see(See::Late, LATE_BEAT, LATE_BEAT);
+        }
+    }
+
+    fn looked_on(&mut self, mut now: Screen, waited: u64) {
+        // Claude has begun to say or to do something else.
+        let open = !self.promise.is_empty();
+        let proved = open && self.written && self.late.as_ref().map_or(false, |l| proof::done(&l.steps, &l.seen, &now, &l.before));
+        let mut here = false;
+        // The app names controls by their place in its last list, so this one counts from now on.
+        if let Some(old) = &mut self.screen {
+            here = old.bundle == now.bundle && old.display == now.display;
+            // Claude has not seen what is new or called something else, so it cannot mean that.
+            for t in now.things.iter_mut() {
+                if !old.find(t.id).is_some_and(|o| o.name == t.name && o.role == t.role) {
+                    t.id = u64::MAX;
+                }
+            }
+            // Without an app of its own, a list is too old for any place on the screen. See `placed`.
+            old.things.clear();
+            old.bundle.clear();
+        }
+        if here {
+            self.screen = Some(now);
+        }
+        if proved {
+            let said = self.promise.clone();
+            let active = self.active;
+            self.halt();
+            if active {
+                // Claude saw the window before that, and would warn of it the next time.
+                self.notes.pop();
+                self.notes.push(format!("(Before this, the user asked \"{}\". Your steps worked: the app was only slow to show it, and by now its window says so. The user knows.)", words::clip(&self.asked, 200)));
+            }
+            self.speak(&said);
+            self.finish(true, &said);
+            self.renew(&said);
+        } else if open && here && waited < LATE {
+            let more = LATE_BEAT + waited / 4;
+            self.see(See::Late, more, waited + more);
+        } else {
+            self.late = None;
+            self.advance();
+        }
     }
 
     // Steps
@@ -745,15 +876,11 @@ impl Engine {
             "act" if call.own => self.taken(),
             "act" if complete => {
                 // With closing words, the end may be in sight already.
-                let hopes = call.failed.is_none() && !call.input.get("say").str().is_empty() && call.steps.iter().all(|s| match (s, &self.screen) {
-                    (Ok(step), Some(now)) => now.can_prove(step),
-                    _ => false,
-                });
                 let settle = settle(call);
-                if hopes {
+                if self.screen.as_ref().map_or(false, |now| self.hopes(now)) {
                     self.see(See::Proof, 0, 0);
                 } else {
-                    self.see(See::After, settle, 0);
+                    self.see(See::After, settle, settle);
                 }
             }
             "act" => {}
@@ -856,6 +983,7 @@ impl Engine {
             return;
         }
         self.doing = Doing::Nothing;
+        self.typed_well(v.get("focus"));
         let here = Here::read(v);
         let step = match self.step() {
             Ok(s) => s,
@@ -922,6 +1050,25 @@ impl Engine {
         self.question = if everyday { String::new() } else { question };
         self.mood("asking");
         self.request("ask", with, Doing::Asking);
+    }
+
+    /// Remembers that the step before this one typed its text, because this one may clear the field.
+    fn typed_well(&mut self, focus: &Value) {
+        let screen = match &self.screen {
+            Some(s) => s,
+            None => return,
+        };
+        if let Some(call) = self.calls.first_mut() {
+            if let Some(last) = call.next.checked_sub(1) {
+                let stands = match call.steps.get(last) {
+                    Some(Ok(step)) => proof::stands(step, focus.get("n").str(), focus.get("v").str(), screen),
+                    _ => false,
+                };
+                if stands && !call.seen.contains(&last) {
+                    call.seen.push(last);
+                }
+            }
+        }
     }
 
     /// The rest of the call in words, for a person who wants to say yes to each one.
@@ -1167,7 +1314,7 @@ impl Engine {
             self.pointed = false;
             self.tell("wipe", json::object().with("points", Value::Bool(true)));
             self.mood("thinking");
-            self.see(See::After, 260, 0);
+            self.see(See::After, 260, 260);
         }
     }
 
@@ -1231,7 +1378,7 @@ impl Engine {
                 with = with.with("part", Value::List(vec![Value::Num(x), Value::Num(y), Value::Num(w), Value::Num(h)]));
             }
         }
-        self.request("see", with, Doing::Seeing { why: See::Look, tries: 0 });
+        self.request("see", with, Doing::Seeing { why: See::Look, waited: 0 });
     }
 
     // Stopping and finishing
@@ -1251,13 +1398,15 @@ impl Engine {
             self.owed += 1;
             self.out.push(Out::Line(wire::interrupt(self.turn)));
             let asked = words::clip(&self.asked, 200);
-            self.notes.push(if self.promise.is_empty() {
+            self.notes.push(if self.promise.is_empty() || self.odd {
                 format!("(The user stopped the last request, \"{}\".)", asked)
             } else {
                 format!("(Before this, the user asked \"{}\" and it was done.)", asked)
             });
         }
         self.promise.clear();
+        self.odd = false;
+        self.late = None;
         let calls = std::mem::take(&mut self.calls);
         for call in calls.iter() {
             if let Some(to) = &call.reply {
@@ -1276,7 +1425,7 @@ impl Engine {
             return;
         }
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
-        let said = self.promise.clone();
+        let said = if self.odd { String::new() } else { self.promise.clone() };
         self.halt();
         if !said.is_empty() {
             // The work was done and said, so the person only takes the Mac back.
@@ -1296,6 +1445,8 @@ impl Engine {
         self.stopped = true;
         self.wondered = text.trim().ends_with('?');
         self.promise.clear();
+        self.odd = false;
+        self.late = None;
         self.calls.clear();
         if ok && self.is_aside(text, true) {
             self.tell("aside", json::object());
@@ -1490,8 +1641,13 @@ impl Engine {
         }
         let said = if said.is_empty() && !ok { String::from("Something went wrong. Please ask again.") } else { said };
         self.finish(ok, &said);
+        self.renew(&said);
+    }
+
+    /// Starts a new session when this one has become long, and tells it the last thing that was said.
+    fn renew(&mut self, said: &str) {
         if self.reads > LONG_SESSION {
-            self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(&said, 300)));
+            self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(said, 300)));
             self.fresh();
         }
     }

@@ -1373,10 +1373,10 @@ final class Dive {
         let app = front
         let part = Self.part(c)
         Task.detached(priority: .userInitiated) { [eyes, engine, ink] in
-            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
+            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part, bare: c.bare == true)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
             // The pen needs to know what it writes on, and Claude does not wait for that.
-            guard part == nil else { return }
+            guard part == nil, c.bare != true else { return }
             let ground = sight.picture.flatMap { Ground($0, width: eyes.display.width) }
             await MainActor.run { ink.ground = ground }
         }

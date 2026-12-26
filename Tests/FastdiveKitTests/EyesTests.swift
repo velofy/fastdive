@@ -27,6 +27,13 @@ import Testing
         #expect(Eyes.points(CGRect(x: 10, y: 10, width: 2, height: 2), on: wide) == nil)
     }
 
+    /// Claude reads the beginning, and the end tells whether the words have arrived.
+    @Test func aLongValueKeepsItsBeginningAndItsEnd() {
+        let old = String(repeating: "a", count: 5000), typed = "Bring the drawings."
+        #expect(Eyes.ends(of: typed) == typed)
+        #expect(Eyes.ends(of: old + typed).hasPrefix("aaaa") && Eyes.ends(of: old + typed).hasSuffix(typed) && Eyes.ends(of: old + typed).count == 601)
+    }
+
     @Test func onlyWindowsThatMayBeSeenAreNamed() {
         let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
         let big = CGRect(x: -1800, y: 100, width: 900, height: 700)

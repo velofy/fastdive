@@ -20,6 +20,7 @@ mod latin;
 mod motion;
 mod name;
 mod prompt;
+mod proof;
 mod quick;
 mod screen;
 mod shell;

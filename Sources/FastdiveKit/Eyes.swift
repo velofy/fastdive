@@ -40,6 +40,8 @@ public final class Eyes: @unchecked Sendable {
     }
     private var last: Seen?
     private var looks = 0
+    /// Counts looks as they are asked for, and the newest one that has come back.
+    private var asked = 0, newest = 0
     /// What the last list was about, for the drawings that lie on it.
     public var seen: Seen? { lock.withLock { last } }
     /// A look that began before anybody asked for it.
@@ -93,16 +95,26 @@ public final class Eyes: @unchecked Sendable {
         }
     }
 
-    public func see(app: NSRunningApplication?, settle: Int = 0, hide: [String] = [], part: CGRect? = nil) async -> Sight {
+    /// `bare` is only the list, without a picture.
+    public func see(app: NSRunningApplication?, settle: Int = 0, hide: [String] = [], part: CGRect? = nil, bare: Bool = false) async -> Sight {
+        let mine = lock.withLock {
+            asked += 1
+            return asked
+        }
         if settle > 0 { try? await Task.sleep(for: .milliseconds(settle)) }
         guard let app else { return Sight(fields: ["app": "", "nodes": []]) }
-        let early = lock.withLock {
+        // A look at the list alone happens between others. The one that was made early is not for it.
+        let start = Date(), early = bare ? nil : lock.withLock {
             defer { self.early = nil }
             return self.early
         }
         let fits = early.map { settle == 0 && part == nil && $0.app == app.processIdentifier && $0.hide == hide && Date().timeIntervalSince($0.at) < Self.fresh } ?? false
-        let look = if fits, let early { await early.look.value } else { await look(app, hide, part) }
+        var look = if fits, let early { await early.look.value } else { await look(app, hide, part, bare) }
+        look.sight.fields["took"] = Int(Date().timeIntervalSince(start) * 1000)
         lock.withLock {
+            // A look that nobody waits for any more can end after the one that counts.
+            guard mine > newest else { return }
+            newest = mine
             frame = look.frame ?? frame
             nodes = look.nodes
             looks += 1
@@ -112,7 +124,7 @@ public final class Eyes: @unchecked Sendable {
         return look.sight
     }
 
-    private func look(_ app: NSRunningApplication, _ hide: [String], _ part: CGRect?) async -> Look {
+    private func look(_ app: NSRunningApplication, _ hide: [String], _ part: CGRect?, _ bare: Bool = false) async -> Look {
         wake(app)
         let id = app.bundleIdentifier ?? ""
         if hide.contains(id) {
@@ -125,8 +137,8 @@ public final class Eyes: @unchecked Sendable {
         let screen = Self.screen(under: window.flatMap(AX.frame))
         let frame = CGDisplayBounds(screen)
 
-        let list = Task.detached(priority: .userInitiated) { [self] in read(element, window, on: frame) }
-        let shot = await photograph(screen, of: app, beside: window, hide: hide, part: part) { await list.value.secrets }
+        let list = Task.detached(priority: .userInitiated) { [self] in read(element, window, on: frame, bare) }
+        let shot = bare ? nil : await photograph(screen, of: app, beside: window, hide: hide, part: part) { await list.value.secrets }
         var (fields, found, _) = await list.value
         fields["app"] = app.localizedName ?? ""
         fields["bundle"] = id
@@ -160,7 +172,7 @@ public final class Eyes: @unchecked Sendable {
         var gone = false
     }
 
-    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> (fields: [String: Any], nodes: [Node], secrets: Cover.Places) {
+    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect, _ bare: Bool) -> (fields: [String: Any], nodes: [Node], secrets: Cover.Places) {
         var found: [Node] = []
         var visits = 0
         var busy = false
@@ -183,7 +195,7 @@ public final class Eyes: @unchecked Sendable {
             if role == "AXWebArea", let loaded = v[14] as? Bool, !loaded { busy = true }
 
             let text = { (i: Int) in (v[i] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-            var value = String(text(4).prefix(400))
+            var value = Self.ends(of: text(4))
             if role == kAXCheckBoxRole || role == kAXRadioButtonRole { value = (v[4] as? Int ?? 0) == 0 ? "off" : "on" }
             var name = text(2).isEmpty ? text(3) : text(2)
             if role == kAXStaticTextRole || role == "AXHeading" { (name, value) = (name.isEmpty ? value : name, "") }
@@ -235,10 +247,12 @@ public final class Eyes: @unchecked Sendable {
         var secrets = Cover.Places()
         for node in found where node.sub == Cover.secret { secrets[Cover.Control(element: node.element)] = node.frame }
         // The list ends early in a long window. Its passwords may come after that.
-        if let window, visits >= Self.mostNodes || Date() >= deadline { secrets.merge(Cover.secrets(in: window, clip: display, until: Date() + 0.08)) { $1 } }
+        let cut = visits >= Self.mostNodes || Date() >= deadline
+        if let window, cut { secrets.merge(Cover.secrets(in: window, clip: display, until: Date() + 0.08)) { $1 } }
         found.removeAll(where: \.gone)
         let ids = lock.withLock {
-            if numbers.count > 3000 { numbers = [:] }
+            // Claude may still use the numbers of the last whole look.
+            if numbers.count > 3000, !bare { numbers = [:] }
             return found.map { node in
                 let control = Cover.Control(element: node.element)
                 if numbers[control] == nil { numbers[control] = numbers.count + 1 }
@@ -247,7 +261,7 @@ public final class Eyes: @unchecked Sendable {
         }
         var fields: [String: Any] = [
             "window": window.map { AX.text($0, kAXTitleAttribute) } ?? "",
-            "w": display.width, "h": display.height, "busy": busy,
+            "w": display.width, "h": display.height, "busy": busy, "cut": cut,
             "nodes": zip(ids, found).map { id, n -> [String: Any] in
                 ["i": id, "r": n.role, "s": n.sub, "n": n.name, "v": n.value, "e": n.enabled, "f": n.focused,
                  "x": n.frame.minX - display.minX, "y": n.frame.minY - display.minY, "w": n.frame.width, "h": n.frame.height]
@@ -256,6 +270,9 @@ public final class Eyes: @unchecked Sendable {
         if let box { fields["box"] = [box.minX - display.minX, box.minY - display.minY, box.width, box.height] }
         return (fields, found, secrets)
     }
+
+    /// A long value without its middle. What somebody just typed is mostly at the end.
+    static func ends(of value: String) -> String { value.count > 600 ? value.prefix(200) + "…" + value.suffix(400) : value }
 
     // MARK: Right now
 
@@ -271,7 +288,11 @@ public final class Eyes: @unchecked Sendable {
             "locked": IsSecureEventInputEnabled(),
         ]
         let focus = AX.element(element, kAXFocusedUIElementAttribute)
-        if let focus { out["focus"] = Self.named(focus) }
+        if let focus {
+            var field = Self.named(focus)
+            if field["s"] as? String != Cover.secret { field["v"] = Self.ends(of: AX.text(focus, kAXValueAttribute)) }
+            out["focus"] = field
+        }
         out["tail"] = Self.tail(of: element, app.bundleIdentifier ?? "")
         // The button that the step presses, by a click or by a key.
         var pressed: AXUIElement?
