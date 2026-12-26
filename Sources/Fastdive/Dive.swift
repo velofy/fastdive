@@ -192,6 +192,10 @@ final class Dive {
     @ObservationIgnored private var prefix = ""
     /// Until then a request needs no name, because the two are talking.
     @ObservationIgnored private var talking = Date.distantPast
+    /// Since the last answer, words were for somebody else.
+    @ObservationIgnored private var strayed = false
+    /// When it was done with the last request, and nobody has heard since then that it needs its name again.
+    @ObservationIgnored private var last: Date?
     /// What is left to do for a request once the last words are said.
     @ObservationIgnored private var closing: (() -> Void)?
     /// The words that it could still say when the person cut in.
@@ -647,6 +651,7 @@ final class Dive {
             focus(on)
         } else if doubted, !called, !empty, !meant(said) {
             leave()
+            teach(said)
         } else if cut != nil, Talk.isHush(said) {
             leave()
         } else if !text.isEmpty, !sure, Talk.isUnfinished(said) {
@@ -694,12 +699,19 @@ final class Dive {
         return [CGEventType.keyDown, .leftMouseDown].contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < since }
     }
 
-    /// Tells new people how to call it, when they talk to it and forget the name.
+    /// Tells people how to call it, when they talk to it and forget the name. In focus mode only new people
+    /// need that. Else it is once after each answer: the person goes on, and it would only seem to be dead.
     private func teach(_ text: String) {
-        let told = UserDefaults.standard.integer(forKey: "told")
-        guard resting, guide == nil, told < 3, formal, text.split(separator: " ").count > 1 else { return }
-        UserDefaults.standard.set(told + 1, forKey: "told")
-        (words, hinting) = ("Say “Fastdive” first", false)
+        guard phase == .idle, trial != nil || voice.open, guide == nil, text.split(separator: " ").count > 1 else { return }
+        if formal {
+            let told = UserDefaults.standard.integer(forKey: "told")
+            guard told < 3 else { return }
+            UserDefaults.standard.set(told + 1, forKey: "told")
+        } else {
+            guard let last, Date().timeIntervalSince(last) < 180, !isShared else { return }
+            self.last = nil
+        }
+        (words, hinting) = (formal ? "Say “Fastdive” first" : "If that was for me, say “Fastdive” first", false)
         fade(after: 3)
     }
 
@@ -1408,11 +1420,12 @@ final class Dive {
         closing = { [unowned self] in settle(text, heard: !mouth.narrator.missed) }
     }
 
-    /// The words were for somebody else, so it goes back to its corner without a word. What they say
-    /// next is not for it either.
+    /// The words were for somebody else, so it goes back to its corner without a word. People say something
+    /// to others in the middle of a talk, so the first time the talk stays open for what is left of it.
     private func overheard() {
         busy = false
-        talking = .distantPast
+        if strayed { talking = .distantPast }
+        strayed = true
         note(.aside)
         leave()
     }
@@ -1435,7 +1448,8 @@ final class Dive {
         // The words come when the pen is done.
         let time = (heard ? 1.6 : reading) + ink.left
         // After "stop" the two are not talking any more.
-        talking = mood == .calm ? .distantPast : Date() + max(time, 10)
+        talking = mood == .calm ? .distantPast : Date() + time + 10
+        (strayed, last) = (false, mood == .calm ? nil : Date())
         fade(after: time)
     }
 

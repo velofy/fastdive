@@ -809,10 +809,15 @@ fn a_checkbox_sends_nothing() -> bool {
 fn requests_sound_like_requests() -> bool {
     let yes = ["Open Notes and write milk", "please close this tab", "Can you add Mira from Delhi", "turn off dark mode", "Show me how to change the plan",
         "how do I export this", "yaar ye wala form fill kar do", "notes kholo", "is mail ka reply likho", "mujhe dikhao plan kaise change karte hain, dikhao",
-        "What is this error?", "what’s on my screen", "why is this page so slow", "What does this mean?", "ye error kya hai", "iska matlab kya hai", "what time is it", "remind me in twenty minutes to call Paul"];
+        "What is this error?", "what’s on my screen", "why is this page so slow", "What does this mean?", "ye error kya hai", "iska matlab kya hai", "what time is it", "remind me in twenty minutes to call Paul",
+        "bhai heyias dot com khol ke dekh", "bhai heiyas dot com kholke Dekh", "ek kaam karega kya, product hunt khol ke dekh", "iska summary bata de", "ab isko band kar de", "isko band kar do yaar",
+        "next wala kholna", "notes kholo na please", "bhai open YouTube", "I want you to open YouTube", "what do you think about this page", "can you tell me what this website is about",
+        "openheyas.com and rate it out of 10"];
     let no = ["I think we should have lunch at noon", "what do you want to do", "yes that is what I do", "so how was your day", "check it out", "he said open the door",
         "can you", "open", "kya kar raha hai tu", "we will see", "",
-        "what does he want", "why did you close that window", "what do you think", "what is this", "kya hua", "tumne ye file kyu bheji", "who is that", "how was that made", "what is the plan"];
+        "what does he want", "why did you close that window", "what do you think", "what is this", "kya hua", "tumne ye file kyu bheji", "who is that", "how was that made", "what is the plan",
+        "accha laga yaar", "kaisa laga bhai", "kya bata raha hai", "usko bol de", "jaake dekh", "chal dekh lenge", "mujhe nahi karna", "openai.com is down again", "why did you close this window",
+        "I want you to be happy", "what do you think about lunch", "tell me what he said", "do you think so too yaar", "haan bhai"];
     yes.iter().all(|s| name::is_request(s)) && !no.iter().any(|s| name::is_request(s))
 }
 
@@ -825,7 +830,7 @@ fn the_name_is_heard() -> bool {
     let quiet = |said: &str| name::called(said).is_none();
     is("Fast dive, open notes.", "open notes.") && is("Hey, fast dive. Scroll down.", "Scroll down.") && is("Fest dive, open Notes", "open Notes")
         && is("Fastdive", "") && is("so I said yes. Fast dive, stop", "stop") && is("fast dive no wait, Fastdive ouvre l’été", "ouvre l’été")
-        && is("Hey fast five open Mail", "open Mail") && is("Hey, fast die, save it", "save it") && quiet("not that fast, guy") && quiet("we need a fast drive home") && quiet("a deep dive into the plan")
+        && is("Hey fast five open Mail", "open Mail") && is("Hey, fast die, save it", "save it") && is("first guy open YouTube", "open YouTube") && is("First dive, what is that", "what is that") && quiet("first guy was late again") && quiet("my first dive was cold") && quiet("not that fast, guy") && quiet("we need a fast drive home") && quiet("a deep dive into the plan")
         && quiet("the first five people") && quiet("not so fast") && quiet("") && quiet("…")
 }
 

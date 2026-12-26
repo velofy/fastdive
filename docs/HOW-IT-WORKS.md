@@ -62,7 +62,9 @@ If the job would go to another company than the one that Fastdive thinks with, F
 
 ## Who it listens to
 
-Words without its name have to sound like a request, from the first word to the last. For about ten seconds after an answer the two of you are talking, so anything may be a request. Those that do go to the model with a note that nobody said the name. If they were for somebody else, it answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history.
+Words without its name have to sound like a request, from the first word to the last. `core/src/name.rt` has the rules, in English and Hinglish. For ten seconds after you had time to read or hear an answer the two of you are talking, so anything may be a request. Those that do go to the model with a note that nobody said the name. If they were for somebody else, it answers with one word that nobody sees or hears, the ear closes, and nothing goes into the history. The first time, the talk stays open for what is left of it. The second time in a row, it's over.
+
+After that it needs its name again, or a clear request. If you go on without either, it shows "If that was for me, say “Fastdive” first", once after each answer and never during a call or a film.
 
 While it works, words without its name change nothing. Two things get through: a plain "stop", and the rest of your own sentence if it comes right after the request. If you do call it by name, it keeps the unfinished request, does the new one, and goes on.
 

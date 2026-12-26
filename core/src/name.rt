@@ -28,6 +28,9 @@ pub fn called(text: &str) -> Option<usize> {
         let whole = matches!(word.as_str(), "fastdive" | "fastdives" | "festdive");
         // These are words of their own, so they count only where a name is expected.
         let near = count == 2 && before == "fast" && matches!(word.as_str(), "drive" | "five" | "die" | "dye" | "guy");
+        // "Fast" is heard as "first" at times. "First guy" is a name only if a request comes after it.
+        let first_guy = matches!(word.as_str(), "guy" | "dye" | "die" | "drive") && is_request(text.get(end..).unwrap_or(""));
+        let near = near || (count == 2 && before == "first" && (word == "dive" || first_guy));
         if whole || near || (first && SECOND.contains(&word.as_str())) {
             found = Some(match next_word(text.as_bytes(), end) {
                 Some((next, _)) => next,
@@ -61,6 +64,19 @@ const LAST: &[&str] = &[
     "bharo", "bhar", "batao", "bata", "lagao", "laga", "daalo", "dalo", "padho",
 ];
 
+/// Verbs that need "de" after them to ask for something: "bata de", "band kar de".
+const STEMS: &[&str] = &["kar", "khol", "bata", "likh", "dikha", "bhej", "bana", "chala", "hata", "laga", "daal", "dal", "dhund", "bhar", "padh", "suna", "nikal"];
+const GIVE: &[&str] = &["de", "d", "dena", "do", "dijiye", "dijie"];
+/// Verbs that ask by their plain form: "next wala kholna".
+const PLAIN: &[&str] = &["kholna", "dikhana", "hatana", "likhna"];
+/// "Khol ke dekh." To look at something can mean anything, so it needs one of these before it.
+const LOOK: &[&str] = &["dekh", "dekho", "dekhna", "dekhiye"];
+const OPENED: &[&str] = &["khol", "kholke", "kholkar", "open", "search", "scroll", "click", "play", "padh", "padhke", "chala", "chalake"];
+/// Small words that people put after a request.
+const AFTER: &[&str] = &["na", "yaar", "yar", "bhai", "bro", "please", "plz", "zara", "jaldi", "abhi", "ab", "to", "toh", "ok", "okay"];
+/// How the names of websites end.
+const SITES: &[&str] = &["com", "in", "org", "net", "ai", "co", "io", "app", "dev", "dot"];
+
 /// Things that a computer has. With "this" or "my" before it, a question is about the screen.
 const THINGS: &[&str] = &[
     "app", "application", "button", "chart", "code", "computer", "design", "doc", "document", "download", "email", "error", "field", "file", "folder", "form",
@@ -74,6 +90,42 @@ const PEOPLE: &[&str] = &[
     "you", "your", "he", "she", "his", "her", "they", "their", "we", "our", "us", "tu", "tum", "tumne", "tumhara", "tune", "tera", "teri", "aap", "aapne", "aapka", "usne", "uska", "unka",
     "wo", "woh", "vo", "hum", "humne",
 ];
+
+/// Whether the words close with a request in Hindi.
+fn asks_last(words: &[String]) -> bool {
+    let mut words = words;
+    let mut more = false;
+    while let Some((last, rest)) = words.split_last() {
+        if !AFTER.contains(&last.as_str()) {
+            break;
+        }
+        (words, more) = (rest, true);
+    }
+    let (last, before) = match words.split_last() {
+        Some((last, rest)) => (last.as_str(), rest.last().map_or("", |w| w.as_str())),
+        None => return false,
+    };
+    if GIVE.contains(&last) && STEMS.contains(&before) {
+        return true;
+    }
+    if LOOK.contains(&last) {
+        return before.ends_with("ke") && words.iter().any(|w| OPENED.contains(&w.as_str()));
+    }
+    // "do" ends many English sentences, so it needs a Hindi verb before it.
+    if last == "do" {
+        return words.len() > 2 && before != "do" && LAST.contains(&before);
+    }
+    // "Laga" is "put it on", and "accha laga yaar" is "I liked it".
+    PLAIN.contains(&last) || (last != "kar" && LAST.contains(&last) && (!more || last.ends_with('o')))
+}
+
+/// Whether somebody asks about "this page", and not only about something that is near.
+fn is_about_screen(words: &[String]) -> bool {
+    let this = words.windows(2).any(|w| w[0] == "this" && THINGS.contains(&w[1].as_str()));
+    let think = words.windows(3).any(|w| w[0] == "do" && w[1] == "you" && w[2] == "think");
+    let tell = words.first().is_some_and(|w| w == "tell") && words.get(1).is_some_and(|w| w == "me");
+    this && (think || tell)
+}
 
 /// Whether words without the name are a question for a computer: about the screen, or the time.
 fn is_question(words: &[String]) -> bool {
@@ -95,10 +147,14 @@ pub fn is_request(text: &str) -> bool {
     let words = words(text);
     let mut words = words.as_slice();
     while let Some((first, rest)) = words.split_first() {
-        let polite = matches!(first.as_str(), "please" | "now" | "then" | "and" | "ok" | "okay" | "so" | "hey" | "just" | "yaar" | "acha" | "achha" | "zara");
+        let polite = matches!(first.as_str(), "please" | "now" | "then" | "and" | "ok" | "okay" | "so" | "hey" | "just" | "yaar" | "acha" | "achha" | "zara" | "bhai" | "bro" | "ab" | "aur" | "haan" | "arre");
         let asking = matches!(first.as_str(), "can" | "could" | "would" | "will") && rest.first().map(|w| w.as_str()) == Some("you");
+        // "I want you to open it."
+        let wanting = first == "i" && rest.len() > 3 && matches!(rest[0].as_str(), "want" | "need") && rest[1] == "you" && rest[2] == "to";
         if polite {
             words = rest;
+        } else if wanting {
+            words = &rest[3..];
         } else if asking {
             words = match rest.get(1..) {
                 Some(more) => more,
@@ -122,15 +178,9 @@ pub fn is_request(text: &str) -> bool {
     if talk {
         return false;
     }
-    if is_question(words) || VERBS.contains(&first) || PAIRS.iter().any(|(a, b)| *a == first && *b == second) {
-        return true;
-    }
-    match words.last() {
-        // "do" ends many English sentences, so it needs a Hindi verb before it.
-        Some(last) if last == "do" => words.len() > 2 && words.get(words.len() - 2).is_some_and(|w| w != "do" && LAST.contains(&w.as_str())),
-        Some(last) => last != "kar" && LAST.contains(&last.as_str()),
-        None => false,
-    }
+    // "Open heyias.com" is often written as one word.
+    let site = first.len() > 4 && first.starts_with("open") && first != "openai" && SITES.contains(&second);
+    site || is_question(words) || is_about_screen(words) || VERBS.contains(&first) || PAIRS.iter().any(|(a, b)| *a == first && *b == second) || asks_last(words)
 }
 
 /// The words of a text in small letters, without the signs around them.

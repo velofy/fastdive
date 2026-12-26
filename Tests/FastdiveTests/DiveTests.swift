@@ -152,6 +152,52 @@ struct DiveTests {
         #expect(dive.phase == .idle && mac.requests.count == 1)
     }
 
+    /// Somebody asks and gets an answer, and may go on without the name.
+    private func answered() async {
+        hear("Fastdive, what is seven times six")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.ends("Forty-two.")
+        #expect(await soon { dive.words == "Forty-two." && dive.isDone })
+    }
+
+    /// Words for somebody else, which Claude finds out. It is request `i`.
+    private func stray(_ i: Int) async {
+        hear("he came home late yesterday")
+        #expect(await soon { mac.requests.count == i })
+        mac.ends("aside")
+        #expect(await soon { dive.phase == .idle })
+    }
+
+    @Test func oneWordToAFriendDoesNotEndTheTalk() async {
+        await answered()
+        await stray(2)
+        hear("aur aath guna saat kitna hota hai")
+        #expect(await soon { mac.requests.count == 3 })
+        #expect(mac.requests.last?.hasSuffix("Request: aur aath guna saat kitna hota hai") == true)
+    }
+
+    /// Two in a row are a talk between others. Then it needs its name again, and says so once.
+    @Test func afterTheTalkItSaysThatItNeedsItsName() async {
+        await answered()
+        for i in 2...3 { await stray(i) }
+        hear("aur aath guna saat kitna hota hai")
+        #expect(dive.phase == .idle && dive.words == "If that was for me, say “Fastdive” first")
+        #expect(await soon(5) { dive.words.isEmpty })
+        hear("he came home late yesterday")
+        #expect(dive.words.isEmpty && mac.requests.count == 3)
+        hear("bhai YouTube khol ke dekh")
+        #expect(await soon { mac.requests.count == 4 })
+    }
+
+    /// It may be a film.
+    @Test func itTellsNobodyWhileOthersCanBeHeard() async {
+        await answered()
+        for i in 2...3 { await stray(i) }
+        mac.shared = true
+        hear("aur aath guna saat kitna hota hai")
+        #expect(dive.phase == .idle && dive.words.isEmpty)
+    }
+
     @Test func withItsNameNothingIsRoomTalk() async {
         hear("Fastdive, open the door for Ravi")
         #expect(await soon { mac.requests.count == 1 })
