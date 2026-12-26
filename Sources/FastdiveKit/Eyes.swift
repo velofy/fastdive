@@ -274,8 +274,8 @@ public final class Eyes: @unchecked Sendable {
     // MARK: Right now
 
     /// What is in front at this moment, for the engine's rules. It takes a few milliseconds.
-    /// `site` asks for the site in a browser too.
-    public func here(app: NSRunningApplication?, node: Int?, point: CGPoint?, site: Bool = false) -> [String: Any] {
+    /// `end` is where a drag is let go, and `site` asks for the site in a browser too.
+    public func here(app: NSRunningApplication?, node: Int?, point: CGPoint?, end: End? = nil, site: Bool = false) -> [String: Any] {
         guard let app else { return ["app": "", "bundle": ""] }
         let element = AX.app(app.processIdentifier)
         let display = display, window = AX.window(of: element)
@@ -326,7 +326,25 @@ public final class Eyes: @unchecked Sendable {
             out["asks"] = dialog.asks
         }
         if site { out["site"] = Site.name(of: app, around: spot == nil ? focus : pressed) ?? "" }
+        if let end { out["drop"] = Self.drop(end, from: spot == nil ? nil : pressed) }
         return out
+    }
+
+    /// The end of a drag, in the coordinates of events, and the app whose window is there.
+    public struct End: Sendable { let at: CGPoint, app: pid_t }
+
+    @MainActor public func end(at point: CGPoint?) -> End? {
+        guard let at = point.map({ CGPoint(x: $0.x + display.minX, y: $0.y + display.minY) }), let app = Own.app(at: at) else { return nil }
+        return End(at: at, app: app)
+    }
+
+    /// What a drag is let go over, and whether it began there.
+    private static func drop(_ end: End, from start: AXUIElement?) -> [String: Any] {
+        var hit: AXUIElement?
+        let there = AXUIElementCopyElementAtPosition(AX.app(end.app), Float(end.at.x), Float(end.at.y), &hit) == .success ? hit.map(control(around:)) : nil
+        let app = NSRunningApplication(processIdentifier: end.app)
+        let same = if let start, let there { CFEqual(start, there) } else { false }
+        return (there.map(named) ?? ["r": "", "s": "", "n": ""]).merging(["app": app?.localizedName ?? "", "bundle": app?.bundleIdentifier ?? "", "same": same]) { $1 }
     }
 
     /// The last lines of a terminal, where a program may wait for an answer.

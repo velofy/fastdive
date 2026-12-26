@@ -40,6 +40,18 @@ impl Named {
     }
 }
 
+/// Where a drag is let go.
+pub struct Drop {
+    /// The control there, and the app that it belongs to.
+    pub what: Named,
+    pub app: String,
+    pub bundle: String,
+    /// It is the Bin in the Dock, whatever its name is in the person's language.
+    pub bin: bool,
+    /// It is where the drag began, so for the app it is a click.
+    pub same: bool,
+}
+
 /// Where the person's Mac is right now.
 pub struct Here {
     pub app: String,
@@ -51,6 +63,8 @@ pub struct Here {
     pub focus: Option<Named>,
     /// The control under the point that the step goes to.
     pub hit: Option<Named>,
+    /// The control that a drag ends on.
+    pub drop: Option<Drop>,
     /// The button that Return presses in this window.
     pub enter: Option<Named>,
     /// What the dialog around that control says, if it is in one. It is empty when that cannot be read.
@@ -72,6 +86,13 @@ impl Here {
             locked: v.get("locked").is_true(),
             focus: Named::read(v.get("focus")),
             hit: Named::read(v.get("hit")),
+            drop: Named::read(v.get("drop")).map(|what| Drop {
+                what,
+                app: words::clip(v.get("drop").get("app").str(), 60),
+                bundle: String::from(v.get("drop").get("bundle").str()),
+                bin: v.get("drop").get("s").str() == "AXTrashDockItem",
+                same: v.get("drop").get("same").is_true(),
+            }),
             enter: Named::read(v.get("enter")),
             dialog: if v.get("dialog").is_null() { None } else { Some(words::clip(v.get("dialog").str(), MOST)) },
             asks: v.get("asks").is_true(),
@@ -151,6 +172,12 @@ const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out"
     "cerrar sesión",
 ];
 
+/// What macOS and other apps call the Bin.
+const BIN: &[&str] = &[
+    "trash", "bin", "ゴミ箱", "废纸篓", "垃圾桶", "回收站", "휴지통", "papierkorb", "papelera", "corbeille", "कचरा", "रद्दी", "ट्रैश", "cestino", "корзина", "смітник", "кошик", "prullenmand", "prullenbak", "kosz", "çöp", "çöp sepeti", "سلة المهملات",
+    "papperskorg", "papperskorgen", "papirkurv", "papirkurven", "roskakori", "koš", "kôš", "κάδος", "tempat sampah", "thùng rác", "coș de gunoi", "кошче", "smeće", "otpad", "lixo", "lixeira",
+];
+
 /// What the text of a dialog says about these, beside the words for buttons above.
 const PAID: &[&str] = &[
     "payment", "payments", "paid", "pays", "paying", "charge", "charged", "charges", "billed", "billing", "price", "amount", "refund", "subscription", "ordering", "your order", "bank account", "credit card", "debit card", "wallet", "upi", "inr",
@@ -199,6 +226,17 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
     if step.vague && here.locked {
         return Some("this is about a password, and only the user answers that");
     }
+    if let Some(drop) = here.drop.as_ref().filter(|_| step.verb == Verb::Drag) {
+        if screen::is_private(&drop.bundle) {
+            return Some("the drag ends in a private app, and only the user works in that");
+        }
+        if SYSTEM_QUESTIONS.iter().any(|b| *b == drop.bundle.as_str()) {
+            return Some("the drag ends in a question of macOS, and only the user answers that");
+        }
+        if drop.what.secret {
+            return Some("the drag ends in a password field, and only the user fills that");
+        }
+    }
     if step.verb == Verb::Type {
         // With a place, the step clicks there first, so that is the field that counts.
         let field = if step.has_place() { &here.hit } else { &here.focus };
@@ -232,9 +270,9 @@ pub fn shut(here: &Here) -> Option<&'static str> {
     }
 }
 
-/// What the step could cost. `listed` is the control that Claude read in the list, `to` the
-/// name of the place that a drag ends on, and `typed` the text typed since the last Return.
-pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
+/// What the step could cost. `listed` is the control that Claude read in the list, `to` the one
+/// that a drag ends on, and `typed` the text typed since the last Return.
+pub fn weigh(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> Weight {
     let w = rules(step, listed, to, here, typed);
     if step.vague && w.risk < GRAVE && step.has_place() && here.dialog.is_none() {
         // The person named no button, and nothing here says what this one is about.
@@ -249,9 +287,11 @@ pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) ->
     w
 }
 
-fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
+fn rules(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> Weight {
     let terminal = is_terminal(here);
     match step.verb {
+        // With a key it zooms, or does what only that app knows. Over a slider it can move that.
+        Verb::Scroll if step.hold.is_some() || listed.role == "slider" || here.hit.as_ref().is_some_and(|h| h.role == "slider") => Weight::plain(WORK),
         Verb::Hover | Verb::Scroll | Verb::Wait => Weight::plain(LOOK),
         Verb::OpenApp | Verb::OpenUrl => Weight::plain(WORK),
         Verb::Type => {
@@ -273,8 +313,62 @@ fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Wei
         },
         Verb::Choose => named(&step.text, &step.text),
         Verb::Menu => named(last_part(&step.text), &step.text),
-        Verb::Drag if words::has_any(&to.to_lowercase(), &["trash", "bin"]) => Weight::grave("Move this to the Bin?", &listed.name),
-        Verb::Drag => Weight::plain(WORK),
+        Verb::Drag => drag(step, listed, to, here, terminal),
+        _ => match &step.hold {
+            Some(keys) => press_with(keys, listed, here, terminal),
+            None => press(listed, here),
+        },
+    }
+}
+
+/// A click with keys held down. Whatever the plain click would do still counts.
+fn press_with(keys: &Keys, listed: &Named, here: &Here, terminal: bool) -> Weight {
+    let w = press(listed, here);
+    let does = |c: &Named| matches!(c.role, "button" | "pop-up" | "menu" | "item" | "dock");
+    if w.risk == GRAVE {
+        w
+    } else if keys.cmd && terminal {
+        // It opens the file or the address that stands there, and a program wrote that.
+        Weight::grave("Open this from the terminal?", if listed.name.is_empty() { &here.window } else { &listed.name })
+    } else if keys.opt && (does(listed) || here.hit.as_ref().is_some_and(does)) {
+        // Such a button does something else than its name says, such as to close all windows.
+        let name = if listed.name.is_empty() { "A button without a name" } else { listed.name.as_str() };
+        Weight::grave("Press this with Option? It may do more than it says.", name)
+    } else {
+        w
+    }
+}
+
+/// A drag. Where it is let go counts, and also where it begins: it goes back there when it is stopped,
+/// and that presses a button.
+fn drag(step: &Step, listed: &Named, to: &Named, here: &Here, terminal: bool) -> Weight {
+    let mut ends = vec![to];
+    if let Some(d) = &here.drop {
+        ends.push(&d.what);
+    }
+    let bin = here.drop.as_ref().is_some_and(|d| d.bin);
+    if bin || ends.iter().any(|e| words::has_any(&e.name.to_lowercase(), BIN)) {
+        return Weight::grave("Move this to the Bin?", &listed.name);
+    }
+    for end in ends.iter() {
+        let name = end.name.to_lowercase();
+        if words::count(&name) <= 4 && (words::has_any(&name, DELETE) || words::has(&name, "deleted")) {
+            return Weight::grave("Delete this, or lose the changes?", &listed.name);
+        }
+        // To let go over an item of an open menu is to choose it.
+        let w = control(end);
+        if end.role == "item" && w.risk == GRAVE {
+            return w;
+        }
+    }
+    if let Some(d) = here.drop.as_ref().filter(|d| !d.bundle.is_empty() && d.bundle != here.bundle) {
+        // Another app gets it then, and may send it on.
+        return Weight::grave(&format!("Drop this in {}?", if d.app.is_empty() { "another app" } else { d.app.as_str() }), &listed.name);
+    }
+    // For the app, down and up on one control is a click, so the held keys count too.
+    let same = here.drop.as_ref().is_some_and(|d| d.same) || (!to.name.is_empty() && to.name == listed.name);
+    match &step.hold {
+        Some(keys) if same => press_with(keys, listed, here, terminal),
         _ => press(listed, here),
     }
 }
@@ -407,7 +501,7 @@ pub fn choice(bundle: &str, text: &str, names: &[&str]) -> Option<Choice> {
         _ => single(names, true)?,
     };
     let name = names.get(yes)?;
-    let here = Here { app: String::new(), bundle: String::from(bundle), window: String::new(), locked: false, focus: None, hit: None, enter: None, dialog: Some(String::from(text)), asks: true, site: String::new(), tail: String::new() };
+    let here = Here { app: String::new(), bundle: String::from(bundle), window: String::new(), locked: false, focus: None, hit: None, drop: None, enter: None, dialog: Some(String::from(text)), asks: true, site: String::new(), tail: String::new() };
     let weight = button(&Named { role: "button", name: String::from(*name), secret: false }, &here);
     Some(Choice { yes, no: refuses, grave: weight.risk == GRAVE })
 }

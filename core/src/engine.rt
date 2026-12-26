@@ -4,6 +4,7 @@ use crate::guard::{self, Here, Named};
 use crate::ink;
 use crate::json::{self, Object, Value};
 use crate::kernel;
+use crate::motion;
 use crate::prompt;
 use crate::quick;
 use crate::screen::{Screen, PRIVATE};
@@ -830,6 +831,8 @@ impl Engine {
                 Some(s) => s,
                 None => return,
             };
+            // What a drag is let go over counts too.
+            let end = spot(screen, step.to_id, step.to);
             let spot = spot(screen, step.id, step.at);
             let (x, y) = match spot {
                 Some((x, y, node)) => {
@@ -844,6 +847,15 @@ impl Engine {
                 }
             };
             with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
+            if step.verb == Verb::Drag {
+                match end {
+                    Some((x, y, _)) => with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y)),
+                    None => {
+                        self.refuse(&step, "", &format!("there is no control {} in the latest list", step.to_id.unwrap_or(0)));
+                        return;
+                    }
+                }
+            }
         }
         // Finding the site takes the app a moment, so it is asked for only when it matters.
         self.request("where", with.with("site", Value::Bool(!self.strict.1.is_empty())), Doing::Placing);
@@ -875,14 +887,12 @@ impl Engine {
             None => return,
         };
         let moved_on = step.has_place() && screen.bundle != here.bundle;
-        let listed = match screen.target(step.id, step.at) {
+        let named = |id: Option<u64>, at: Option<(f64, f64)>| match screen.target(id, at) {
             Some(t) => Named { role: t.role, name: t.name.clone(), secret: t.secret },
             None => Named { role: "", name: String::new(), secret: false },
         };
-        let to = match screen.target(step.to_id, step.to) {
-            Some(t) => t.name.clone(),
-            None => String::new(),
-        };
+        let listed = named(step.id, step.at);
+        let to = named(step.to_id, step.to);
         let problem = if v.get("gone").is_true() {
             Some("that control is gone")
         } else if moved_on {
@@ -993,16 +1003,15 @@ impl Engine {
             .text("verb", verb(step.verb))
             .text("label", &label(step, listed))
             .with("amount", Value::Num(step.amount))
+            .with("across", Value::Num(step.across))
             .with("replace", Value::Bool(step.replace));
+        if let Some(k) = &step.hold {
+            with = held(with, k);
+        }
         match step.verb {
             Verb::Key => {
                 if let Some(k) = Keys::read(&step.text) {
-                    with = with
-                        .text("key", &k.key)
-                        .with("cmd", Value::Bool(k.cmd))
-                        .with("ctrl", Value::Bool(k.ctrl))
-                        .with("opt", Value::Bool(k.opt))
-                        .with("shift", Value::Bool(k.shift));
+                    with = held(with.text("key", &k.key), &k);
                     if guard::enters(&k) {
                         self.typed.clear();
                     }
@@ -1029,9 +1038,12 @@ impl Engine {
                 if let Some((x, y)) = from {
                     with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
                 }
-            }
-            if let Some((x, y, _)) = spot(screen, step.to_id, step.to) {
-                with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y));
+                if let (Some(from), Some((x, y, _))) = (from, spot(screen, step.to_id, step.to)) {
+                    with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y));
+                    if !step.points.is_empty() {
+                        with = with.with("way", way(screen, from, &step.points, (x, y)));
+                    }
+                }
             }
         }
         self.ran += 1;
@@ -1529,6 +1541,28 @@ fn spot(screen: &Screen, id: Option<u64>, at: Option<(f64, f64)>) -> Option<(f64
     }
 }
 
+/// All places of a drag through `points`, from `from` to `to`, as x,y,x,y. None of them is outside of
+/// the screen, also where the line swings out.
+fn way(screen: &Screen, from: (f64, f64), points: &[(f64, f64)], to: (f64, f64)) -> Value {
+    let mut all = vec![from];
+    for (x, y) in points.iter() {
+        all.push(screen.point(*x, *y));
+    }
+    all.push(to);
+    let mut out = Vec::new();
+    for (x, y) in motion::stroke(&all).iter() {
+        let (x, y) = screen.inside(*x, *y);
+        out.push(Value::Num(x));
+        out.push(Value::Num(y));
+    }
+    Value::List(out)
+}
+
+/// The keys that are down while a step runs.
+fn held(with: Object, k: &Keys) -> Object {
+    with.with("cmd", Value::Bool(k.cmd)).with("ctrl", Value::Bool(k.ctrl)).with("opt", Value::Bool(k.opt)).with("shift", Value::Bool(k.shift))
+}
+
 /// How long the Mac needs to show what the last step did, in milliseconds.
 fn settle(call: &Call) -> u64 {
     let last = match call.steps.get(call.next.saturating_sub(1)) {
@@ -1547,6 +1581,7 @@ fn verb(v: Verb) -> &'static str {
     match v {
         Verb::Click => "click",
         Verb::DoubleClick => "double_click",
+        Verb::TripleClick => "triple_click",
         Verb::RightClick => "right_click",
         Verb::Hover => "hover",
         Verb::Choose => "choose",
@@ -1564,10 +1599,15 @@ fn verb(v: Verb) -> &'static str {
 /// The step in a few words, for the person.
 fn label(step: &Step, name: &str) -> String {
     let name = words::clip(name, 32);
-    let on = |verb: &str| if name.is_empty() { String::from(verb) } else { format!("{} {}", verb, name) };
+    let keys = match &step.hold {
+        Some(k) => format!(" with {}", k.show()),
+        None => String::new(),
+    };
+    let on = |verb: &str| if name.is_empty() { format!("{}{}", verb, keys) } else { format!("{} {}{}", verb, name, keys) };
     match step.verb {
         Verb::Click => on("Click"),
         Verb::DoubleClick => on("Double-click"),
+        Verb::TripleClick => on("Triple-click"),
         Verb::RightClick => on("Right-click"),
         Verb::Hover => on("Point at"),
         Verb::Choose => format!("Choose {}", words::clip(&step.text, 32)),
@@ -1580,7 +1620,16 @@ fn label(step: &Step, name: &str) -> String {
             },
             None => String::from("Press a key"),
         },
-        Verb::Scroll => String::from(if step.amount < 0.0 { "Scroll up" } else { "Scroll down" }),
+        Verb::Scroll => {
+            let to = if step.across.abs() > step.amount.abs() {
+                if step.across < 0.0 { "left" } else { "right" }
+            } else if step.amount < 0.0 {
+                "up"
+            } else {
+                "down"
+            };
+            on(&format!("Scroll {}{}", to, if name.is_empty() { "" } else { " in" }))
+        }
         Verb::Menu => words::clip(&step.text, 40),
         Verb::OpenApp => format!("Open {}", words::clip(&step.text, 32)),
         Verb::OpenUrl => format!("Open {}", words::clip(site(&step.text), 32)),

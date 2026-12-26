@@ -14,7 +14,9 @@ public struct Command: Decodable, Sendable {
     public let x, y, x2, y2, w, h: Double?
     public let verb, label, text, key: String?
     public let cmd, ctrl, opt, shift, replace: Bool?
-    public let amount: Double?
+    public let amount, across: Double?
+    /// All places of a drag that goes through some, as x,y,x,y.
+    public let way: [Double]?
     public let title, detail, about, name: String?
     public let grave: Bool?
     public let lines, keep: [[Double]]?
@@ -259,5 +261,11 @@ public struct Glide {
     public func place(at time: Double) -> CGPoint {
         let p = fd_glide(from.x, from.y, to.x, to.y, seconds > 0 ? time / seconds : 1)
         return CGPoint(x: p.x, y: p.y)
+    }
+
+    /// The same way without the curve, at a part of its time from 0 to 1.
+    func line(at part: Double) -> CGPoint {
+        let left = 1 - min(max(part, 0), 1), done = 1 - left * left * left
+        return CGPoint(x: from.x + (to.x - from.x) * done, y: from.y + (to.y - from.y) * done)
     }
 }

@@ -65,7 +65,7 @@ final class Probe {
                 engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
             }
         case "where":
-            engine.event("here", eyes.here(app: Eyes.front, node: c.node, point: c.point).merging(["n": c.n ?? 0]) { $1 })
+            engine.event("here", eyes.here(app: Eyes.front, node: c.node, point: c.point, end: eyes.end(at: c.end)).merging(["n": c.n ?? 0]) { $1 })
         case "step":
             Task {
                 watch.moving = true

@@ -133,6 +133,13 @@ final class Dive {
         }
     }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
+    /// How quickly its hand works.
+    var pace = UserDefaults.standard.string(forKey: "pace").flatMap(Pace.init) ?? .balanced {
+        didSet {
+            UserDefaults.standard.set(pace.rawValue, forKey: "pace")
+            hands.pace = pace
+        }
+    }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
         didSet {
@@ -233,6 +240,8 @@ final class Dive {
     @ObservationIgnored var onFree: (() -> Void)?
     /// Parts of the app that take a request themselves, without Claude. The first one that does says so.
     @ObservationIgnored var takers: [(String) -> Bool] = []
+    /// Parts of the app that take a word in the middle of the work, which goes on.
+    @ObservationIgnored var asides: [(String) -> Bool] = []
     /// One of them still works on the request, so the engine knows nothing of it.
     @ObservationIgnored private var taken = false
     /// Parts of the app that do the work of a tool. They get its input as JSON.
@@ -263,6 +272,7 @@ final class Dive {
         eyes.narrow = narrow
         // Plain numbers stay, because they may be what the request is about, and the picture shows them too.
         eyes.mask = { Mask.hide($0, most: 5000, numbers: false) }
+        hands.pace = pace
         engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
         watch.onStop = { [unowned self] in
@@ -660,6 +670,7 @@ final class Dive {
             mouth.held = false
             if busy, !formal, !remote || Name.request(in: text) != nil, Name.objection(in: text) == .stop { return stop() }
             if busy, !formal, let on = Talk.focus(text) { return focus(on) }
+            if busy, !formal, !isShared, caller == nil, asides.contains(where: { $0(text) }) { return }
             return teach(text)
         }
         let request = Name.request(in: text)
@@ -956,13 +967,14 @@ final class Dive {
     /// Focus mode on or off, with a word about it. Work goes on.
     func focus(_ on: Bool) {
         formal = on
-        let text = on ? "Focus mode. I only listen when you say Fastdive." : "Okay, I’m listening again."
-        if busy {
-            if speaks, !mouth.busy { mouth.say(text) }
-            if !acting { (words, hinting) = (text, false) }
-        } else {
-            announce(text)
-        }
+        mention(on ? "Focus mode. I only listen when you say Fastdive." : "Okay, I’m listening again.")
+    }
+
+    /// Says something about itself, and goes on with the work.
+    func mention(_ text: String) {
+        guard busy else { return announce(text) }
+        if speaks, !mouth.busy { mouth.say(text) }
+        if !acting { (words, hinting) = (text, false) }
     }
 
     /// Thinks with something else, because the person at the Mac said so. That ends all other work, and
@@ -973,6 +985,9 @@ final class Dive {
         brain = new
         announce(text)
     }
+
+    /// Before the app quits: no key and no button stays down.
+    func letGo() { hands.letGo() }
 
     func stop() {
         paused = false
@@ -1340,8 +1355,9 @@ final class Dive {
             let app = front
             let n = c.n ?? 0
             if let trial { return engine.event("here", trial.here(c.node).merging(["n": n]) { $1 }) }
+            let end = eyes.end(at: c.end)
             Task.detached(priority: .userInitiated) { [eyes, engine] in
-                let here = eyes.here(app: app, node: c.node, point: c.point, site: c.site == true)
+                let here = eyes.here(app: app, node: c.node, point: c.point, end: end, site: c.site == true)
                 await MainActor.run { engine.event("here", here.merging(["n": n]) { $1 }) }
             }
         case "step":
@@ -1418,6 +1434,7 @@ final class Dive {
             if c.point != nil || c.verb == "scroll" { finger.left = trial.map { $0.pointer } ?? Finger.place }
             latest = c
             note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
+            if why == nil { await hands.rest(turn: turn) }
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }
     }

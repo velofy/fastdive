@@ -15,6 +15,10 @@ struct SafetyPane: View {
             PanelSwitch("Only Show Me How", "It points at the next thing to press, and leaves the pressing to you.", on: $dive.show)
             PanelSwitch("Take a Spoken Yes", "It can’t tell voices apart, so somebody next to you can say it too. Off, only a click says yes.", on: $dive.hearsYes)
         }
+        PanelGroup("While It Works") {
+            PanelChoice("Pace", "Calm rests after each step, so you can follow. Fast is as quick as apps can take. You can also say “work faster” or “slow down so I can follow”.",
+                        Pace.allCases.map { ($0, $0.name) }, now: $dive.pace)
+        }
         PanelGroup("What It Sees") {
             PanelSwitch("Show It Only the App in Front", "Everything else in the picture that it gets is grey.", on: $dive.narrow)
         }

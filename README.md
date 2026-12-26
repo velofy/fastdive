@@ -117,6 +117,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | --- | --- |
 | "Use a female voice", "use a male voice", "another voice" | changes its voice, and answers with the new one. |
 | "Fastdive, think with Codex" | switches to that one, and says where your words go from now on. Names of companies work too. |
+| "Work faster", "slow down so I can follow", "normal speed" | changes its pace, also while it works. |
 | "Open the control panel" | shows everything there is to set. |
 
 This works in English, Hindi and a mix of both, for example "female voice lagao", "apni awaaz badlo" or "Fastdive, Codex se socho". What it thinks with changes only after the name "Fastdive". Somebody on your phone line can't change any of it.
@@ -285,7 +286,7 @@ One window with everything there is to set. Open it from the menu, or say "open 
 | Thinks With | The programs, companies and addresses, your keys, and the model. |
 | Voice | Female or male, each voice to hear, and whether it speaks its answers. |
 | Listening | Always Listen, Focus Mode, and which microphone it uses. **Automatic** prefers the one in your Mac. |
-| Safety | **Ask Before Every Action**, not only the risky ones. **Only Show Me How**: it points, and you press. **Take a Spoken Yes**: when it's off, only a click says yes. **Show It Only the App in Front**: everything else in the picture that it gets is grey. The apps and sites where it always asks. |
+| Safety | **Ask Before Every Action**, not only the risky ones. **Only Show Me How**: it points, and you press. **Take a Spoken Yes**: when it's off, only a click says yes. **Pace**: Calm rests after each step so you can follow, Fast is as quick as apps can take. **Show It Only the App in Front**: everything else in the picture that it gets is grey. The apps and sites where it always asks. |
 | Features | What's in the menu too: dictation, routines, background jobs, coding agents, the history and the tour. |
 | Phone Line | Your line from Chert. |
 | Permissions | What macOS lets it do. |

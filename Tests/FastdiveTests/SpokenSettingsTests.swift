@@ -14,7 +14,7 @@ private final class Far: Caller {
 
 /// The settings that these tests change, as they were before.
 private final class Before {
-    private static let keys = ["brain", "aloud", "voice", "voice.labels"] + Tongue.allCases.flatMap { t in ["voice.\(t.rawValue)", "voice.\(t.rawValue).female", "voice.\(t.rawValue).male"] }
+    private static let keys = ["brain", "aloud", "pace", "voice", "voice.labels"] + Tongue.allCases.flatMap { t in ["voice.\(t.rawValue)", "voice.\(t.rawValue).female", "voice.\(t.rawValue).male"] }
     private let all = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
     init() { Self.keys.forEach(UserDefaults.standard.removeObject) }
     deinit { for (key, value) in all { value.map { UserDefaults.standard.set($0, forKey: key) } ?? UserDefaults.standard.removeObject(forKey: key) } }
@@ -136,6 +136,126 @@ struct SpokenSettingsTests {
         let apps = ["Codex", "Claude", "Safari"]
         #expect(Setting.read("switch to Codex", apps: apps) == nil && Setting.read("switch to Claude", apps: apps) == nil)
         #expect(Setting.read("think with Codex", apps: apps) == .brain([.codex]) && Setting.read("switch to Claude Code", apps: apps) == .brain([.code]))
+    }
+
+    // MARK: The pace
+
+    @Test(arguments: [
+        ("work faster", .faster(1)), ("Can you work a bit faster?", .faster(1)), ("faster", .faster(1)), ("go faster please", .faster(1)), ("speed up", .faster(1)), ("hurry up", .faster(1)), ("tez karo", .faster(1)), ("thoda tez kaam karo", .faster(1)),
+        ("aur tez", .faster(1)), ("jaldi karo", .faster(1)), ("speed badhao", .faster(1)), ("तेज़ करो", .faster(1)), ("थोड़ा तेज़ काम करो", .faster(1)), ("जल्दी करो", .faster(1)), ("work fast", .pace(.fast)), ("as fast as you can", .pace(.fast)), ("full speed", .pace(.fast)),
+        ("set your pace to fast", .pace(.fast)), ("fast mode", .pace(.fast)), ("slow down", .faster(-1)), ("Slower.", .faster(-1)), ("work a little slower", .faster(-1)), ("not so fast", .faster(-1)), ("dheere karo", .faster(-1)), ("thoda dheere chalo", .faster(-1)),
+        ("aaram se karo", .faster(-1)), ("speed kam karo", .faster(-1)), ("धीरे करो", .faster(-1)), ("थोड़ा धीरे काम करो", .faster(-1)), ("आराम से करो", .faster(-1)), ("slow down so I can follow", .pace(.calm)), ("Slow down a bit so that I can see what you’re doing.", .pace(.calm)),
+        ("work slowly", .pace(.calm)), ("I can’t follow you", .pace(.calm)), ("you’re too fast", .pace(.calm)), ("dheere karo taaki main follow kar sakun", .pace(.calm)), ("धीरे करो ताकि मैं देख सकूँ", .pace(.calm)), ("calm mode", .pace(.calm)), ("set the speed to calm", .pace(.calm)),
+        ("normal speed", .pace(.balanced)), ("go back to your normal speed", .pace(.balanced)), ("work at the usual pace", .pace(.balanced)), ("work normally again", .pace(.balanced)), ("normal speed se karo", .pace(.balanced)), ("speed normal kar do", .pace(.balanced)),
+        ("नॉर्मल स्पीड से करो", .pace(.balanced)), ("balanced pace", .pace(.balanced)),
+    ] as [(String, Setting)])
+    func thePace(_ text: String, _ want: Setting) { #expect(Setting.read(text) == want, "\(Talk.shown(text, to: "a"))") }
+
+    /// In a talk, these can be about a video. People also say them to each other.
+    @Test func withoutItsNameOnlyItsOwnWorkGetsFaster() {
+        for (text, talking, working) in [
+            ("work faster", .faster(1), .faster(1)), ("slow down so I can follow", .pace(.calm), .pace(.calm)), ("work at normal speed", .pace(.balanced), .pace(.balanced)), ("faster", nil, .faster(1)), ("slower", nil, .faster(-1)), ("slow down", nil, .faster(-1)),
+            ("normal speed", nil, .pace(.balanced)), ("tez karo", nil, .faster(1)), ("dheere karo", nil, .faster(-1)), ("hurry up", nil, nil), ("jaldi karo", nil, nil), ("aaram se", nil, nil), ("go fast", nil, nil), ("you’re too fast", nil, nil), ("calm mode", nil, nil),
+        ] as [(String, Setting?, Setting?)] {
+            #expect(Setting.read(text, called: false) == talking && Setting.passing(text) == working, "\(text)")
+        }
+    }
+
+    @Test(arguments: [
+        "make the video faster", "play it faster", "speak faster", "talk slower", "speak slowly", "faster than a train", "is it faster", "work faster?", "slow down the video", "slow down the music a bit", "which one is faster", "my Mac is slow", "make my Mac faster", "speed", "normal",
+        "what is the normal speed of light", "a normal speed limit", "why are you so slow", "don’t slow down", "don’t work faster", "work", "fast food near me", "fastest route home", "open Fast", "play at normal speed", "video tez karo", "awaaz tez karo", "gaana dheere karo",
+        "pankha tez karo", "jaldi se mail bhejo", "write work faster", "calm", "calm music", "play some calm music", "search for work faster", "set the speed of the video to fast", "too fast", "pay faster", "send it faster", "yes faster", "no slower", "stop",
+    ]) func onlyTalkingAboutSpeedChangesNothing(_ text: String) {
+        #expect(Setting.read(text) == nil && Setting.read(text, called: false) == nil && Setting.passing(text) == nil, "\(Talk.shown(text, to: "a"))")
+    }
+
+    @Test func thePaceBySayingSo() async {
+        #expect(dive.pace == .balanced)
+        for (text, pace, words) in [
+            ("work faster", .fast, "Okay, I’m quicker now."), ("faster", .fast, "That’s as fast as I go."), ("normal speed", .balanced, "Okay, back to my normal speed."), ("slow down so I can follow", .calm, "Okay, I’ll rest after each step now."),
+            ("slower", .calm, "That’s as slow as I go."), ("work faster", .balanced, "Okay, back to my normal speed."), ("तेज़ करो", .fast, "ठीक है, अब काम तेज़ चलेगा।"),
+        ] as [(String, Pace, String)] {
+            hear("Fastdive, " + text)
+            #expect(await soon { dive.words == words }, "\(text): \(dive.words)")
+            #expect(dive.pace == pace && UserDefaults.standard.string(forKey: "pace") == pace.rawValue)
+        }
+        #expect(mac.requests.isEmpty && mac.steps.isEmpty)
+    }
+
+    /// Its name would end the step under way. Without it, the work just gets faster.
+    @Test func fasterWhileItWorks() async {
+        mac.slow = true
+        hear("Fastdive, write a list")
+        #expect(await soon { mac.requests.count == 1 })
+        try? await Task.sleep(for: .milliseconds(20))
+        mac.calls("act", #"{"steps":[{"do":"click","id":1},{"do":"type","text":"milk"}]}"#)
+        #expect(await soon { mac.steps == ["Click New Note"] })
+        dive.voice.began = Date() + 2
+        dive.voice.onWords?("faster")
+        dive.voice.onEnd?("faster")
+        #expect(dive.pace == .fast && dive.phase == .working)
+        // In a call or in focus mode it can be for somebody else.
+        mac.shared = true
+        dive.voice.onEnd?("slow down")
+        mac.shared = false
+        dive.formal = true
+        dive.voice.onEnd?("slow down")
+        dive.formal = false
+        dive.voice.onEnd?("hurry up")
+        dive.voice.onEnd?("slow down the music")
+        #expect(dive.pace == .fast)
+        mac.slow = false
+        mac.go()
+        #expect(await soon { mac.steps.count == 2 })
+        #expect(mac.requests.count == 1 && dive.phase == .working)
+    }
+
+    /// With its name it stops to listen, and then it goes on with the same request.
+    @Test func fasterByNameKeepsTheWork() async {
+        mac.slow = true
+        hear("Fastdive, write a list")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.calls("act", #"{"steps":[{"do":"click","id":1},{"do":"type","text":"milk"}]}"#)
+        #expect(await soon { mac.steps == ["Click New Note"] })
+        hear("Fastdive, work faster")
+        #expect(await soon { dive.words == "Okay, I’m quicker now." } && dive.pace == .fast)
+        mac.slow = false
+        mac.go()
+        #expect(await soon(8) { mac.requests.count == 2 && dive.phase == .working }, "\(mac.requests)")
+        #expect(mac.requests.last?.contains("write a list") == true || mac.requests.last?.lowercased().contains("go on") == true, "\(mac.requests.last ?? "")")
+    }
+
+    @Test func aQuestionTakesNoPace() async {
+        for text in ["faster", "work faster", "slow down", "normal speed", "speed up", "tez karo"] { for grave in [true, false] { #expect(Talk.answer(text, grave: grave) == .other) } }
+        hear("Fastdive, order it")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.calls("act", #"{"steps":[{"do":"click","id":2}]}"#)
+        #expect(await soon { dive.question?.grave == true })
+        hear("faster")
+        #expect(dive.question != nil && dive.pace == .balanced && mac.steps.isEmpty)
+    }
+
+    /// The person can see what each step did before the next one comes.
+    @Test func calmRestsAfterEachStep() async {
+        dive.pace = .calm
+        hear("Fastdive, write a list")
+        #expect(await soon { mac.requests.count == 1 })
+        let start = Date()
+        mac.calls("act", #"{"steps":[{"do":"scroll","amount":3},{"do":"click","id":1}]}"#)
+        #expect(await soon { mac.steps.count == 1 } && Date().timeIntervalSince(start) < 0.4)
+        #expect(await soon { mac.steps.count == 2 } && Date().timeIntervalSince(start) > 0.69)
+        // A stop ends the rest, and nothing comes after it.
+        dive.stop()
+        try? await Task.sleep(for: .milliseconds(900))
+        #expect(mac.steps.count == 2 && dive.words != "")
+    }
+
+    @Test func aCallerChangesNoPace() async {
+        let far = Far()
+        #expect(dive.take("work faster", from: far) == nil)
+        #expect(await soon { mac.requests.count == 1 })
+        dive.voice.onEnd?("slow down")
+        #expect(dive.pace == .balanced)
     }
 
     // MARK: The voice
