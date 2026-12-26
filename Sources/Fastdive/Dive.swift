@@ -164,7 +164,7 @@ final class Dive {
     @ObservationIgnored private(set) var latest: Command?
     @ObservationIgnored var onSetup: (() -> Void)?
 
-    let voice = Voice()
+    let voice: Voice
     private let mouth: Mouth
     @ObservationIgnored private let face = Face()
     @ObservationIgnored let eyes = Eyes()
@@ -211,6 +211,13 @@ final class Dive {
     @ObservationIgnored private var doubted = false
     /// It has started early on what is being said.
     @ObservationIgnored private var guessed = false
+    /// The steps that ran while the person still spoke, for those who keep a record. There is no request
+    /// yet that they belong to.
+    @ObservationIgnored private var early: [(step: Command, app: String, why: String?)] = []
+    /// Other voices were in the room when the person began.
+    @ObservationIgnored private var shared = false
+    /// When the last of them was done. For one that is still under way, that is now.
+    @ObservationIgnored private var led: Date?
     /// The words that may be all of the request.
     @ObservationIgnored private var enough = ""
     /// The apps that the engine wants left out of every picture. Before it says so, nothing is looked at.
@@ -255,8 +262,9 @@ final class Dive {
     var isShared: Bool { trial?.shared ?? Room.isShared }
     private var hears: Bool { trial != nil || Voice.allowed }
 
-    init(trial: Trial? = nil) {
+    init(trial: Trial? = nil, voice played: Voice? = nil) {
         self.trial = trial
+        voice = played ?? Voice()
         mouth = Mouth(voice.echo)
         eyes.narrow = narrow
         engine.onLine = { [unowned self] in session?.send($0) }
@@ -291,7 +299,11 @@ final class Dive {
             // The screen is ready then when the words are.
             if phase == .listening, let hide { eyes.glance(app: front, hide: hide) }
         }
-        voice.onPause = { [unowned self] in guess($0) }
+        voice.onRead = { [unowned self] in read($0) }
+        voice.onPause = { [unowned self] in
+            read($0, still: true)
+            guess($0)
+        }
         voice.onEnd = { [unowned self] in ended($0) }
         voice.onProblem = { [unowned self] in
             guard phase == .listening else { return }
@@ -480,7 +492,7 @@ final class Dive {
     }
 
     /// Turns to the person. From here on, everything that they say is meant for it.
-    private func attend(called: Bool = false) {
+    private func attend(called: Bool = false, more: Bool = false) {
         (self.called, doubted) = (called, false)
         fading?.cancel()
         dozing?.cancel()
@@ -494,7 +506,10 @@ final class Dive {
         prefix = ""
         sure = false
         guessed = false
-        voice.eager = true
+        if !more { (early, led) = ([], nil) }
+        shared = isShared
+        engine.event("listen", ["more": more])
+        (voice.eager, voice.close) = (true, false)
         mood = .listening
         phase = .listening
         watch.mode = .escape
@@ -577,7 +592,7 @@ final class Dive {
             let before = busy && more && Name.request(in: text) == nil && Name.objection(in: text) == .none ? asked.text + " " : ""
             let doubted = before.isEmpty && !mouth.busy && voice.began >= talking
             if busy { pause() }
-            attend()
+            attend(more: !before.isEmpty)
             self.doubted = doubted
             prefix = before
             // The rest of a sentence is one request with its start.
@@ -587,29 +602,51 @@ final class Dive {
         let said = prefix + (Name.request(in: text) ?? text)
         if letters(said) != enough { voice.pause = Voice.short }
         (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
-        if guessed { engine.event("heard", ["text": said]) }
+        engine.event("heard", ["text": said, "early": mayStart])
+    }
+
+    /// Whether its first steps can run while the person still speaks. The words are certainly for it, and
+    /// from the person and not from a call or a film. Nobody wants to be shown it, or asked before it.
+    private var mayStart: Bool {
+        guard called || !formal && !doubted, caller == nil, guide == nil, !show, !careful else { return false }
+        // They spoke while it did, so the first words can still be its own.
+        return (cut == nil || voiced > 0.5) && !shared
+    }
+
+    /// The sound of somebody who still speaks, read once more. At a silence it is `still`, and the words
+    /// are certain. They are better than the live ones, and mostly sooner.
+    private func read(_ all: String, still: Bool = false) {
+        guard phase == .listening, scribe == nil, !mouth.busy else { return }
+        let text = theirs(all)
+        guard !text.isEmpty else { return }
+        // In the middle of speech, half a word can sound like the name.
+        if still, Name.request(in: text) != nil { called = true }
+        let said = prefix + (Name.request(in: text) ?? text)
+        if still, !said.isEmpty { (words, hinting) = (said, false) }
+        engine.event("heard", ["text": said, "early": mayStart, "read": true, "still": still])
     }
 
     /// These may be all the words, so Claude starts on them. Nothing of it shows before that is
     /// certain. A wrong start costs almost as much as a request, so there is only one, and none
     /// with Google, which counts requests by the minute.
     private func guess(_ all: String) {
-        guard phase == .listening, !mouth.busy, brain != .gemini, !guessed else { return }
+        guard phase == .listening, !mouth.busy, !guessed else { return }
         let text = theirs(all)
         let said = prefix + (Name.request(in: text) ?? text)
         if doubted, !called, !meant(said) { return }
         guard said.contains(" "), !Talk.isUnfinished(said), Talk.nod(said) == .none, !Talk.isHush(said) else { return }
-        guessed = true
         enough = letters(said)
-        engine.event("guess", request(said))
+        engine.event("guess", request(said).merging(["plain": brain == .gemini]) { $1 })
     }
 
     /// The live words and the second reading differ in commas and capitals.
     private func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     private func request(_ text: String) -> [String: Any] {
+        // What ran already counts only for the words that are being said.
+        let since: [String: Any] = led.map { ["since": Int(max(Date().timeIntervalSince($0), 0) * 1000)] } ?? [:]
         // Who is elsewhere cannot see what it would show.
-        ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
+        return since.merging(["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]) { $1 }
     }
 
     /// The time as Claude reads it.
@@ -722,9 +759,11 @@ final class Dive {
         quieten()
         // Somebody may just begin to answer.
         if phase == .listening { voice.drop() }
-        if guessed { engine.event("stop") }
-        guessed = false
-        voice.eager = false
+        if phase == .listening { engine.event("stop", ["talk": paused]) }
+        // The one that is still under way tells of all of them.
+        if !early.isEmpty, led != .distantFuture { tell(of: words) }
+        (guessed, led) = (false, nil)
+        (voice.eager, voice.close) = (false, false)
         watch.mode = quiet
         mood = .calm
         words = ""
@@ -886,6 +925,7 @@ final class Dive {
         asked = (text, Date())
         prefix = ""
         note(.asked(text, remote: remote))
+        report()
         mood = .thinking
         phase = .working
         if NSApp?.isActive == true { front?.activate() }
@@ -893,15 +933,33 @@ final class Dive {
         if taken {
             // The engine may have begun to think about it.
             engine.event("stop", ["talk": paused])
-            guessed = false
+            (guessed, led) = (false, nil)
             if busy, words.isEmpty { end("", .happy) }
             return
         }
         if speaks { mouth.open() }
         guessed = false
         paused = false
-        voice.eager = false
+        (voice.eager, voice.close) = (false, false)
         engine.event("ask", request(text))
+    }
+
+    /// Tells what ran while the person still spoke, once there is a request that it belongs to.
+    private func report() {
+        for (step, app, why) in early {
+            latest = step
+            note(.step(step.label ?? "", app: app, why: why))
+        }
+        early = []
+    }
+
+    /// The person left in the middle of a sentence, and some of it was done already.
+    private func tell(of words: String) {
+        // Somebody else asks for something now, and this is no part of it.
+        guard caller == nil else { return early = [] }
+        note(.asked(words, remote: false))
+        report()
+        note(.done("Stopped.", ok: true))
     }
 
     /// Lets the work rest while the person speaks. The engine keeps it, and goes on with it later.
@@ -1281,6 +1339,10 @@ final class Dive {
         case "begin":
             ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
+        case "guessing":
+            guessed = true
+        case "closely":
+            voice.close = c.ok == true
         case "enough":
             // If nothing was started, there may still be a guess when the person goes on.
             guessed = c.held == true
@@ -1383,16 +1445,29 @@ final class Dive {
     }
 
     private func step(_ c: Command) {
-        (acting, begun) = (true, true)
-        watch.mode = .takeover
-        words = c.label ?? ""
-        let app = front, turn = hands.now
+        // The person still speaks, so what they see are their own words, and their hands stay free.
+        let first = phase == .listening
+        if first {
+            led = .distantFuture
+        } else {
+            (acting, begun) = (true, true)
+            watch.mode = .takeover
+            words = c.label ?? ""
+        }
+        let app = front, turn = hands.now, said = words
         Task {
             watch.moving = true
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
-            latest = c
-            note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
+            if first, led != nil { led = Date() }
+            if first, phase != .working {
+                early.append((c, app?.localizedName ?? "", why))
+                // They left before it was done.
+                if phase != .listening { tell(of: said) }
+            } else {
+                latest = c
+                note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
+            }
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }
     }

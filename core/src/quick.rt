@@ -4,11 +4,11 @@ use crate::screen::{Screen, Thing};
 use crate::step::{self, Keys, Step, Verb};
 use crate::words;
 
-/// The request without its manners.
+/// The request without its manners. It may go on with what was asked before: "and scroll down".
 fn bare(ask: &str) -> String {
     let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '।')).to_lowercase();
     let mut plain = lower.as_str();
-    for polite in ["please ", "can you ", "could you ", "please ", "just "].iter() {
+    for polite in ["and then ", "and ", "then ", "aur phir ", "aur ", "please ", "can you ", "could you ", "please ", "just "].iter() {
         if let Some(rest) = plain.strip_prefix(*polite) {
             plain = rest;
         }
@@ -38,17 +38,29 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         return Some(s);
     }
     // In Hindi the verb comes last.
-    for verb in [" kholo", " khol do", " khol", " open karo", " open kar do", " open kar", " chalu karo", " chala do"].iter() {
+    for verb in KHOLO.iter() {
         if let Some(what) = plain.strip_suffix(*verb) {
             return open(what.trim(), apps);
         }
     }
-    for verb in ["open up ", "open ", "launch ", "start ", "switch to ", "go to ", "visit "].iter() {
+    for verb in OPEN.iter() {
         if let Some(what) = plain.strip_prefix(*verb) {
-            return open(what.trim(), apps);
+            // "Open report.pdf" means a file. One goes to a site.
+            return open(what.trim(), apps).filter(|_| matches!(*verb, "go to " | "visit ") || !is_file(what));
         }
     }
     search(plain)
+}
+
+const KHOLO: &[&str] = &[" kholo", " khol do", " khol", " open karo", " open kar do", " open kar", " chalu karo", " chala do"];
+const OPEN: &[&str] = &["open up ", "open ", "launch ", "start ", "switch to ", "go to ", "visit "];
+
+/// Whether the words are rather the name of a file than an address.
+fn is_file(what: &str) -> bool {
+    match what.rsplit_once('.') {
+        Some((_, end)) => matches!(end, "txt" | "pdf" | "doc" | "docx" | "xls" | "xlsx" | "csv" | "key" | "pages" | "numbers" | "ppt" | "pptx" | "png" | "jpg" | "jpeg" | "gif" | "heic" | "mov" | "wav" | "zip" | "dmg" | "json" | "html" | "xml" | "md" | "py" | "js" | "ts" | "sh" | "rs" | "swift" | "log"),
+        None => false,
+    }
 }
 
 /// Words between two requests in one sentence. The longer ones come first.
@@ -56,19 +68,18 @@ const JOINTS: &[&str] = &[" and then ", ", then ", " then ", ", and ", " and ", 
 
 /// All steps of `ask`, when each part of it is one of these: "open Safari and go to velofy.co".
 pub fn steps(ask: &str, apps: &[String]) -> Vec<Step> {
-    if let Some(step) = read(ask, apps) {
-        return vec![step];
-    }
     let mut out = Vec::new();
     let lower = bare(ask);
     let mut rest = Some(lower.as_str());
     while let Some(all) = rest {
-        let (part, more) = parted(all);
-        match read(part, apps) {
-            Some(step) => out.push(step),
-            None => return Vec::new(),
+        match take(all, apps) {
+            // Whether there are tabs depends on what is in front.
+            Some((step, more)) if step.text != TAB => {
+                out.push(step);
+                rest = more;
+            }
+            _ => return Vec::new(),
         }
-        rest = more;
     }
     out
 }
@@ -76,9 +87,31 @@ pub fn steps(ask: &str, apps: &[String]) -> Vec<Step> {
 /// The app that `ask` wants open before all else: "open Notes and write milk".
 pub fn first(ask: &str, apps: &[String]) -> Option<Step> {
     let lower = bare(ask);
-    let (part, more) = parted(&lower);
+    let (step, more) = take(&lower, apps)?;
+    if step.verb == Verb::OpenApp && !takes_back(more?) { Some(step) } else { None }
+}
+
+/// The step that `all` begins with, and the words after it. A browser opens an address in a tab of
+/// its own, so "open a new tab and go to velofy.co" is one step.
+fn take<'a>(all: &'a str, apps: &[String]) -> Option<(Step, Option<&'a str>)> {
+    if let Some(step) = read(all, apps) {
+        return Some((step, None));
+    }
+    let (part, more) = parted(all);
+    if is_tab(part) {
+        let more = match more {
+            Some(more) => more,
+            None => return Some((Step::new(Verb::Key, TAB), None)),
+        };
+        let (part, _) = parted(more);
+        let goes = match part.split(' ').next() {
+            Some(word) => matches!(word, "google" | "search") || OPEN.iter().any(|verb| verb.starts_with(word)),
+            None => false,
+        };
+        return if goes { take(more, apps).filter(|(s, _)| s.verb == Verb::OpenUrl) } else { Some((Step::new(Verb::Key, TAB), Some(more))) };
+    }
     more?;
-    read(part, apps).filter(|s| s.verb == Verb::OpenApp)
+    read(part, apps).map(|step| (step, more))
 }
 
 /// The first part of a sentence, and what comes after it.
@@ -91,9 +124,190 @@ fn parted(all: &str) -> (&str, Option<&str>) {
             }
         }
     }
+    // "Open Safari, go to velofy.co." A comma counts only when it is clear that another request begins.
+    for stop in [", ", ". "].iter() {
+        if let Some((part, more)) = all.split_once(*stop) {
+            if begins(more) && found.map_or(true, |(f, _)| part.len() < f.len()) {
+                found = Some((part, more));
+            }
+        }
+    }
     match found {
         Some((part, more)) => (part.trim(), Some(more.trim())),
         None => (all, None),
+    }
+}
+
+// While the person still speaks
+
+/// Words that begin a request, beside `name::VERBS`.
+const BEGIN: &[&str] = &[
+    "ask", "buy", "call", "compare", "count", "decrease", "explain", "get", "give", "go", "google", "help", "how", "increase", "keep", "let", "listen", "log", "look", "lower", "make", "order", "pay", "post", "put",
+    "remind", "run", "say", "see", "share", "sign", "start", "take", "tell", "turn", "use", "visit", "watch", "what", "when", "where", "which", "who", "why",
+];
+/// Words that take back what was said before them, as a recognizer writes them.
+const BACK: &[&str] = &["no", "nope", "not", "nowait", "don", "dont", "wait", "actually", "sorry", "never", "oops", "stop", "cancel", "rather", "instead", "nahi", "nahin", "mat", "ruko", "nein", "non"];
+
+/// Whether another request begins here, so that the one before it is complete: "Notes and write
+/// milk", but not yet "Notes and Numbers".
+fn begins(more: &str) -> bool {
+    if takes_back(more) {
+        return false;
+    }
+    let words = name::words(&bare(more));
+    match words.first() {
+        Some(w) if BEGIN.contains(&w.as_str()) || name::VERBS.contains(&w.as_str()) => true,
+        // Of three words, only the last one can be cut in half.
+        _ => words.len() > 2 && !words.iter().take(3).any(|w| BACK.contains(&w.as_str())),
+    }
+}
+
+fn takes_back(more: &str) -> bool {
+    let words = name::words(more);
+    let start = words.iter().take(2).map(|w| w.as_str()).collect::<Vec<&str>>().join(" ");
+    match words.first() {
+        Some(w) => BACK.contains(&w.as_str()) || matches!(start.as_str(), "i mean" | "i meant" | "make that" | "change that" | "scratch that" | "hold on" | "let s not"),
+        None => false,
+    }
+}
+
+/// The key for a new tab.
+const TAB: &str = "cmd+t";
+
+fn is_tab(part: &str) -> bool {
+    matches!(part, "new tab" | "open a new tab" | "open new tab" | "naya tab kholo" | "new tab kholo")
+}
+
+/// The steps at the start of `said` that need not wait for the rest of the words, in order. The
+/// person has gone on to something else after each, and each changes nothing that somebody made and
+/// is easy to leave.
+pub fn early(said: &str, apps: &[String]) -> Vec<Step> {
+    let mut out: Vec<Step> = Vec::new();
+    let lower = bare(said);
+    let mut rest = Some(lower.as_str());
+    while let Some(all) = rest {
+        let (step, more) = match take(all, apps) {
+            Some((step, Some(more))) => (step, more),
+            _ => break,
+        };
+        // In Hindi the verb itself ends the request.
+        let (part, _) = parted(all);
+        let hindi = KHOLO.iter().any(|verb| part.ends_with(*verb)) || part.ends_with(" karo");
+        if !(begins(more) || hindi && !takes_back(more)) || !is_easy(&step, &out) {
+            break;
+        }
+        out.push(step);
+        rest = Some(more);
+    }
+    out
+}
+
+/// Whether something else is in front after this step.
+pub fn leaves(step: &Step) -> bool {
+    matches!(step.verb, Verb::OpenApp | Verb::OpenUrl) || step.text == TAB
+}
+
+/// Whether the words can mean something that was on the screen when they began.
+pub fn looks_back(rest: &str) -> bool {
+    let back = ["this", "these", "that", "those", "here", "selected", "selection", "highlighted", "above", "ye", "yeh", "yah", "isko", "ise", "iska", "iski", "inko", "yahan", "yahaan", "यह", "ये", "इस", "इसे", "इसको", "यहाँ"];
+    name::words(rest).iter().any(|w| back.contains(&w.as_str()))
+}
+
+/// What needs the page in front waits until there is one.
+fn is_easy(step: &Step, before: &[Step]) -> bool {
+    let there = !before.iter().any(|s| s.verb == Verb::OpenUrl);
+    match step.verb {
+        Verb::OpenApp => true,
+        // A search goes on for as long as somebody speaks.
+        Verb::OpenUrl => !step.text.starts_with(SEARCH),
+        Verb::Scroll => there,
+        Verb::Key => there && (step.text == TAB || matches!(step.text.as_str(), "page_down" | "page_up")),
+        _ => false,
+    }
+}
+
+/// The steps that `said` begins with, also when nothing comes after the last one yet.
+pub fn begun(said: &str, apps: &[String]) -> Vec<Step> {
+    let mut out = Vec::new();
+    let lower = bare(said);
+    let mut rest = Some(unjoined(&lower));
+    while let Some(all) = rest {
+        match take(all, apps) {
+            Some((step, more)) => {
+                out.push(step);
+                rest = more;
+            }
+            None => break,
+        }
+    }
+    out
+}
+
+/// Without a word at the end that joins what was not said yet.
+fn unjoined(all: &str) -> &str {
+    for joint in [" and then", " then", " and", " aur phir", " aur"].iter() {
+        if let Some(part) = all.strip_suffix(*joint) {
+            return part.trim_end_matches(',');
+        }
+    }
+    all.trim_end_matches(',')
+}
+
+/// How many of the `done` steps `ask` begins with, and what it wants after those.
+pub fn after(ask: &str, done: &[Step], apps: &[String]) -> (usize, String) {
+    let lower = bare(ask);
+    let mut rest = Some(unjoined(&lower));
+    let mut count = 0;
+    for step in done.iter() {
+        match rest.and_then(|all| take(all, apps)) {
+            Some((next, more)) if is_same(&next, step) => rest = more,
+            _ => break,
+        }
+        count += 1;
+    }
+    (count, String::from(rest.unwrap_or("")))
+}
+
+/// Whether two steps do the same, however their address is written.
+pub fn is_same(a: &Step, b: &Step) -> bool {
+    a.verb == b.verb && a.amount == b.amount && a.id == b.id && a.at == b.at && home(&a.text) == home(&b.text)
+}
+
+fn home(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let mut out = lower.as_str();
+    for start in ["https://", "http://", "www."].iter() {
+        out = out.strip_prefix(*start).unwrap_or(out);
+    }
+    String::from(out.trim_end_matches('/'))
+}
+
+/// Whether the words after the `done` steps may still become another one, so that it pays to
+/// listen closely.
+pub fn hopes(said: &str, done: &[Step], apps: &[String]) -> bool {
+    let (count, left) = after(said, done, apps);
+    count == done.len() && may_open(&left, done, apps)
+}
+
+fn may_open(left: &str, done: &[Step], apps: &[String]) -> bool {
+    if let Some((step, _)) = take(left, apps) {
+        return is_easy(&step, done);
+    }
+    let (part, more) = parted(left);
+    let count = words::count(part);
+    match more {
+        Some(more) => is_tab(part) && may_open(more, done, apps),
+        None => count < 3 || count < 9 && (OPEN.iter().any(|verb| part.starts_with(*verb)) || part.starts_with("scroll ")),
+    }
+}
+
+/// Whether the last words take back all that was said before them: "open Safari and look for, no, stop".
+pub fn is_called_off(ask: &str) -> bool {
+    let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | '।')).to_lowercase();
+    match lower.rsplit(|c: char| matches!(c, ',' | '.' | '!' | '?' | '।')).next() {
+        // "And when it asks, cancel" is a part of the request.
+        Some(last) => is_stop(last) && !last.contains("cancel") || matches!(last.trim(), "forget it" | "no forget it" | "leave it" | "no leave it"),
+        None => false,
     }
 }
 
@@ -152,6 +366,18 @@ fn site(name: &str) -> Option<Step> {
     Some(Step::new(Verb::OpenUrl, url))
 }
 
+/// Whether the site that `ask` ends with is named in full, so that no more of its name can come: "open
+/// YouTube", but not "open Google", which may become Google Docs. An address can always go on.
+pub fn is_whole(ask: &str, last: &Step, apps: &[String]) -> bool {
+    let longer = |all: &str, name: &str| all.len() > name.len() && all.to_lowercase().starts_with(name);
+    match SITES.iter().find(|(_, url)| *url == last.text.as_str()) {
+        Some((name, _)) => !bare(ask).contains('.') && !SITES.iter().any(|(n, _)| longer(n, name)) && !apps.iter().any(|a| longer(a, name)),
+        None => false,
+    }
+}
+
+const SEARCH: &str = "https://www.google.com/search?q=";
+
 /// "Google the weather in Delhi" is a search on the web. "Search for it" may mean the app in front.
 fn search(plain: &str) -> Option<Step> {
     // "Google Docs" is a name, and may be the answer to a question.
@@ -174,7 +400,7 @@ fn search(plain: &str) -> Option<Step> {
     if what.is_empty() || points(what) || what.contains(" and open ") || what.contains(" and click ") {
         return None;
     }
-    let mut url = String::from("https://www.google.com/search?q=");
+    let mut url = String::from(SEARCH);
     for b in what.bytes() {
         if b == b' ' {
             url.push('+');
@@ -208,7 +434,9 @@ fn open(what: &str, apps: &[String]) -> Option<Step> {
     if let Some(step) = site(what) {
         return Some(step);
     }
-    step::address(what).map(|url| Step::new(Verb::OpenUrl, &url))
+    // "Velofy.co slash work."
+    let spoken = what.replace(" slash ", "/");
+    step::address(if what.contains('.') { &spoken } else { what }).map(|url| Step::new(Verb::OpenUrl, &url))
 }
 
 // With the screen in view
@@ -637,18 +865,23 @@ pub fn is_browser(bundle: &str) -> bool {
     BROWSERS.iter().any(|b| bundle.starts_with(*b))
 }
 
+/// Whether a new tab is something that this app knows.
+pub fn has_tabs(bundle: &str) -> bool {
+    is_browser(bundle) || bundle == "com.apple.finder" || TERMINALS.contains(&bundle)
+}
+
 /// Keys that do this in the app in front, whatever is on the screen. "Undo" is not one of them,
 /// because it may mean what Fastdive did.
 fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
     let browser = is_browser(bundle);
     let finder = bundle == "com.apple.finder";
-    let tabs = browser || finder || TERMINALS.contains(&bundle);
+    let tabs = has_tabs(bundle);
     Some(match plain {
         "copy" => "cmd+c",
         "cut" => "cmd+x",
         "paste" | "paste it" | "paste here" | "paste it here" | "paste karo" | "paste kar do" => "cmd+v",
         "select all" | "select everything" => "cmd+a",
-        "new tab" | "open a new tab" | "open new tab" | "naya tab kholo" | "new tab kholo" if tabs => "cmd+t",
+        tab if tabs && is_tab(tab) => TAB,
         "close tab" | "close the tab" | "close this tab" | "tab band karo" | "tab band kar do" if tabs => "cmd+w",
         "next tab" | "go to the next tab" | "agla tab" if tabs => "ctrl+tab",
         "previous tab" | "go to the previous tab" | "pichla tab" if tabs => "ctrl+shift+tab",

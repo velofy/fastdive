@@ -32,6 +32,8 @@ final class Voice {
     /// After this many seconds of silence the words are read once more, and after `breath`
     /// seconds they may be all of them.
     private static let hush = 0.08, breath = 0.15
+    /// So often it reads the words once more while somebody speaks on. The live words come only about once a second.
+    private static let beat = 0.3
     /// Somebody begins to speak.
     @ObservationIgnored var onStart: (() -> Void)?
     /// It gets quiet, for a moment or for good. Only while `eager`.
@@ -41,6 +43,10 @@ final class Voice {
     /// The certain words at a short silence, which may be the end already. Only while `eager`.
     @ObservationIgnored var onPause: ((String) -> Void)?
     @ObservationIgnored var eager = false
+    /// The words of a second reading in the middle of speech. The last one can be cut in half. Only while `close`.
+    @ObservationIgnored var onRead: ((String) -> Void)?
+    /// Something in the words can be done before the person has said all of them.
+    @ObservationIgnored var close = false
     /// All words, once the person is quiet. They can be none.
     @ObservationIgnored var onEnd: ((String) -> Void)?
     @ObservationIgnored var onProblem: ((String) -> Void)?
@@ -236,7 +242,8 @@ final class Voice {
         let invited = asked != nil
         asked = nil
         u.onWords = { [weak self, unowned u] in
-            guard let self, self.now === u else { return }
+            // The live words are behind. Once all of them are certain, they would only seem to be new.
+            guard let self, self.now === u, u.sure == nil else { return }
             self.onWords?($0)
         }
         now = u
@@ -246,7 +253,9 @@ final class Voice {
         Task {
             while now === u {
                 try? await Task.sleep(for: .milliseconds(15))
-                guard now === u, !held else { continue }
+                guard now === u else { continue }
+                if close, u.looks(every: Self.beat) { read(u) { [self] in if close { onRead?($0) } } }
+                guard !held else { continue }
                 if u.over(after: pause) {
                     finish()
                 } else if eager, u.pauses(for: Self.hush) {
@@ -260,7 +269,19 @@ final class Voice {
     /// The recognizer is quick with a recording. So in a short silence it reads all of the sound
     /// once more, and the words are certain when the silence turns out to be the end.
     private func readAgain(_ u: Utterance) {
+        read(u) { [self] words in
+            // There are shorter silences in the middle of a word.
+            let left = Self.breath - Date().timeIntervalSince(sounded)
+            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+            guard now === u, u.agrees(on: words) else { return }
+            onPause?(words)
+        }
+    }
+
+    /// Reads all of the sound so far, beside the recognizer that goes on with the rest of it.
+    private func read(_ u: Utterance, then: @escaping @MainActor (String) async -> Void) {
         guard let language else { return }
+        let start = Date()
         ear?.again { [self] sound in
             Task {
                 let (all, feed) = AsyncStream<AnalyzerInput>.makeStream()
@@ -268,11 +289,11 @@ final class Voice {
                 feed.finish()
                 let copy = Utterance(Self.transcriber(language), all, names: names, patience: nil)
                 await copy.settle()
-                // There are shorter silences in the middle of a word.
-                let left = Self.breath - Date().timeIntervalSince(sounded)
-                if left > 0 { try? await Task.sleep(for: .seconds(left)) }
-                guard now === u, u.agrees(on: copy.text) else { return }
-                onPause?(copy.text)
+                u.looking = false
+                // A slow one can be over after the next one.
+                guard now === u, start > u.latest else { return }
+                u.latest = start
+                await then(copy.text)
             }
         }
     }
@@ -307,6 +328,11 @@ private final class Utterance {
     private var spoke = false
     private var sounded = Date()
     private var changed = Date()
+    /// When it was last read in the middle of speech, and whether that still goes on.
+    private var looked = Date.distantPast
+    var looking = false
+    /// When the last of these readings began that is over.
+    var latest = Date.distantPast
     /// The last sound before the silence in which the words were read again, and those words.
     private var pause: (after: Date, words: String?)?
 
@@ -347,6 +373,13 @@ private final class Utterance {
         if Date().timeIntervalSince(sounded) > pause { return true }
         // Only the room still makes a noise.
         return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5
+    }
+
+    /// Whether it is time to read the words of somebody who speaks on.
+    func looks(every beat: Double) -> Bool {
+        guard spoke, !looking, sounded > looked, Date().timeIntervalSince(looked) > beat else { return false }
+        (looked, looking) = (Date(), true)
+        return true
     }
 
     /// Whether a short silence begins, once for each.

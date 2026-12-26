@@ -181,9 +181,9 @@ pub fn after(request: &str, over: bool) -> String {
 }
 
 /// A request from the person, with the screen.
-pub fn ask(words: &str, picture: &[u8]) -> String {
+pub fn ask(words: &str, before: &[u8], now: &[u8]) -> String {
     let mut parts = Vec::new();
-    if !picture.is_empty() {
+    for picture in [before, now].iter().filter(|p| !p.is_empty()) {
         parts.push(json::object()
             .text("type", "image")
             .with("source", json::object()

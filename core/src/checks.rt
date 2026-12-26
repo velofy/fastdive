@@ -120,6 +120,18 @@ pub fn run() -> Vec<&'static str> {
     check(joined_requests_need_no_model(), "joined requests need no model");
     check(the_first_app_opens_at_once(), "the first app opens at once");
     check(the_first_app_waits_for_all_words(), "the first app waits for all words");
+    check(early_steps_are_certain(), "early steps are certain");
+    check(a_correction_wins(), "a correction wins");
+    check(what_is_left_is_known(), "what is left of a request is known");
+    check(the_first_steps_run_while_they_speak(), "the first steps run while they speak");
+    check(two_readings_have_to_agree(), "two readings have to agree");
+    check(nothing_runs_twice(), "nothing runs twice");
+    check(claude_sees_what_ran_early(), "Claude sees what ran early");
+    check(this_can_mean_the_screen_before(), "\"this\" can mean the screen before");
+    check(only_some_may_begin_early(), "only some may begin early");
+    check(stop_ends_what_began_early(), "stop ends what began early");
+    check(late_words_keep_the_guess(), "late words keep the guess");
+    check(a_page_comes_before_claude(), "a page comes before Claude");
     check(a_dead_session_comes_back(), "a dead session comes back");
     check(a_verdict_is_heard(), "a verdict is heard");
     check(a_verdict_finds_its_button(), "a verdict finds its button");
@@ -272,8 +284,19 @@ fn a_plain_click_needs_no_model() -> bool {
     soon = soon && t.last("see") && t.times("where") == 0;
     // A search may go on after a breath, so it waits as long as everything else.
     let mut w = Play::new("", "");
-    w.event("{\"type\":\"guess\",\"text\":\"google best pizza\"}");
-    soon && places && clicks && done && told && asked(&p) == 1 && quiet && runs && m.times("where") == 0 && asked(&m) == 1 && o.last("enough") && o.times("step") == 0 && w.times("enough") == 0 && w.times("see") == 0
+    w.event("{\"type\":\"apps\",\"names\":[\"Reddit Reader\"]}");
+    // So does an address, and a name that may be the start of a longer one.
+    for ask in ["google best pizza", "go to velofy.co", "go to github.com", "open Google", "open Reddit"].iter() {
+        w.event(&format!("{{\"type\":\"guess\",\"text\":\"{}\"}}", ask));
+    }
+    let mut site = Play::new("", "");
+    site.event("{\"type\":\"guess\",\"text\":\"open YouTube.\"}");
+    // Without a model for guesses it still knows this much, and asks nobody.
+    let mut n = Play::new("", "");
+    n.event("{\"type\":\"guess\",\"text\":\"open YouTube\",\"plain\":true}");
+    n.event("{\"type\":\"guess\",\"text\":\"what is on my screen\",\"plain\":true}");
+    let names = site.last("enough") && n.last("enough") && n.times("see") == 0;
+    names && soon && places && clicks && done && told && asked(&p) == 1 && quiet && runs && m.times("where") == 0 && asked(&m) == 1 && o.last("enough") && o.times("step") == 0 && w.times("enough") == 0 && w.times("see") == 0
 }
 
 fn a_plain_click_is_weighed() -> bool {
@@ -1797,6 +1820,420 @@ fn the_first_app_waits_for_all_words() -> bool {
     let mut r = start();
     r.event("{\"type\":\"stop\"}");
     quiet && opens && once && q.times("step") == 0 && r.times("step") == 0
+}
+
+// While the person still speaks
+
+/// The steps that could run after these words, in short.
+fn begins(said: &str) -> String {
+    let apps = ["Safari", "Google Chrome", "Notes", "Numbers"].iter().map(|a| String::from(*a)).collect::<Vec<String>>();
+    let steps = quick::early(said, &apps);
+    steps.iter().map(|s| if s.verb == Verb::Scroll { "scroll" } else { s.text.as_str() }).collect::<Vec<&str>>().join(" ")
+}
+
+/// Most of these are readings of a recorded voice, a third of a second apart.
+fn early_steps_are_certain() -> bool {
+    let is = |said: &str, steps: &str| begins(said) == steps;
+    // The last word of a reading can be cut in half, so nothing counts before the next request begins.
+    let grows = is("open Safari", "") && is("open Safari and.", "") && is("open Safari and go", "Safari") && is("Open Safari and go to Guitar.", "Safari") && is("open Safari, and go to GitHub.", "Safari")
+        && is("open Safari and go to github.com and", "Safari") && is("open Safari and go to github.com and then", "Safari") && is("open Safari and go to github.com and then look", "Safari https://github.com")
+        && is("Open Safari. Go to github.com, look for the price", "Safari https://github.com");
+    let more = is("open Notes and Numbers", "") && is("open Notes and number", "") && is("open YouTube and play some", "https://www.youtube.com") && is("go to github.com slash pricing and tell me", "https://github.com/pricing")
+        && is("scroll down and cl.", "") && is("scroll down and click on.", "scroll") && is("Safari Kholo aur guitar", "Safari") && is("chrome kholo aur nahi", "") && is("and open Notes and write", "Notes");
+    // An address opens in a tab of its own, and what needs the page waits for it.
+    let tabs = is("Open a new tablet.", "") && is("Open a new tab and go.", "") && is("Open a new tab and go to Wikipedia.", "") && is("Open a new tab and go to Wikipedia.org and final.", "")
+        && is("Open a new tab and go to Wikipedia.org and find the.", "https://wikipedia.org") && is("open a new tab and write", "cmd+t") && is("go to github.com and scroll down and click", "https://github.com");
+    // These change something, may go on, or mean something else.
+    let never = ["volume up and open Safari and go", "send it and open Safari and go", "google flights to Delhi and tell me", "open report.pdf and tell me", "close the tab and open Safari and go", "click Save and go to github.com and look",
+        "write open Safari and go to github.com", "quit Safari and open Notes and write", "open the last mail and read it", "open it and tell me", ""];
+    grows && more && tabs && never.iter().all(|s| is(s, ""))
+}
+
+/// Also as a recognizer writes them.
+fn a_correction_wins() -> bool {
+    ["open Safari, no, Chrome, and go to github.com", "open safari no chrome and go to github", "open safarino, chrome, and go to github.com", "open Safari now and", "Open Safari and no wait.", "open Safari and NoWait open chrome and search",
+        "open Safari and, no, open Chrome", "open Safari, I mean Chrome", "open Safari, make that Chrome", "open Safari. Hold on, open Chrome", "open Safari or Chrome and go", "open Safari and actually open Chrome", "Don't open Safari and close this window", "do not open Safari and go", "never open Safari and go", "If I open Safari and go to GitHub.com, will it load?",
+        "she said open Safari and go to github.com", "tell her to open Safari and go to github.com", "I open Safari and go", "why does open Safari and go", "Safari mat kholo aur Notes kholo"]
+        .iter()
+        .all(|s| begins(s).is_empty())
+        && quick::is_called_off("open Safari and go to github.com. No, stop.") && quick::is_called_off("open Safari and look for the, never mind") && !quick::is_called_off("open Music and play Never Mind") && !quick::is_called_off("open Notes and write stop") && !quick::is_called_off("open Safari and find my order, and when it asks, cancel")
+}
+
+fn what_is_left_is_known() -> bool {
+    let apps = vec![String::from("Safari"), String::from("Notes")];
+    let done = quick::early("open Safari and go to github.com and look", &apps);
+    let left = |ask: &str| quick::after(ask, &done, &apps);
+    let is = |ask: &str, count: usize, rest: &str| left(ask) == (count, String::from(rest));
+    done.len() == 2 && is("Open Safari and go to github.com/ and then look for the price.", 2, "look for the price") && is("Open Safari, go to www.github.com, and look", 2, "look") && is("open Safari and go to gitlab.com and look", 1, "go to gitlab.com and look")
+        && is("open Notes", 0, "open notes") && is("open Safari and go to github.com and", 2, "") && quick::hopes("", &[], &apps) && quick::hopes("open Saf", &[], &apps) && quick::hopes("safari", &[], &apps)
+        && !quick::hopes("open Safari and go to gitlab", &done, &apps) && quick::hopes("open Safari and go to github.com and", &done, &apps) && !quick::hopes("open Safari and go to github.com and look for the", &done, &apps)
+        && !quick::hopes("what is on my", &[], &apps) && !quick::hopes("write a list with milk", &[], &apps) && !quick::hopes("volume up", &[], &apps)
+}
+
+/// Somebody speaks, and it may begin early unless `more` says something else.
+struct Speaks {
+    p: Play,
+    more: &'static str,
+}
+
+impl Speaks {
+    fn new(more: &'static str) -> Speaks {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}");
+        p.event("{\"type\":\"listen\"}");
+        Speaks { p, more }
+    }
+
+    /// These are all the words so far, read again.
+    fn read(&mut self, text: &str) {
+        self.p.event(&format!("{{\"type\":\"heard\",\"read\":true,\"early\":true,\"text\":\"{}\"{}}}", text, self.more));
+        self.looks();
+    }
+
+    /// Before the first step it looks at what is in front.
+    fn looks(&mut self) {
+        if self.p.last("see") && self.p.times("see") == 1 {
+            self.p.screen(CHAT, NODES);
+        }
+    }
+
+    fn live(&mut self, text: &str) {
+        self.p.event(&format!("{{\"type\":\"heard\",\"early\":true,\"text\":\"{}\"{}}}", text, self.more));
+        self.looks();
+    }
+
+    /// The step that waits is weighed in Notes, and done.
+    fn step(&mut self) {
+        self.p.here(NOTES, "");
+        self.p.ok();
+    }
+
+    fn says(&mut self, what: &str, text: &str, since: u64) {
+        self.p.event(&format!("{{\"type\":\"{}\",\"text\":\"{}\",\"since\":{}}}", what, text, since));
+    }
+
+    fn labels(&self) -> String {
+        self.p.done.iter().filter(|v| v.get("do").str() == "step").map(|v| v.get("label").str()).collect::<Vec<&str>>().join(", ")
+    }
+}
+
+const PRICE: &str = "open Safari and go to github.com and look for the price";
+
+/// Both steps of `PRICE`, while the person still speaks.
+fn opened() -> Speaks {
+    let mut s = Speaks::new("");
+    s.read("open Safari");
+    s.read("open Safari and go");
+    s.step();
+    s.read("open Safari and go to github.com");
+    s.read("open Safari and go to github.com and look");
+    s.step();
+    s
+}
+
+fn the_first_steps_run_while_they_speak() -> bool {
+    let mut s = Speaks::new("");
+    s.read("open Safari");
+    let closely = s.p.newest("closely").get("ok").is_true();
+    let waits = s.p.times("where") == 0;
+    s.read("open Safari and go");
+    let weighs = s.p.last("where") && s.p.times("step") == 0;
+    s.p.here(NOTES, "");
+    let opens = s.p.last("step") && s.labels() == "Open Safari";
+    // The next one is certain before the first is done, so it follows at once.
+    s.read("open Safari and go to github.com");
+    s.read("open Safari and go to github.com and look");
+    let turn = s.p.times("where") == 1;
+    s.p.ok();
+    let follows = s.p.times("where") == 2;
+    s.step();
+    // Nothing else can become a step, so the words are read less closely.
+    s.read("open Safari and go to github.com and look for the");
+    let done = s.labels() == "Open Safari, Open github.com" && !s.p.newest("closely").get("ok").is_true();
+    closely && waits && weighs && opens && turn && follows && done && asked(&s.p) == 0 && s.p.times("begin") + s.p.times("mood") + s.p.times("done") == 0
+}
+
+fn two_readings_have_to_agree() -> bool {
+    // The live words come in one piece, so many of them prove no more than one.
+    let mut a = Speaks::new("");
+    a.live("open Safari and");
+    a.live("open Safari and go");
+    a.live("open Safari and go to");
+    let alone = a.p.times("where") == 0;
+    a.read("open Safari and go to");
+    // The first reading heard something else.
+    let mut b = Speaks::new("");
+    b.read("open notes");
+    b.read("open Safari and go");
+    let differs = b.p.times("where") == 0;
+    b.read("open Safari and go to");
+    // Claude has begun with words that were not all, while it weighs the step.
+    let mut e = Speaks::new("");
+    e.read("open Safari");
+    e.read("open Safari and go");
+    e.says("guess", "open Safari and go", 0);
+    e.read("open Safari and go to");
+    e.p.here(NOTES, "");
+    let goes = e.p.times("step") == 1;
+    e.p.ok();
+    // At a silence the words are certain.
+    let mut c = Speaks::new(",\"still\":true");
+    c.read("open Safari and go");
+    // The words change while it weighs the step.
+    let mut d = Speaks::new("");
+    d.read("open Safari");
+    d.read("open Safari and go");
+    d.read("open Notes and go");
+    d.p.here(NOTES, "");
+    goes && e.p.times("see") == 1 && alone && a.p.last("where") && differs && b.p.last("where") && c.p.last("where") && d.p.times("step") == 0
+}
+
+fn nothing_runs_twice() -> bool {
+    // All that is left is plain too.
+    let mut p = opened();
+    p.says("ask", "Open Safari, and go to github.com, and scroll down.", 900);
+    let rest = p.p.last("step") && p.labels() == "Open Safari, Open github.com, Scroll down";
+    p.p.ok();
+    let ends = p.p.last("done") && asked(&p.p) == 0;
+    // The words end while the first step is under way.
+    let mut q = Speaks::new("");
+    q.read("open Safari");
+    q.read("open Safari and go");
+    q.p.here(NOTES, "");
+    q.says("ask", "open Safari and go to github.com", 0);
+    let waits = q.p.times("step") == 1 && q.p.times("halt") == 0;
+    q.p.ok();
+    let goes = q.labels() == "Open Safari, Open github.com";
+    q.p.ok();
+    // Claude begins with the same address all the same.
+    let mut c = opened();
+    c.says("ask", PRICE, 900);
+    c.p.screen(CHAT, NODES);
+    c.p.call("act", "{\"steps\":[{\"do\":\"open_url\",\"text\":\"https://www.github.com/\"},{\"do\":\"click\",\"id\":1}]}");
+    c.p.here(CHAT, "");
+    let once = c.labels() == "Open Safari, Open github.com, Click New Note";
+    // The next request is one of its own, also when it says the same.
+    let mut n = opened();
+    n.says("ask", "Open Safari and go to github.com and scroll down", 900);
+    n.p.ok();
+    n.p.event("{\"type\":\"ask\",\"text\":\"open Safari and scroll down\"}");
+    // They go on with a request that it was at already.
+    let mut m = Speaks::new("");
+    m.p.event("{\"type\":\"ask\",\"text\":\"open Safari and scroll down\"}");
+    m.p.ok();
+    m.p.event("{\"type\":\"stop\",\"talk\":true}");
+    m.p.event("{\"type\":\"listen\",\"more\":true}");
+    m.p.event("{\"type\":\"ask\",\"text\":\"open Safari and scroll down and scroll up\"}");
+    m.p.ok();
+    m.p.ok();
+    let more = m.labels() == "Open Safari, Scroll down, Scroll down, Scroll up";
+    more && rest && ends && waits && goes && q.p.last("done") && once && n.labels() == "Open Safari, Open github.com, Scroll down, Open Safari"
+}
+
+fn claude_sees_what_ran_early() -> bool {
+    let mut s = opened();
+    s.says("guess", "open Safari and go to github.com and look for the", 100);
+    // The page needs a moment after its step, less the time that the person went on speaking.
+    let sees = s.p.last("see") && s.p.newest("see").get("settle").uint().is_some_and(|ms| ms > 0 && ms < 450) && s.p.times("guessing") == 1;
+    s.p.screen(CHAT, NODES);
+    let told = sent(&s.p).contains("did the start of this request already: Open Safari, Open https://github.com. The screen shows it") && sent(&s.p).ends_with("Request: open Safari and go to github.com and look for the");
+    // They go on, so that was too early. The next words still know what is done.
+    s.says("ask", PRICE, 2000);
+    let later = s.p.newest("see").get("settle").uint() == Some(0);
+    s.p.screen(CHAT, NODES);
+    let again = sent(&s.p).contains("did the start of this request already") && sent(&s.p).ends_with(&format!("Request: {}", PRICE)) && s.p.times("step") == 2;
+    // A guess in the middle of a step waits for it.
+    let mut g = Speaks::new("");
+    g.read("open Notes");
+    g.read("open Notes and write");
+    g.p.here(CHAT, "");
+    g.says("guess", "open Notes and write milk", 0);
+    let waits = g.p.times("see") == 1;
+    g.p.ok();
+    let then = g.p.last("see");
+    g.p.screen(NOTES, NODES);
+    g.says("ask", "Open Notes and write milk.", 700);
+    let one = asked(&g.p) == 1 && g.labels() == "Open Notes" && g.p.times("begin") == 1;
+    // They were heard wrong.
+    let mut w = Speaks::new("");
+    w.read("open Notes");
+    w.read("open Notes and go");
+    w.step();
+    w.says("ask", "look at the clocks and go home", 900);
+    w.p.screen(NOTES, NODES);
+    let wrong = sent(&w.p).contains("you also did this: Open Notes. In the end they said something else") && !sent(&w.p).contains("already");
+    // A plain click on the new page needs no Claude, and never lands on the old one.
+    let mut c = opened();
+    c.says("ask", "open Safari and go to github.com and click New Note", 900);
+    let n = c.p.n();
+    c.p.event(&format!("{{\"type\":\"screen\",\"n\":{},{},\"w\":1000,\"h\":800,\"pw\":500,\"busy\":true,\"nodes\":{}}}", n, CHAT, NODES));
+    let loads = c.p.last("see");
+    c.p.screen(CHAT, NODES);
+    c.p.here(CHAT, "");
+    sees && told && later && again && waits && then && one && wrong && loads && c.p.newest("step").get("label").str() == "Click New Note" && asked(&c.p) == 0
+}
+
+/// "Open Notes and write down this price": when Claude looks, the price is no longer in front.
+fn this_can_mean_the_screen_before() -> bool {
+    let goes = |more: &str, front: &str| {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}");
+        p.event("{\"type\":\"listen\"}");
+        for text in ["open Notes", "open Notes and write"].iter() {
+            p.event(&format!("{{\"type\":\"heard\",\"read\":true,\"early\":true,\"text\":\"{}\"}}", text));
+        }
+        // It looks as soon as such a step seems to come, and does not take it before.
+        let looks = p.times("see") == 1 && p.times("where") == 0;
+        p.screen(front, NODES);
+        p.here(front, "");
+        p.ok();
+        p.event(&format!("{{\"type\":\"ask\",\"since\":900,\"text\":\"open Notes and write {}\"}}", more));
+        p.screen(NOTES, "[]");
+        let pictures = p.lines.last().map_or(0, |l| json::write(l).matches("\"image\"").count());
+        (looks, pictures, sent(&p))
+    };
+    let (looks, two, this) = goes("down this price", CHAT);
+    let (_, one, milk) = goes("milk", CHAT);
+    let (_, none, vault) = goes("down this password", "\"app\":\"1Password\",\"bundle\":\"com.1password.1password\",\"window\":\"Bank\"");
+    looks && two == 2 && this.contains("(Before that, this was in front, and the first picture shows it.") && this.contains("App: Slack. Window: \"general\".\n1 button \"New Note\"") && this.contains("App: Notes. Window: \"Notes\".")
+        && one == 1 && milk.contains("(Before that, Slack with the window \"general\" was in front.)") && !milk.contains("New Note")
+        && none == 1 && !vault.contains("Before that") && !vault.contains("Bank")
+}
+
+fn only_some_may_begin_early() -> bool {
+    let tries = |more: &'static str, before: &str, ask: &str| {
+        let mut s = Speaks::new(more);
+        if !before.is_empty() {
+            s.p.event(before);
+        }
+        s.read(ask);
+        s.read(ask);
+        s.p.here("\"app\":\"Notes\",\"bundle\":\"com.apple.Notes\",\"window\":\"Notes\"", "");
+        s.p.times("step")
+    };
+    let both = "open Safari and go to github.com and look";
+    // The app says that it may not: a film, a call, focus mode, or a person who wants to be asked.
+    let not = tries(",\"early\":false", "", both) == 1 && {
+        let mut s = Speaks::new("");
+        for _ in 0..2 {
+            s.p.event(&format!("{{\"type\":\"heard\",\"read\":true,\"early\":false,\"text\":\"{}\"}}", both));
+        }
+        s.p.times("where") == 0 && s.p.times("closely") == 0
+    };
+    // They always want to be asked in this app.
+    let strict = tries("", "{\"type\":\"strict\",\"apps\":[\"com.apple.Notes\"],\"sites\":[]}", both) == 0;
+    // Notes has no tabs, so Claude decides what a new one is.
+    let tab = tries("", "", "open a new tab and write") == 0 && {
+        let mut s = Speaks::new("");
+        s.read("open a new tab");
+        s.read("open a new tab and write");
+        s.p.here("\"app\":\"Safari\",\"bundle\":\"com.apple.Safari\",\"window\":\"Velofy\"", "");
+        s.p.newest("step").get("key").str() == "t"
+    };
+    // Nobody speaks to it.
+    let mut idle = Play::new("", "");
+    idle.event("{\"type\":\"apps\",\"names\":[\"Safari\"]}");
+    for _ in 0..2 {
+        idle.event(&format!("{{\"type\":\"heard\",\"read\":true,\"early\":true,\"text\":\"{}\"}}", both));
+    }
+    not && strict && tab && idle.times("where") == 0
+}
+
+fn stop_ends_what_began_early() -> bool {
+    // It is under way when the person leaves.
+    let mut s = Speaks::new("");
+    s.read("open Safari and go");
+    s.read("open Safari and go to github.com and look");
+    s.p.here(NOTES, "");
+    let late = s.p.n();
+    s.p.event("{\"type\":\"stop\"}");
+    let halts = s.p.times("halt") == 1;
+    s.p.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":true}}", late));
+    s.read("open Safari and go to github.com and look for");
+    let quiet = s.labels() == "Open Safari" && s.p.times("where") == 1;
+    // It is still being weighed.
+    let mut w = Speaks::new("");
+    w.read("open Safari and go");
+    w.read("open Safari and go to");
+    let n = w.p.n();
+    w.p.event("{\"type\":\"stop\"}");
+    w.p.event(&format!("{{\"type\":\"here\",\"n\":{},{}}}", n, NOTES));
+    // They take it back with their last words.
+    let mut t = opened();
+    t.says("ask", "open Safari and go to github.com and look for, no, stop", 900);
+    let back = t.p.last("stopped") && t.p.times("step") == 2 && asked(&t.p) == 0;
+    // A guess goes too.
+    let mut g = opened();
+    g.says("guess", PRICE, 900);
+    g.p.screen(CHAT, NODES);
+    g.p.event("{\"type\":\"stop\"}");
+    g.p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    // The work that they spoke into is not forgotten.
+    let mut p = Speaks { p: at_work("write a list"), more: "" };
+    p.p.event("{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}");
+    p.p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.p.event("{\"type\":\"listen\"}");
+    p.read("open Safari and go");
+    p.read("open Safari and go to");
+    p.step();
+    p.p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.p.event("{\"type\":\"resume\"}");
+    p.p.screen(NOTES, NODES);
+    let goes_on = sent(&p.p).contains("Request: write a list") && !sent(&p.p).contains("still talking");
+    halts && quiet && w.p.times("step") == 0 && back && g.p.times("step") == 2 && goes_on
+}
+
+/// The live words come about once a second, a word at a time, so some come when the person is done.
+fn late_words_keep_the_guess() -> bool {
+    let mut s = Speaks::new("");
+    s.p.event("{\"type\":\"guess\",\"text\":\"write a list with milk\"}");
+    s.p.screen(NOTES, NODES);
+    for text in ["write", "write a list with", "write a list with mill"].iter() {
+        s.live(text);
+    }
+    let kept = asked(&s.p) == 1 && s.p.lines.iter().all(|l| !json::write(l).contains("interrupt"));
+    s.p.event("{\"type\":\"ask\",\"text\":\"Write a list with milk.\"}");
+    let one = asked(&s.p) == 1;
+    // A reading is as good as the guess.
+    let mut r = Speaks::new("");
+    r.p.event("{\"type\":\"guess\",\"text\":\"write a list with milk\"}");
+    r.p.screen(NOTES, NODES);
+    r.read("write a list with silk");
+    kept && one && r.p.lines.iter().any(|l| json::write(l).contains("interrupt"))
+}
+
+/// All the words come at once, and the rest of them needs the page.
+fn a_page_comes_before_claude() -> bool {
+    let start = |more: &str| {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}");
+        p.event(&format!("{{\"type\":\"ask\",\"text\":\"{}\"{}}}", PRICE, more));
+        p
+    };
+    let mut p = start("");
+    p.screen(CHAT, NODES);
+    p.here(NOTES, "");
+    p.ok();
+    p.here(CHAT, "");
+    p.ok();
+    let looks = p.times("step") == 2 && p.last("see") && p.newest("see").get("settle").uint() == Some(450) && asked(&p) == 0;
+    p.screen(CHAT, NODES);
+    let told = sent(&p).contains("Open Safari, Open https://github.com") && asked(&p) == 1;
+    // It does not open, so Claude finds a way.
+    let mut f = start("");
+    f.screen(CHAT, NODES);
+    f.here(NOTES, "");
+    let n = f.n();
+    f.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":false,\"why\":\"no\"}}", n));
+    f.screen(CHAT, NODES);
+    let fails = sent(&f).contains("(Open Safari did not work: no.)") && f.times("step") == 1 && !sent(&f).contains("already");
+    // Stop counts between the two.
+    let mut s = start("");
+    s.screen(CHAT, NODES);
+    s.here(NOTES, "");
+    s.event("{\"type\":\"stop\"}");
+    s.ok();
+    looks && told && fails && s.last("stopped") && s.times("step") == 1 && start(",\"careful\":true").times("where") == 0 && start(",\"show\":true").times("where") == 0
 }
 
 // Yes and no to what is on the screen

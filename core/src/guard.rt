@@ -4,6 +4,9 @@
 //! safe: these rules decide.
 //! Each step is weighed against what is in front of the person at that moment, not against
 //! the list that Claude read a second ago.
+//! The steps that run while the person still speaks come from their words alone, and never from a
+//! page. They are weighed here too, and only everyday ones run. One that needs a question waits
+//! until the words are complete. See `quick::early`.
 use crate::json::Value;
 use crate::name;
 use crate::quick;
