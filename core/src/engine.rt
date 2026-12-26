@@ -9,6 +9,7 @@ use crate::quick;
 use crate::screen::{Screen, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
 use crate::talk;
+use crate::undo::{self, Next, Undo, Wanted};
 use crate::wire::{self, Reader, Reply, Said};
 use crate::words;
 
@@ -52,6 +53,8 @@ enum See {
     Proof,
     After,
     Look,
+    /// For "undo that". See `unwind`.
+    Undo,
 }
 
 /// A tool call. Its steps start while Claude is still writing the rest of them.
@@ -181,6 +184,8 @@ pub struct Engine {
     notes: Vec<String>,
     /// The request that it was at when the person spoke to it. It is not forgotten.
     pending: Option<String>,
+    /// What it did lately, and how to take it back.
+    undo: Undo,
 }
 
 impl Engine {
@@ -230,6 +235,7 @@ impl Engine {
             reads: 0,
             notes: Vec::new(),
             pending: None,
+            undo: Undo::new(),
         }
     }
 
@@ -285,11 +291,15 @@ impl Engine {
                     self.cut(v.get("cut").str());
                 }
                 self.open = v.get("open").is_true();
+                self.undo.asks(&v);
                 self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "guess" => {
                 self.cut(v.get("cut").str());
                 self.open = v.get("open").is_true();
+                if !self.undo.is_on() {
+                    self.undo.asks(&v);
+                }
                 self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "heard" if self.held && !words::same(v.get("text").str().trim(), &self.asked) => self.drop_guess(),
@@ -310,6 +320,8 @@ impl Engine {
             "here" if current => self.placed(&v),
             "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
             "answer" if current => self.answered(v.get("yes").is_true()),
+            // What the person dictated comes after all that it did.
+            "dictated" => self.undo.forget(),
             "did" => self.did(),
             "wiped" => self.wiped(),
             _ => {}
@@ -359,6 +371,7 @@ impl Engine {
     fn forget(&mut self) {
         if !self.active && !self.waiting {
             self.notes.clear();
+            self.undo.forget();
         }
     }
 
@@ -410,7 +423,7 @@ impl Engine {
                 return;
             }
         }
-        if !free || text.is_empty() || quick::is_stop(text) || self.wipes(text) {
+        if !free || text.is_empty() || quick::is_stop(text) || self.wipes(text) || undo::said(text) != undo::Said::Other {
             return;
         }
         self.begin(text, show, careful);
@@ -440,6 +453,7 @@ impl Engine {
         self.begin(&text, show, careful);
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
+        self.undo.goes_on();
         self.notes.push(String::from("(You were at this request already when the user spoke. See what is done, and do the rest.)"));
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         self.think();
@@ -473,6 +487,7 @@ impl Engine {
         self.asked = String::from(text);
         self.show = show || quick::is_lesson(text);
         self.careful = careful;
+        self.undo.begins();
         self.plain = None;
         self.ahead = false;
         self.tried = false;
@@ -526,6 +541,9 @@ impl Engine {
             self.finish(true, "");
             return;
         }
+        if !self.show && self.takes_back() {
+            return;
+        }
         if !self.show && !careful {
             self.quick = quick::steps(text, &self.apps);
             if let Some(step) = self.quick.first().cloned() {
@@ -548,6 +566,63 @@ impl Engine {
             self.run(self.turn, &step, "", None);
             // Claude has done nothing yet.
             self.ran = 0;
+        }
+    }
+
+    /// "Undo that." Whether the words are about what it did, so that no model has to think about them.
+    fn takes_back(&mut self) -> bool {
+        match self.undo.wanted(&self.asked, self.pending.as_deref(), self.drawn) {
+            Wanted::No => return false,
+            Wanted::Ask(note) => {
+                self.notes.push(note);
+                return false;
+            }
+            Wanted::Look => {
+                self.pending = None;
+                self.mood("working");
+                self.see(See::Undo, 0, 0);
+            }
+            Wanted::Say(words) => self.close(&words),
+            Wanted::Wipe(words) => {
+                self.wipe();
+                self.wiped();
+                self.close(&words);
+            }
+        }
+        true
+    }
+
+    /// Ends an undo with these words. What was interrupted for it does not go on.
+    fn close(&mut self, words: &str) {
+        self.pending = None;
+        self.speak(words);
+        self.finish(true, words);
+    }
+
+    /// After a look at what is back by now, it takes back more, or says how things are.
+    fn unwind(&mut self, screen: Screen, tries: u32) {
+        self.undo.saw(&screen, self.turn);
+        let next = self.undo.next(&screen, tries);
+        self.screen = Some(screen);
+        match next {
+            Next::Look => self.see(See::Undo, 110, tries + 1),
+            Next::Say(words) => {
+                self.notes.push(format!("(Before this, the user asked \"{}\". You did that, and said \"{}\".)", self.asked, words));
+                self.close(&words);
+            }
+            Next::Ask(note) => {
+                self.notes.push(note);
+                self.tried = true;
+                self.think();
+            }
+            Next::Do(steps) => {
+                let mut call = Call::new(self.turn, String::new(), String::from("act"));
+                call.steps = steps.into_iter().map(Ok).collect();
+                call.own = true;
+                self.calls.push(call);
+                self.mood("working");
+                self.advance();
+            }
         }
     }
 
@@ -578,6 +653,13 @@ impl Engine {
             _ => return,
         };
         self.doing = Doing::Nothing;
+        if why == See::Undo {
+            self.unwind(screen, tries);
+            return;
+        }
+        if why == See::Ask {
+            self.undo.saw(&screen, self.turn);
+        }
         if why == See::Ask && !self.tried && !self.wondered && !self.show && !self.careful {
             // The page may still load: a plain step does not depend on the rest of it.
             if let Some(step) = quick::on_screen(&self.asked, &screen) {
@@ -610,6 +692,7 @@ impl Engine {
             return;
         }
         self.before = print;
+        self.undo.saw(&screen, self.turn);
         let list = screen.describe();
         let picture = if screen.is_private() { &[] } else { picture };
         self.screen = Some(screen);
@@ -665,7 +748,13 @@ impl Engine {
 
     /// The plain step is done, or it was not so plain after all and Claude takes over.
     fn taken(&mut self) {
+        let settle = self.calls.first().map_or(0, settle);
         let call = self.calls.remove(0);
+        if self.undo.is_on() {
+            self.undo.did(call.next, call.failed.is_some());
+            self.see(See::Undo, settle, 0);
+            return;
+        }
         let label = match call.steps.first() {
             Some(Ok(step)) => label(step, ""),
             _ => String::new(),
@@ -763,6 +852,10 @@ impl Engine {
             "look" => self.zoom(),
             "routine" | "job" | "agents" => {
                 let with = json::object().text("name", &call.name).text("text", &json::write(&call.input));
+                let what = call.input.get("do").str();
+                if matches!(what, "add" | "remove" | "pause" | "resume" | "start" | "stop") {
+                    self.undo.used(self.turn, &self.asked, &format!("{} {} \"{}\"", call.name, what, words::clip(call.input.get("name").str(), 60)), false);
+                }
                 self.request("tool", with, Doing::Tooling);
             }
             _ => {
@@ -865,7 +958,9 @@ impl Engine {
             Some(s) => s,
             None => return,
         };
-        let moved_on = step.has_place() && screen.bundle != here.bundle;
+        // An undo by keys would hit whatever is in front.
+        let strays = self.undo.is_on() && step.verb == Verb::Key && (screen.bundle != here.bundle || screen.window != here.window);
+        let moved_on = strays || (step.has_place() && screen.bundle != here.bundle);
         let listed = match screen.target(step.id, step.at) {
             Some(t) => Named { role: t.role, name: t.name.clone(), secret: t.secret },
             None => Named { role: "", name: String::new(), secret: false },
@@ -911,6 +1006,7 @@ impl Engine {
                 (Some(x), Some(y), Some(w), Some(h)) => Some((x.num().unwrap_or(0.0), y.num().unwrap_or(0.0), w.num().unwrap_or(0.0), h.num().unwrap_or(0.0))),
                 _ => None,
             };
+            self.undo.agreed(if weight.risk < guard::GRAVE { "" } else { &weight.question });
             self.run(turn, &step, &listed.name, live);
             return;
         }
@@ -1024,6 +1120,12 @@ impl Engine {
             }
         }
         self.ran += 1;
+        if !step.back.is_empty() {
+            with = with.with("back", Value::Bool(true));
+        }
+        // The steps of a plain request come without a look, so the last screen says nothing about them.
+        let seen = if self.quick.is_empty() { self.screen.as_ref() } else { None };
+        self.undo.ran(self.turn, &self.asked, step, &label(step, listed), seen);
         self.request("step", with, Doing::Stepping);
     }
 
@@ -1032,6 +1134,7 @@ impl Engine {
             return;
         }
         self.doing = Doing::Nothing;
+        self.undo.stepped(ok);
         if self.ahead {
             // Claude opens the app itself, so nothing is lost when this did not work.
             self.ahead = false;
@@ -1099,6 +1202,9 @@ impl Engine {
             self.ran += 1;
             match drawing {
                 Some((points, d)) => {
+                    if !points {
+                        self.undo.used(self.turn, &self.asked, "Draw on the screen", true);
+                    }
                     self.pointed = self.pointed || points;
                     self.drawn = self.drawn || !points;
                     self.tell("draw", d);
@@ -1238,6 +1344,7 @@ impl Engine {
 
     /// Drops everything under way, quietly.
     fn halt(&mut self) {
+        self.undo.stop();
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
         self.stopped = true;
         self.serial += 1;
@@ -1292,6 +1399,7 @@ impl Engine {
             return;
         }
         self.pending = None;
+        self.undo.stop();
         self.doing = Doing::Nothing;
         self.stopped = true;
         self.wondered = text.trim().ends_with('?');
@@ -1552,6 +1660,9 @@ fn verb(v: Verb) -> &'static str {
 
 /// The step in a few words, for the person.
 fn label(step: &Step, name: &str) -> String {
+    if !step.back.is_empty() {
+        return step.back.clone();
+    }
     let name = words::clip(name, 32);
     let on = |verb: &str| if name.is_empty() { String::from(verb) } else { format!("{} {}", verb, name) };
     match step.verb {

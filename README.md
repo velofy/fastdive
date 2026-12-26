@@ -110,6 +110,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
 | "Highlight the dates and number the steps" | marks the words themselves, with a highlighter, numbers, ticks, stars or brackets. Drawings stay on what they point at when you scroll or move the window. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
+| "Undo that", "put it back" | takes back what it did last, leaves alone what you have changed since, and says what is back and what isn't. |
 
 **Change it by saying so**
 

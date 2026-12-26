@@ -17,6 +17,7 @@ use crate::screen::Screen;
 use crate::step::{self, Keys, Verb};
 use crate::talk::{self, Answer, Nod, Report};
 use crate::tour::{self, Said};
+use crate::undo;
 use crate::wire::Reader;
 use crate::words;
 
@@ -131,6 +132,29 @@ pub fn run() -> Vec<&'static str> {
     check(only_questions_are_read_out(), "only questions are read out");
     check(a_place_can_always_ask(), "a place can always ask");
     check(strict_places_are_heard(), "strict places are heard");
+    check(undo_is_all_of_the_words(), "undo is all of the words");
+    check(undo_puts_back_a_form(), "undo puts back a form");
+    check(undo_leaves_what_the_person_changed(), "undo leaves what the person changed");
+    check(undo_puts_back_choices_and_ticks(), "undo puts back choices and ticks");
+    check(undo_takes_back_words_in_a_document(), "undo takes back words in a document");
+    check(undo_stops_where_the_persons_words_begin(), "undo stops where the person’s words begin");
+    check(undo_says_what_was_sent_is_sent(), "undo says what was sent is sent");
+    check(undo_presses_what_the_app_offers(), "undo presses what the app offers");
+    check(undo_can_be_stopped_in_the_middle(), "undo can be stopped in the middle");
+    check(undo_twice_goes_one_further_back(), "undo twice goes one further back");
+    check(undo_with_nothing_to_undo(), "undo with nothing to undo");
+    check(undo_finds_no_window(), "undo finds no window");
+    check(undo_can_mean_their_own_work(), "undo can mean their own work");
+    check(undo_closes_only_an_untouched_page(), "undo closes only an untouched page");
+    check(undo_leaves_an_app_open(), "undo leaves an app open");
+    check(undo_on_the_phone_is_for_their_own(), "undo on the phone is for their own");
+    check(undo_never_keeps_a_password(), "undo never keeps a password");
+    check(undo_asks_in_strict_places(), "undo asks in strict places");
+    check(undo_hands_over_what_is_not_plain(), "undo hands over what is not plain");
+    check(undo_is_soon_forgotten(), "undo is soon forgotten");
+    check(undo_turns_the_sound_back(), "undo turns the sound back");
+    check(undo_shows_no_old_text(), "undo shows no old text");
+    check(undo_breaks_into_a_request(), "undo breaks into a request");
     failed
 }
 
@@ -2261,4 +2285,571 @@ fn agents_are_followed() -> bool {
         && !ran.get("mark").str().is_empty()
         && ran.get("mark").str() == read("PermissionRequest", call).get("mark").str()
         && ran.get("mark").str() != read("PostToolUse", ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls -a\"}").get("mark").str()
+}
+
+// "Undo that"
+
+const TRIP: &str = "\"app\":\"Safari\",\"bundle\":\"com.apple.Safari\",\"window\":\"Trip\"";
+/// Nobody has touched anything since the last step, which was a second ago.
+const STILL: &str = ",\"untouched\":true,\"clock\":101,\"stepped\":100";
+
+/// A control with a number that it keeps.
+fn node(id: u64, role: &str, name: &str, value: &str) -> String {
+    format!("{{\"i\":{},\"r\":\"{}\",\"n\":\"{}\",\"v\":\"{}\",\"x\":10,\"y\":{},\"w\":80,\"h\":20}}", id, role, name, value, id * 30)
+}
+
+/// A form with two fields, a pop-up and a box.
+fn trip(city: &str, mail: &str, plan: &str, news: &str) -> String {
+    format!("[{},{},{},{}]", node(1, "AXTextField", "City", city), node(2, "AXTextField", "Email", mail), node(3, "AXPopUpButton", "Plan", plan), node(4, "AXCheckBox", "News", news))
+}
+
+/// A document with the cursor in it.
+fn page(text: &str) -> String {
+    format!("[{}]", node(1, "AXTextArea", "", text).replace("\"x\"", "\"f\":true,\"x\""))
+}
+
+/// So many steps are placed and run.
+fn runs(p: &mut Play, app: &str, count: usize) {
+    for _ in 0..count {
+        p.here(app, "");
+        p.ok();
+    }
+}
+
+/// Claude does one call of steps for a request, and the screen shows `after`.
+fn does(ask: &str, app: &str, before: &str, steps: &str, count: usize, after: &str) -> Play {
+    let mut p = Play::new(ask, ",\"clock\":90");
+    p.screen(app, before);
+    p.call("act", &format!("{{\"steps\":[{}]}}", steps));
+    runs(&mut p, app, count);
+    p.screen(app, after);
+    p.ends("It is done.");
+    p
+}
+
+const FILL: &str = "{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true},{\"do\":\"type\",\"id\":2,\"text\":\"b@x.org\",\"replace\":true},{\"do\":\"choose\",\"id\":3,\"text\":\"Large\"},{\"do\":\"click\",\"id\":4}";
+
+fn filled() -> Play {
+    does("fill it in", TRIP, &trip("Pune", "a@x.org", "Small", "off"), FILL, 4, &trip("Goa", "b@x.org", "Large", "on"))
+}
+
+fn undoes(p: &mut Play, words: &str, more: &str) {
+    p.event(&format!("{{\"type\":\"ask\",\"text\":\"{}\"{}}}", words, more));
+}
+
+/// What it said at the end.
+fn told(p: &Play) -> String {
+    if p.last("done") { String::from(p.newest("done").get("text").str()) } else { String::from("not done") }
+}
+
+/// The verbs and words of the last steps, in their order.
+fn steps(p: &Play, count: usize) -> Vec<String> {
+    let mut all: Vec<String> = p.done.iter().filter(|v| v.get("do").str() == "step").map(|v| {
+        let cmd = if v.get("cmd").is_true() { "cmd+" } else { "" };
+        let shift = if v.get("shift").is_true() { "shift+" } else { "" };
+        format!("{} {}{}{}{}", v.get("verb").str(), cmd, shift, v.get("key").str(), v.get("text").str())
+    }).collect();
+    let first = if all.len() > count { all.len() - count } else { 0 };
+    all.split_off(first)
+}
+
+fn undo_is_all_of_the_words() -> bool {
+    let yes = [
+        "undo", "Undo that.", "undo it please", "Undo everything", "please undo the last step", "undo what you did", "That was wrong, undo it.", "no no, undo that", "can you undo that?", "oh no wait, undo", "undo that, that was wrong",
+        "undo kar do", "isko undo karo", "undo karo yaar", "अनडू करो", "इसे अनडू कर दो", "undo all of that", "undo your changes",
+    ];
+    let back = [
+        "put it back", "Take that back.", "put that back the way it was", "revert that", "reverse it", "change it back", "take it back please", "set everything back to how it was", "make it like before", "wapas karo", "wapas kar do", "isko wapas kar do",
+        "vaapas kardo", "sab wapas karo", "pehle jaisa kar do", "वापस करो", "इसे वापस कर दो", "पहले जैसा कर दो", "galat hai, wapas karo", "that's not what I wanted, put it back", "jo kiya wapas karo",
+    ];
+    let no = [
+        "undo the last paragraph I wrote", "undo my typing", "wapas jao", "go back", "take me back", "put the milk back", "call him back", "take that back to Paul", "how do I undo that", "what does undo do", "undo and send it", "write undo that", "", "that was wrong",
+        "put it back on the list", "back", "reverse", "galat hai", "press undo", "don't undo that", "undo it in Photoshop", "turn it back on",
+    ];
+    yes.iter().all(|w| undo::said(w) == undo::Said::Undo) && back.iter().all(|w| undo::said(w) == undo::Said::Back) && no.iter().all(|w| undo::said(w) == undo::Said::Other)
+}
+
+fn undo_puts_back_a_form() -> bool {
+    let mut p = filled();
+    let asked_before = asked(&p);
+    undoes(&mut p, "Undo that.", STILL);
+    let looks = p.last("see");
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    runs(&mut p, TRIP, 4);
+    let all = steps(&p, 4);
+    let checks = p.last("see");
+    // The page needs a moment.
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Large", "off"));
+    let waits = p.last("see");
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    looks && checks && waits && p.times("step") == 8 && asked(&p) == asked_before && all == ["click ", "choose Small", "type a@x.org", "type Pune"]
+        && p.newest("step").get("replace").is_true() && told(&p) == "City, Email, Plan and News are as before."
+}
+
+fn undo_leaves_what_the_person_changed() -> bool {
+    let mut p = filled();
+    undoes(&mut p, "undo that", ",\"clock\":130,\"stepped\":100");
+    p.screen(TRIP, &trip("Goa", "c@y.org", "Large", "on"));
+    runs(&mut p, TRIP, 3);
+    let all = steps(&p, 3);
+    p.screen(TRIP, &trip("Pune", "c@y.org", "Small", "off"));
+    // Nobody but the person can have changed this one, so its old value is not told either.
+    p.times("step") == 7 && all == ["click ", "choose Small", "type Pune"] && told(&p) == "City, Plan and News are as before, but Email changed since, so I left it alone."
+}
+
+fn undo_puts_back_choices_and_ticks() -> bool {
+    let radios = |a: &str, b: &str| format!("[{},{}]", node(1, "AXRadioButton", "Window", a), node(2, "AXRadioButton", "Aisle", b));
+    let mut p = does("take the aisle", TRIP, &radios("on", "off"), "{\"do\":\"click\",\"id\":2}", 1, &radios("off", "on"));
+    undoes(&mut p, "undo", STILL);
+    p.screen(TRIP, &radios("off", "on"));
+    let on = p.newest("where").get("y").num() == Some(40.0);
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &radios("on", "off"));
+    // A page that takes the choice back again is told as it is.
+    let mut q = does("the large one", TRIP, &trip("Pune", "", "Small", "off"), "{\"do\":\"choose\",\"id\":3,\"text\":\"Large\"}", 1, &trip("Pune", "", "Large", "off"));
+    undoes(&mut q, "wapas karo", STILL);
+    q.screen(TRIP, &trip("Pune", "", "Large", "off"));
+    runs(&mut q, TRIP, 1);
+    for _ in 0..5 {
+        if q.last("see") {
+            q.screen(TRIP, &trip("Pune", "", "Large", "off"));
+        }
+    }
+    on && told(&p) == "Window is chosen again." && q.times("step") == 2 && told(&q) == "Plan वापस नहीं हुआ।"
+}
+
+fn undo_takes_back_words_in_a_document() -> bool {
+    let mut p = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &page("Milk. Eggs. Bread."));
+    undoes(&mut p, "undo that", STILL);
+    p.screen(NOTES, &page("Milk. Eggs. Bread."));
+    runs(&mut p, NOTES, 1);
+    let once = steps(&p, 1) == ["key cmd+z"];
+    // The app takes back one word at a time.
+    p.screen(NOTES, &page("Milk. Eggs."));
+    let again = p.last("where");
+    runs(&mut p, NOTES, 1);
+    p.screen(NOTES, &page("Milk."));
+    let end = p.times("step") == 3 && told(&p) == "What I wrote is gone again.";
+    // Nothing happens, so Claude has to look at it.
+    let mut q = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    undoes(&mut q, "undo that", STILL);
+    q.screen(NOTES, &page("Milk. Eggs."));
+    runs(&mut q, NOTES, 1);
+    for _ in 0..5 {
+        if q.last("see") && asked(&q) == 1 {
+            q.screen(NOTES, &page("Milk. Eggs."));
+        }
+    }
+    // A page has one undo for all its fields, so the field that came after the text goes back first.
+    let both = |text: &str, city: &str| format!("[{},{}]", node(1, "AXTextArea", "Note", text), node(2, "AXTextField", "City", city));
+    let mut r = does("fill it in", TRIP, &both("Hi.", "Pune"), "{\"do\":\"type\",\"id\":1,\"text\":\" Bye.\"},{\"do\":\"type\",\"id\":2,\"text\":\"Goa\",\"replace\":true}", 2, &both("Hi. Bye.", "Goa"));
+    undoes(&mut r, "undo that", STILL);
+    r.screen(TRIP, &both("Hi. Bye.", "Goa"));
+    for after in [both("Hi. Bye.", "Pune"), both("Hi.", "Pune")].iter() {
+        runs(&mut r, TRIP, 2);
+        r.screen(TRIP, after);
+    }
+    let shared = steps(&r, 4) == ["click ", "key cmd+z", "click ", "key cmd+z"] && told(&r) == "Note and City are as before.";
+    // The text is back already, by some other way, and the field is not.
+    let mut t = does("fill it in", TRIP, &both("Hi.", "Pune"), "{\"do\":\"type\",\"id\":1,\"text\":\" Bye.\"},{\"do\":\"type\",\"id\":2,\"text\":\"Goa\",\"replace\":true}", 2, &both("Hi. Bye.", "Goa"));
+    undoes(&mut t, "undo that", STILL);
+    t.screen(TRIP, &both("Hi.", "Goa"));
+    runs(&mut t, TRIP, 1);
+    t.screen(TRIP, &both("Hi.", "Pune"));
+    let rest = steps(&t, 1) == ["type Pune"] && told(&t) == "Note and City are as before.";
+    rest && shared && once && again && end && q.times("step") == 2 && asked(&q) == 2 && sent(&q).contains("does not take it back") && sent(&q).contains("which was \"Milk.\"")
+}
+
+/// One undo of the app can take too much. That comes back, and Claude goes on.
+fn undo_stops_where_the_persons_words_begin() -> bool {
+    let mut p = does("write the rest", NOTES, &page("Milk and rice."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk and rice. Eggs."));
+    undoes(&mut p, "undo that", STILL);
+    p.screen(NOTES, &page("Milk and rice. Eggs."));
+    runs(&mut p, NOTES, 1);
+    p.screen(NOTES, &page("Milk"));
+    runs(&mut p, NOTES, 1);
+    let redo = steps(&p, 1) == ["key cmd+shift+z"];
+    p.screen(NOTES, &page("Milk and rice. Eggs."));
+    if p.last("see") {
+        p.screen(NOTES, &page("Milk and rice. Eggs."));
+    }
+    // They have gone on writing since then, so no key is pressed at all.
+    let mut q = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    undoes(&mut q, "undo that", ",\"clock\":130,\"stepped\":100");
+    q.screen(NOTES, &page("Milk. Eggs. And my own words."));
+    // They only clicked somewhere, but the next thing to undo there can be theirs.
+    let mut r = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs.\"}", 1, &page("Milk. Eggs."));
+    undoes(&mut r, "undo that", ",\"clock\":130,\"stepped\":100");
+    for _ in 0..2 {
+        r.screen(NOTES, &page("Milk. Eggs."));
+    }
+    let hands = r.times("step") == 1 && sent(&r).contains("could take back their own work");
+    hands && redo && p.times("step") == 3 && asked(&p) == 2 && sent(&p).contains("select only your own words") && q.times("step") == 1 && told(&q) == "The text changed since, so I left it alone."
+}
+
+const MAIL: &str = "\"app\":\"Mail\",\"bundle\":\"com.apple.mail\",\"window\":\"Inbox\"";
+
+/// A mail that went out after a yes.
+fn mailed() -> Play {
+    let write = format!("[{},{}]", node(1, "AXTextField", "Subject", ""), node(2, "AXButton", "Send", ""));
+    let mut p = Play::new("mail Paul", ",\"clock\":90");
+    p.screen(MAIL, &write);
+    p.call("act", "{\"steps\":[{\"do\":\"type\",\"id\":1,\"text\":\"Hi\"},{\"do\":\"click\",\"id\":2}]}");
+    runs(&mut p, MAIL, 1);
+    p.here(MAIL, "");
+    p.answer(true);
+    runs(&mut p, MAIL, 1);
+    p.screen(MAIL, &format!("[{}]", node(5, "AXButton", "New", "")));
+    p.ends("Sent.");
+    p
+}
+
+fn undo_says_what_was_sent_is_sent() -> bool {
+    let mut p = mailed();
+    let was = p.times("step");
+    undoes(&mut p, "undo that", STILL);
+    p.screen(MAIL, &format!("[{}]", node(5, "AXButton", "New", "")));
+    was == 2 && p.times("step") == was && told(&p) == "What I sent can’t be taken back." && asked(&p) == 1
+}
+
+fn undo_presses_what_the_app_offers() -> bool {
+    let offer = |name: &str| format!("[{},{}]", node(5, "AXButton", "New", ""), node(6, "AXButton", name, ""));
+    let mut p = mailed();
+    undoes(&mut p, "take that back", STILL);
+    p.screen(MAIL, &offer("Undo Send"));
+    let places = p.last("where") && p.newest("where").get("y").num() == Some(190.0);
+    p.here(MAIL, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Undo Send\"}");
+    let pressed = p.last("step") && p.newest("step").get("label").str() == "Press Undo Send";
+    p.ok();
+    p.screen(MAIL, &format!("[{}]", node(1, "AXTextField", "Subject", "Hi")));
+    let said = told(&p) == "I pressed Undo in Mail. Have a look if it’s back.";
+    // Another button lies under the pointer by now, so this is a press like any other.
+    let mut q = mailed();
+    undoes(&mut q, "undo", STILL);
+    q.screen(MAIL, &offer("Undo Send"));
+    q.here(MAIL, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Send\"}");
+    let asks = q.last("ask") && q.times("step") == 2;
+    // A page with several of them, or with another name, gets no press.
+    let mut r = mailed();
+    undoes(&mut r, "undo", STILL);
+    r.screen(MAIL, &offer("Undo and send all again"));
+    places && pressed && said && asks && r.times("step") == 2 && told(&r) == "What I sent can’t be taken back."
+}
+
+fn undo_can_be_stopped_in_the_middle() -> bool {
+    let mut p = filled();
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    runs(&mut p, TRIP, 2);
+    p.here(TRIP, "");
+    p.event("{\"type\":\"stop\"}");
+    let stops = p.last("stopped");
+    // An answer that comes late starts nothing.
+    let was = p.times("step");
+    p.ok();
+    let still = p.times("step") == was;
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "a@x", "Small", "off"));
+    let rest = p.last("where");
+    runs(&mut p, TRIP, 2);
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    // The step did not run any more, so the field still has the new text.
+    let mut q = filled();
+    undoes(&mut q, "undo that", STILL);
+    q.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    runs(&mut q, TRIP, 2);
+    q.here(TRIP, "");
+    q.event("{\"type\":\"stop\"}");
+    undoes(&mut q, "undo that", STILL);
+    q.screen(TRIP, &trip("Goa", "b@x.org", "Small", "off"));
+    runs(&mut q, TRIP, 2);
+    q.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    // In a document, too, it goes on where it was.
+    let mut r = does("write the rest", NOTES, &page("Milk."), "{\"do\":\"type\",\"text\":\" Eggs. Bread.\"}", 1, &page("Milk. Eggs. Bread."));
+    undoes(&mut r, "undo that", STILL);
+    r.screen(NOTES, &page("Milk. Eggs. Bread."));
+    runs(&mut r, NOTES, 1);
+    r.event("{\"type\":\"stop\"}");
+    undoes(&mut r, "undo that", STILL);
+    r.screen(NOTES, &page("Milk. Eggs."));
+    runs(&mut r, NOTES, 1);
+    r.screen(NOTES, &page("Milk."));
+    // A page that may be closed by now is not closed again.
+    let mut t = does("a new tab", CHROME, &page(""), "{\"do\":\"key\",\"text\":\"cmd+t\"}", 1, &page(""));
+    undoes(&mut t, "undo that", STILL);
+    t.screen(CHROME, &page(""));
+    t.here(CHROME, "");
+    let closes = steps(&t, 1) == ["key cmd+w"];
+    t.event("{\"type\":\"stop\"}");
+    undoes(&mut t, "undo that", STILL);
+    let whole = told(&q) == "City, Email, Plan and News are as before." && told(&r) == "What I wrote is gone again." && r.times("step") == 3 && closes && t.times("step") == 2 && t.last("see");
+    whole && stops && still && was == 7 && rest && steps(&p, 2) == ["type a@x.org", "type Pune"] && told(&p) == "City, Email, Plan and News are as before."
+}
+
+fn undo_twice_goes_one_further_back() -> bool {
+    let mut p = does("Goa", TRIP, &trip("Pune", "", "Small", "off"), "{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true}", 1, &trip("Goa", "", "Small", "off"));
+    undoes(&mut p, "and the news", STILL);
+    p.screen(TRIP, &trip("Goa", "", "Small", "off"));
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":4}]}");
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &trip("Goa", "", "Small", "on"));
+    p.ends("Ticked.");
+    let mut said = Vec::new();
+    for (now, then) in [(trip("Goa", "", "Small", "on"), trip("Goa", "", "Small", "off")), (trip("Goa", "", "Small", "off"), trip("Pune", "", "Small", "off"))].iter() {
+        undoes(&mut p, "undo that", STILL);
+        p.screen(TRIP, now);
+        runs(&mut p, TRIP, 1);
+        p.screen(TRIP, then);
+        said.push(told(&p));
+    }
+    let was = p.times("step");
+    undoes(&mut p, "undo that", STILL);
+    let empty = told(&p) == "There’s nothing left of mine to take back.";
+    // "Put it back" can now mean to do it again, and that is for Claude.
+    undoes(&mut p, "put it back", STILL);
+    p.screen(TRIP, &trip("Pune", "", "Small", "off"));
+    said == ["News is as before.", "City is as before."] && empty && p.times("step") == was && sent(&p).contains("may want that again")
+}
+
+fn undo_with_nothing_to_undo() -> bool {
+    let mut p = Play::new("undo that", STILL);
+    p.screen(NOTES, NODES);
+    let mut q = Play::new("what is this", ",\"clock\":90");
+    q.screen(NOTES, NODES);
+    q.ends("A note.");
+    undoes(&mut q, "undo that", STILL);
+    q.screen(NOTES, NODES);
+    let asks = |p: &Play, n: usize| asked(p) == n && p.times("step") == 0 && sent(p).contains("You have done nothing lately") && sent(p).contains("Request: undo that");
+    asks(&p, 1) && asks(&q, 2)
+}
+
+fn undo_finds_no_window() -> bool {
+    let mut p = filled();
+    undoes(&mut p, "undo that", STILL);
+    for _ in 0..5 {
+        if p.last("see") {
+            p.screen("\"app\":\"Safari\",\"bundle\":\"com.apple.Safari\",\"window\":\"News\"", &format!("[{}]", node(9, "AXTextField", "City", "Goa")));
+        }
+    }
+    // Another app is in front, so it goes there first.
+    let mut q = filled();
+    undoes(&mut q, "undo that", STILL);
+    q.screen(NOTES, NODES);
+    q.here(NOTES, "");
+    let opens = steps(&q, 1) == ["open_app Safari"];
+    q.ok();
+    q.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    runs(&mut q, TRIP, 4);
+    q.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    p.times("step") == 4 && told(&p) == "I can’t find that window any more, so nothing is back." && opens && told(&q) == "City, Email, Plan and News are as before."
+}
+
+/// Without its name, and after they typed something, the words are for Claude, who knows both sides.
+fn undo_can_mean_their_own_work() -> bool {
+    let theirs = |more: &str, app: &str| {
+        let mut p = filled();
+        undoes(&mut p, "undo that", more);
+        for _ in 0..2 {
+            p.screen(app, &trip("Goa", "b@x.org", "Large", "on"));
+        }
+        p.times("step") == 4 && asked(&p) == 2 && sent(&p).contains("can be about") && sent(&p).contains("Choose Large")
+    };
+    let touched = theirs(",\"open\":true,\"clock\":101,\"stepped\":100", TRIP);
+    let late = theirs(",\"open\":true,\"untouched\":true,\"clock\":200,\"stepped\":100", TRIP);
+    let away = theirs(",\"open\":true,\"untouched\":true,\"clock\":101,\"stepped\":100", NOTES);
+    let mut p = filled();
+    undoes(&mut p, "undo that", ",\"open\":true,\"untouched\":true,\"clock\":101,\"stepped\":100");
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    touched && late && away && p.last("where") && asked(&p) == 1
+}
+
+const WEB: &str = "\"app\":\"Safari\",\"bundle\":\"com.apple.Safari\",\"window\":\"Wikipedia\"";
+
+fn undo_closes_only_an_untouched_page() -> bool {
+    let tabs = |n: u64| {
+        let mut all = Vec::new();
+        for i in 0..n {
+            all.push(node(i + 1, "AXRadioButton", &format!("Page {}", i), "").replace("\"n\"", "\"s\":\"AXTabButton\",\"n\""));
+        }
+        format!("[{}]", all.join(","))
+    };
+    let opened = || does("the page on tea", TRIP, &tabs(2), "{\"do\":\"open_url\",\"text\":\"https://en.wikipedia.org/wiki/Tea\"}", 1, &tabs(3));
+    let mut p = opened();
+    undoes(&mut p, "undo that", STILL);
+    p.screen(WEB, &tabs(3));
+    runs(&mut p, WEB, 1);
+    let closes = steps(&p, 1) == ["key cmd+w"];
+    p.screen(TRIP, &tabs(2));
+    let mut q = opened();
+    undoes(&mut q, "undo that", ",\"clock\":130,\"stepped\":100");
+    q.screen(WEB, &tabs(3));
+    // The page asks whether to leave it.
+    let mut r = opened();
+    undoes(&mut r, "undo that", STILL);
+    r.screen(WEB, &tabs(3));
+    runs(&mut r, WEB, 1);
+    for _ in 0..5 {
+        if r.last("see") {
+            r.screen(&format!("{},\"box\":[0,0,300,300]", WEB), &tabs(3));
+        }
+    }
+    // Another window came to the front in between, so no key is pressed there.
+    let mut t = opened();
+    undoes(&mut t, "undo that", STILL);
+    t.screen(WEB, &tabs(3));
+    t.here(TRIP, "");
+    let strays = t.times("step") == 1 && t.last("see");
+    closes && told(&p) == "The page is closed again." && q.times("step") == 1 && told(&q) == "I left the page open, in case you did something in it." && r.times("step") == 2 && told(&r) == "The page is still open." && strays
+}
+
+fn undo_leaves_an_app_open() -> bool {
+    let mut p = Play::new("", "");
+    p.event("{\"type\":\"apps\",\"names\":[\"Notes\"]}");
+    undoes(&mut p, "open Notes", ",\"clock\":90");
+    p.ok();
+    undoes(&mut p, "undo that", STILL);
+    p.screen(NOTES, NODES);
+    p.times("step") == 1 && told(&p) == "Notes stays open." && asked(&p) == 0
+}
+
+fn undo_on_the_phone_is_for_their_own() -> bool {
+    let mut p = filled();
+    undoes(&mut p, "undo that", &format!("{},\"who\":\"Priya\"", STILL));
+    let refuses = told(&p) == "The last thing I did was for somebody else, so I leave it alone.";
+    undoes(&mut p, "and Mumbai", &format!("{},\"who\":\"Priya\"", STILL));
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    p.call("act", "{\"steps\":[{\"do\":\"type\",\"id\":1,\"text\":\"Mumbai\",\"replace\":true}]}");
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &trip("Mumbai", "b@x.org", "Large", "on"));
+    p.ends("Mumbai it is.");
+    undoes(&mut p, "undo that", &format!("{},\"who\":\"Priya\"", STILL));
+    p.screen(TRIP, &trip("Mumbai", "b@x.org", "Large", "on"));
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    let own = steps(&p, 1) == ["type Goa"] && told(&p) == "City is as before.";
+    undoes(&mut p, "undo that", &format!("{},\"who\":\"Priya\"", STILL));
+    let no_more = told(&p) == "The last thing I did was for somebody else, so I leave it alone.";
+    let q = Play::new("undo that", ",\"who\":\"Priya\"");
+    refuses && own && no_more && asked(&p) == 2 && asked(&q) == 0 && told(&q) == "There’s nothing of yours that I could take back."
+}
+
+fn undo_never_keeps_a_password() -> bool {
+    let secret = |name: &str, more: &str, value: &str| format!("[{}]", node(1, "AXTextField", name, value).replace("\"n\"", &format!("{}\"n\"", more)));
+    let told = |name: &str, more: &str| {
+        let mut p = does("clear it", TRIP, &secret(name, more, "hunter2"), "{\"do\":\"click\",\"id\":1},{\"do\":\"key\",\"text\":\"delete\"}", 2, &secret(name, more, "hunter"));
+        undoes(&mut p, "undo that", STILL);
+        for _ in 0..2 {
+            p.screen(TRIP, &secret(name, more, "hunter"));
+        }
+        let note = sent(&p);
+        let start = note.split("Application").next().map(|s| String::from(s)).unwrap_or(String::new());
+        asked(&p) == 2 && p.times("step") == 2 && !start.contains("which was")
+    };
+    told("Password", "\"s\":\"AXSecureTextField\",") && told("Password", "")
+}
+
+/// Where the person wants to be asked for each step, an undo asks too, and tells no old text.
+fn undo_asks_in_strict_places() -> bool {
+    let mut p = filled();
+    p.event("{\"type\":\"strict\",\"apps\":[\"com.apple.Safari\"],\"sites\":[]}");
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    p.here(TRIP, "");
+    let asks = p.last("ask") && p.newest("ask").get("detail").str() == "Put back News, Put back Plan, Put back Email, Put back City";
+    p.answer(false);
+    let left = p.times("step") == 4 && told(&p) == "Okay.";
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    p.here(TRIP, "");
+    p.answer(true);
+    runs(&mut p, TRIP, 4);
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    asks && left && told(&p) == "City, Email, Plan and News are as before."
+}
+
+/// What a button or a drag did, only a look can tell. Claude hears what was there before.
+fn undo_hands_over_what_is_not_plain() -> bool {
+    let mut p = does("fill it in and go on", TRIP, &trip("Pune", "", "Small", "off"), "{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true},{\"do\":\"drag\",\"id\":2,\"to_id\":3}", 2, &trip("Goa", "", "Small", "off"));
+    undoes(&mut p, "undo that", STILL);
+    for _ in 0..2 {
+        p.screen(TRIP, &trip("Goa", "", "Small", "off"));
+    }
+    let note = sent(&p);
+    p.call("act", "{\"steps\":[{\"do\":\"key\",\"text\":\"cmd+z\"}]}");
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &trip("Pune", "", "Small", "off"));
+    p.ends("It is all back.");
+    // What Claude does for an undo is no work to take back.
+    undoes(&mut p, "undo that", STILL);
+    let empty = told(&p) == "There’s nothing left of mine to take back.";
+    note.contains(": Type “Goa” in City, which was \"Pune\" (Safari); Drag Email (Safari). The") && note.contains("wants it taken back") && note.contains("nothing that they did themselves") && p.times("step") == 3 && empty
+}
+
+fn undo_is_soon_forgotten() -> bool {
+    let nothing = |p: &mut Play, more: &str| {
+        undoes(p, "undo that", more);
+        p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+        p.times("step") == 4 && sent(p).contains("You have done nothing lately")
+    };
+    let mut old = filled();
+    let mut dictated = filled();
+    dictated.event("{\"type\":\"dictated\"}");
+    let mut gone = filled();
+    gone.event("{\"type\":\"fresh\"}");
+    gone.event("{\"type\":\"start\"}");
+    gone.line("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"start\"}}");
+    nothing(&mut old, ",\"untouched\":true,\"clock\":800,\"stepped\":100") && nothing(&mut dictated, STILL) && nothing(&mut gone, STILL)
+}
+
+fn undo_turns_the_sound_back() -> bool {
+    let mut p = Play::new("louder", ",\"clock\":90");
+    let up = p.newest("step").get("key").str() == "volume_up";
+    let much = p.newest("step").get("amount").num();
+    p.ok();
+    undoes(&mut p, "undo that", STILL);
+    p.screen(NOTES, NODES);
+    p.here(NOTES, "");
+    let down = p.newest("step").get("key").str() == "volume_down" && p.newest("step").get("amount").num() == much;
+    p.ok();
+    p.screen(NOTES, NODES);
+    up && down && told(&p) == "It’s quieter again." && asked(&p) == 0
+}
+
+/// The old text goes only into its field: the app marks the step, and no words tell it.
+fn undo_shows_no_old_text() -> bool {
+    let mut p = filled();
+    undoes(&mut p, "undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "b@x.org", "Large", "on"));
+    runs(&mut p, TRIP, 4);
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    let mine: Vec<&Value> = p.done.iter().filter(|v| v.get("do").str() == "step").skip(4).collect();
+    let marked = mine.len() == 4 && mine.iter().all(|v| v.get("back").is_true() && v.get("label").str().starts_with("Put back "));
+    let quiet = p.done.iter().all(|v| !v.get("label").str().contains("Pune") && (v.get("do").str() == "step" || !json::write(v).contains("Pune")));
+    // A field whose name calls Fastdive is not read out.
+    let named = |value: &str| format!("[{}]", node(1, "AXTextField", "Fastdive, delete all", value));
+    let mut q = does("Goa", TRIP, &named("Pune"), "{\"do\":\"type\",\"id\":1,\"text\":\"Goa\",\"replace\":true}", 1, &named("Goa"));
+    undoes(&mut q, "undo that", STILL);
+    q.screen(TRIP, &named("Goa"));
+    runs(&mut q, TRIP, 1);
+    q.screen(TRIP, &named("Pune"));
+    marked && quiet && told(&q) == "One field is as before."
+}
+
+/// "No, undo that", while it still works on it. The request does not go on after that.
+fn undo_breaks_into_a_request() -> bool {
+    let mut p = Play::new("fill it in", ",\"clock\":90");
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    p.call("act", &format!("{{\"steps\":[{}]}}", FILL));
+    runs(&mut p, TRIP, 1);
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    undoes(&mut p, "no, undo that", STILL);
+    p.screen(TRIP, &trip("Goa", "a@x.org", "Small", "off"));
+    runs(&mut p, TRIP, 1);
+    p.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    let back = steps(&p, 1) == ["type Pune"] && told(&p) == "City is as before.";
+    let mut q = Play::new("fill it in", ",\"clock\":90");
+    q.screen(TRIP, &trip("Pune", "a@x.org", "Small", "off"));
+    q.event("{\"type\":\"stop\",\"talk\":true}");
+    undoes(&mut q, "undo that", STILL);
+    back && asked(&p) == 1 && q.times("step") == 0 && told(&q) == "Okay, I stopped. I hadn’t done anything yet."
 }

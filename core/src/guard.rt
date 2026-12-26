@@ -9,6 +9,7 @@ use crate::name;
 use crate::quick;
 use crate::screen;
 use crate::step::{Keys, Step, Verb};
+use crate::undo;
 use crate::words;
 
 /// Looking around: nothing changes.
@@ -272,6 +273,9 @@ fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Wei
         Verb::Menu => named(last_part(&step.text), &step.text),
         Verb::Drag if words::has_any(&to.to_lowercase(), &["trash", "bin"]) => Weight::grave("Move this to the Bin?", &listed.name),
         Verb::Drag => Weight::plain(WORK),
+        // "Undo Send" sends nothing. This holds only for the one press that `undo` makes itself, right
+        // after "undo that", and only when that is all that the button says.
+        _ if !step.back.is_empty() && here.dialog.is_none() && undo::offers(&listed.name) && here.hit.as_ref().is_some_and(|h| undo::offers(&h.name)) => Weight::plain(WORK),
         _ => press(listed, here),
     }
 }

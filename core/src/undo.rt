@@ -1,0 +1,1484 @@
+//! "Undo that." It keeps what Fastdive did last and what was there before, and puts that back step
+//! by step, with a look in between. All of it stays in memory, for a few requests and a few minutes.
+//! What stands in a password field never gets here.
+use crate::json::Value;
+use crate::name;
+use crate::quick;
+use crate::screen::{Screen, Thing};
+use crate::step::{Keys, Step, Verb};
+use crate::talk;
+use crate::words;
+
+/// So many requests are kept, and for so many seconds.
+const ROUNDS: usize = 5;
+const MEMORY: f64 = 600.0;
+/// Without its name, "undo that" is for Fastdive for so many seconds after its last step.
+const FRESH: f64 = 60.0;
+/// So often the app's own undo is pressed for one text.
+const PIECES: u32 = 40;
+/// So often it looks whether something is back.
+const LOOKS: u32 = 3;
+
+const NOTHING: &str = "(You have done nothing lately that these words can mean. So they are about what the user did themselves, or dictated.)";
+
+// The words
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Said {
+    Other,
+    /// "Undo that."
+    Undo,
+    /// "Put it back." Right after an undo this can also mean to do it again.
+    Back,
+}
+
+const MANNERS: &[&str] = &["please", "now", "just", "again", "ok", "okay", "hey", "oh", "oops", "sorry", "quickly", "yaar", "bhai", "zara", "ab", "abhi", "na", "jaldi", "arre", "ज़रा", "अब", "अभी", "यार"];
+/// What may stand before or after it, because it says why. Longer ones come first.
+const WRONG: &[&str] = &[
+    "that was the wrong one", "that s not what i wanted", "that s not what i meant", "that s not what i said", "that is not what i wanted", "that is not what i meant", "that wasn t what i wanted", "i didn t want that", "i didn t mean that",
+    "that was a mistake", "that s a mistake", "that s not right", "that is not right", "that isn t right", "that wasn t right", "that was not right", "that s not it", "that was wrong", "that s wrong", "that is wrong", "not like that",
+    "not that one", "not that", "my mistake", "my bad", "wrong one", "wrong", "wait", "no", "ye galat ho gaya", "yeh galat ho gaya", "ye galat hai", "yeh galat hai", "ye galat tha", "yeh galat tha", "galat ho gaya", "galat hai", "galat tha",
+    "galat", "nahi", "nahin", "ये गलत हो गया", "यह गलत हो गया", "ये गलत है", "यह गलत है", "गलत हो गया", "गलत है", "गलत था", "गलत", "नहीं", "can you", "could you", "would you", "will you", "i want you to", "i want to", "let s", "and", "so",
+    "actually", "for me", "thanks", "thank you",
+];
+/// What it is about, after "undo".
+const WHAT: &[&str] = &[
+    "it", "that", "this", "those", "these", "them", "all", "it all", "all of it", "all of that", "all of this", "everything", "the whole thing", "that one", "this one", "the last one", "the last thing", "the last step", "the last steps",
+    "the last change", "the last changes", "the last action", "last step", "last change", "that last one", "that last thing", "that last step", "that last change", "your last step", "your last steps", "your last change", "your last changes",
+    "your change", "your changes", "all your changes", "that change", "those changes", "these changes", "this change", "that step", "the change", "the changes", "what you did", "what you did there", "what you ve done", "what you have done",
+    "whatever you did", "everything you did", "all you did", "all that you did", "the typing", "what you typed", "what you wrote",
+];
+/// How "put it back" can go on.
+const WAYS: &[&str] = &["to the way it was", "to how it was", "to what it was", "the way it was before", "how it was before", "the way it was", "the way that was", "how it was", "how that was", "like it was", "as it was", "like before", "as before", "to normal"];
+const PAIRS: &[(&str, &str)] = &[("take", "back"), ("put", "back"), ("set", "back"), ("change", "back"), ("bring", "back"), ("turn", "back")];
+
+const ISKO: &[&str] = &[
+    "isko", "ise", "isse", "usko", "use", "usse", "ye", "yeh", "wo", "woh", "vo", "sab", "sab kuch", "sabko", "jo kiya", "jo kiya wo", "jo kiya hai", "jo tumne kiya", "jo tumne kiya wo", "tumne jo kiya", "tumne jo kiya wo", "tune jo kiya",
+    "tune jo kiya wo", "इसे", "इसको", "उसे", "उसको", "ये", "यह", "वो", "वह", "सब", "सब कुछ", "जो किया", "जो तुमने किया", "तुमने जो किया", "तुमने जो किया वो",
+];
+const WAPAS: &[&str] = &[
+    "wapas", "wapis", "vapas", "vapis", "waapas", "waapis", "vaapas", "vaapis", "wapas se", "reverse", "revert", "pehle jaisa", "pehle jaise", "pahle jaisa", "pahle jaise", "pehle jaisa hi", "वापस", "वापिस", "रिवर्स", "पहले जैसा", "पहले जैसे",
+];
+const UNDO: &[&str] = &["undo", "un do", "अनडू", "अन्डू", "अंडू", "अनडु", "अनडो"];
+const KARO: &[&str] = &[
+    "karo", "kar do", "kardo", "kar de", "kar d", "kar", "kar dena", "kar dijiye", "kariye", "kijiye", "karna", "kar lo", "karlo", "le lo", "lelo", "rakh do", "rakho", "bana do", "करो", "कर दो", "कर दे", "कर", "कर देना", "कर दीजिए", "कीजिए", "करना",
+    "कर लो", "ले लो", "रख दो", "रखो", "बना दो",
+];
+
+/// Whether the words only ask to take back what was done. All of them have to belong to that:
+/// "undo the last paragraph" is a request like any other.
+pub fn said(text: &str) -> Said {
+    let mut words = name::words(text);
+    words.retain(|w| !MANNERS.contains(&w.as_str()));
+    let all = words.join(" ");
+    let mut plain = all.as_str();
+    // "That was wrong, undo it."
+    while let Some(rest) = WRONG.iter().find_map(|w| cut(plain, w, true).or_else(|| cut(plain, w, false))) {
+        plain = rest;
+    }
+    if UNDO.contains(&plain) {
+        return Said::Undo;
+    }
+    for verb in ["undo", "un do", "revert", "reverse", "take back", "put back", "bring back"].iter() {
+        if cut(plain, verb, true).is_some_and(|what| WHAT.contains(&what)) {
+            return if verb.starts_with("un") { Said::Undo } else { Said::Back };
+        }
+    }
+    let way = WAYS.iter().find_map(|w| cut(plain, w, false));
+    if way.is_some_and(|start| matches!(start, "make it" | "make that" | "go back" | "make everything")) {
+        return Said::Back;
+    }
+    let start = way.unwrap_or(plain);
+    if PAIRS.iter().any(|(first, last)| cut(start, first, true).and_then(|rest| cut(rest, last, false)).is_some_and(|what| WHAT.contains(&what))) {
+        return Said::Back;
+    }
+    // In Hindi the verb comes last.
+    let core = ISKO.iter().find_map(|w| cut(plain, w, true).filter(|rest| ends(rest) != Said::Other)).unwrap_or(plain);
+    ends(core)
+}
+
+/// The rest of a text that begins or ends with these words.
+fn cut<'a>(text: &'a str, words: &str, start: bool) -> Option<&'a str> {
+    if start { text.strip_prefix(words)?.strip_prefix(' ') } else { text.strip_suffix(words)?.strip_suffix(' ') }
+}
+
+/// "Wapas kar do."
+fn ends(text: &str) -> Said {
+    let is = |list: &[&str]| list.iter().any(|w| cut(text, w, true).is_some_and(|verb| KARO.contains(&verb)));
+    if is(UNDO) {
+        Said::Undo
+    } else if is(WAPAS) {
+        Said::Back
+    } else {
+        Said::Other
+    }
+}
+
+// What was done
+
+/// What stands in a control. Of a long text it is the start, with a mark for all of it that begins
+/// with its length.
+#[derive(Clone)]
+struct Text {
+    start: String,
+    mark: String,
+}
+
+impl Text {
+    fn of(t: &Thing) -> Text {
+        Text { start: t.whole.clone(), mark: t.mark.clone() }
+    }
+
+    fn same(&self, other: &Text) -> bool {
+        self.mark == other.mark && self.start.trim() == other.start.trim()
+    }
+
+    fn size(&self) -> u64 {
+        let long = self.mark.split('.').next().and_then(|n| n.parse::<u64>().ok());
+        long.unwrap_or(self.start.chars().count() as u64)
+    }
+
+    /// Whether it can be typed again as it was. A new line could send something.
+    fn is_short(&self) -> bool {
+        self.mark.is_empty() && !self.start.chars().any(|c| c.is_control())
+    }
+}
+
+/// A control that Fastdive changed.
+#[derive(Clone)]
+struct Held {
+    id: u64,
+    role: &'static str,
+    name: String,
+    /// Before that. Nobody knows it when the control came up only then.
+    was: Option<Text>,
+    /// After that, if there was a look before anybody else could change it.
+    left: Option<Text>,
+    /// What it typed or chose there, and what the control should hold because of it.
+    typed: String,
+    wanted: String,
+    /// Only the undo of the app itself takes it back, because it is a document or a long text.
+    long: bool,
+    /// An undo was stopped while it typed the old text, so there may be a part of that.
+    half: bool,
+}
+
+impl Held {
+    /// The control on this screen. Its name has to be the same, because a page can make another one of it.
+    fn find<'a>(&self, now: &'a Screen, place: &Place) -> Option<&'a Thing> {
+        let fits = |t: &&Thing| t.role == self.role && !t.secret && (t.name == self.name || t.role == "pop-up");
+        if let Some(t) = now.find(self.id).filter(fits) {
+            return Some(t);
+        }
+        // A page that was drawn anew has the same field as another control.
+        let mut others = now.things.iter().filter(|t| fits(t) && !t.name.is_empty() && t.name == self.name);
+        let found = others.next().filter(|_| others.next().is_none())?;
+        if place.window == now.window { Some(found) } else { None }
+    }
+
+    fn is_back(&self, t: &Thing) -> bool {
+        match &self.was {
+            Some(was) if self.role == "pop-up" => quick::letters(&was.start) == quick::letters(&t.whole),
+            Some(was) => was.same(&Text::of(t)),
+            None => false,
+        }
+    }
+
+    /// Whether it still holds what Fastdive put there. Without a look since then, that is what it typed or a part of it.
+    fn is_mine(&self, t: &Thing) -> bool {
+        let starts = |text: &str| t.mark.is_empty() && text.starts_with(t.whole.as_str()) && (text.is_empty() || !t.whole.is_empty());
+        if self.half && self.was.as_ref().is_some_and(|was| starts(&was.start)) {
+            return true;
+        }
+        match &self.left {
+            Some(left) => left.same(&Text::of(t)),
+            None if self.role == "pop-up" => quick::letters(&self.wanted) == quick::letters(&t.whole),
+            None if self.role == "field" && self.long => !self.typed.trim().is_empty() && t.whole.contains(self.typed.trim()),
+            None if self.role == "field" => starts(&self.wanted),
+            None => true,
+        }
+    }
+
+    /// Whether the app's own undo took back a part of what Fastdive wrote, and nothing beside it.
+    fn goes_back(&self, now: &Text, last: &Text) -> bool {
+        let (was, left) = match (&self.was, &self.left) {
+            (Some(was), Some(left)) => (was, left),
+            _ => return false,
+        };
+        if was.mark.is_empty() && left.mark.is_empty() && now.mark.is_empty() {
+            return is_between(&was.start, &left.start, &now.start);
+        }
+        let (from, to, at, before) = (left.size(), was.size(), now.size(), last.size());
+        (from > to && at < before && at > to) || (from < to && at > before && at < to)
+    }
+}
+
+/// Whether `now` still has all that `was` and `left` have in common at their start and their end.
+fn is_between(was: &str, left: &str, now: &str) -> bool {
+    let was: Vec<char> = was.trim().chars().collect();
+    let left: Vec<char> = left.trim().chars().collect();
+    let now: Vec<char> = now.trim().chars().collect();
+    let most = if was.len() < left.len() { was.len() } else { left.len() };
+    let mut start = 0;
+    while start < most && was.get(start) == left.get(start) {
+        start += 1;
+    }
+    let mut end = 0;
+    while start + end < most && was.get(was.len() - 1 - end) == left.get(left.len() - 1 - end) {
+        end += 1;
+    }
+    now.len() >= start + end && now.get(..start) == was.get(..start) && now.get(now.len() - end..) == was.get(was.len() - end..)
+}
+
+/// What stands here is nobody's business, also while a page shows it.
+fn hides(t: &Thing) -> bool {
+    t.secret || words::has_any(&t.name.to_lowercase(), &["password", "passcode", "passwort", "passphrase", "contraseña", "mot de passe", "पासवर्ड", "cvv", "cvc"])
+}
+
+/// Where it was done. It is empty when nobody looked.
+#[derive(Clone)]
+struct Place {
+    app: String,
+    bundle: String,
+    window: String,
+}
+
+impl Place {
+    fn none() -> Place {
+        Place { app: String::new(), bundle: String::new(), window: String::new() }
+    }
+
+    fn of(s: &Screen) -> Place {
+        Place { app: s.app.clone(), bundle: s.bundle.clone(), window: s.window.clone() }
+    }
+}
+
+#[derive(Clone)]
+enum What {
+    /// A field, a choice or a tick.
+    Set(Held),
+    /// A page or a window, in a browser or the Finder.
+    Opened,
+    /// An app, by its name.
+    App(String),
+    /// Something with an exact opposite, and what is so again after that: in English, and in Hindi.
+    Turned(Step, &'static str, &'static str),
+    /// It was asked about first, with this question.
+    Grave(String),
+    Drew,
+    /// It only went somewhere, such as to another tab.
+    Moved,
+    /// Return in a field, which can start all kinds of things.
+    Entered,
+    /// Anything else. Only a look at the screen can tell how to take it back.
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Waits,
+    /// Its step has run, and the next look shows what came of it.
+    Goes,
+    Back,
+    /// Another one takes care of it.
+    Skips,
+    Changed,
+    Gone,
+    Stuck,
+    Stays,
+}
+
+struct Deed {
+    what: What,
+    /// The step in a few words, for the model.
+    label: String,
+    place: Place,
+    state: State,
+    /// How often a step to take it back did not run.
+    failed: u32,
+}
+
+/// What it did for one request.
+struct Round {
+    turn: u64,
+    asked: String,
+    /// Who asked for it. It is empty for somebody at the Mac.
+    who: String,
+    at: f64,
+    /// Somebody has pressed a key or a button since then, and Fastdive has done something else.
+    touched: bool,
+    older: bool,
+    deeds: Vec<Deed>,
+    /// Controls called "Undo" that were there before, so they are no offer to take this back.
+    undos: Vec<u64>,
+}
+
+/// A step that ran, until a look shows what it did.
+struct Fresh {
+    step: Step,
+    label: String,
+    target: Option<Thing>,
+    /// The question that the person said yes to, if it needed one.
+    grave: String,
+    /// Whether it worked. It is nothing when it was stopped on its way.
+    ended: Option<bool>,
+}
+
+struct Before {
+    place: Place,
+    things: Vec<Thing>,
+}
+
+/// The names of a control that takes back what was just done. Those that can also mean "cancel" are not here.
+const OFFERS: &[&str] = &["undo", "undosend", "undosending", "undodelete", "undomove", "undoarchive", "rückgängig", "rückgängigmachen", "deshacer", "desfazer", "पूर्ववतकरें", "元に戻す", "撤销", "撤銷", "실행취소"];
+
+fn is_offer(t: &Thing) -> bool {
+    matches!(t.role, "button" | "link") && t.enabled && offers(&t.name)
+}
+
+/// Whether these are the words of such a control, and nothing else: "Undo Send".
+pub fn offers(name: &str) -> bool {
+    OFFERS.contains(&quick::letters(name).as_str())
+}
+
+/// Keys with an exact opposite, and what is so again after that.
+const TURNS: &[(&str, &str, &str, &str)] = &[
+    ("volume_up", "volume_down", "it’s quieter again", "आवाज़ फिर कम है"),
+    ("volume_down", "volume_up", "it’s louder again", "आवाज़ फिर ज़्यादा है"),
+    ("mute", "unmute", "the sound is on again", "आवाज़ फिर चालू है"),
+    ("unmute", "mute", "the sound is off again", "आवाज़ फिर बंद है"),
+    ("play", "pause", "it’s paused again", "वह फिर रुका हुआ है"),
+    ("pause", "play", "it plays again", "वह फिर चल रहा है"),
+];
+
+/// Keys that only go somewhere, or copy.
+fn moves(k: &Keys) -> bool {
+    let key = k.key.as_str();
+    if matches!(key, "tab" | "escape" | "up" | "down" | "left" | "right" | "home" | "end" | "page_up" | "page_down") {
+        return !k.opt || !matches!(key, "up" | "down");
+    }
+    k.cmd && !k.ctrl && !k.opt && !k.shift && matches!(key, "c" | "a" | "f" | "l" | "[" | "]" | "+" | "-" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+}
+
+fn tabs(all: &[Thing]) -> usize {
+    all.iter().filter(|t| t.role == "tab").count()
+}
+
+/// Whether Command-T and Command-N open something here that Command-W closes again.
+fn has_tabs(bundle: &str) -> bool {
+    quick::is_browser(bundle) || bundle == "com.apple.finder"
+}
+
+/// The fields that a text or a key went to, as they were before and as they are now: the one that it was
+/// sent to, or else those that changed and hold it.
+fn went(f: &Fresh, focus: &Option<Thing>, before: &Before, now: Option<&Screen>) -> Vec<(Option<Thing>, Option<Thing>)> {
+    let types = f.step.verb == Verb::Type;
+    let aim = match &f.target {
+        Some(t) if types => Some(t.clone()),
+        _ => focus.clone(),
+    };
+    let screen = match (now, &aim) {
+        (Some(s), _) => s,
+        (None, Some(t)) if t.role == "field" && !hides(t) => return vec![(aim, None)],
+        _ => return Vec::new(),
+    };
+    let home = screen.bundle == before.place.bundle;
+    let old = |id: u64| if home { before.things.iter().find(|t| t.id == id).cloned() } else { None };
+    let differs = |t: &Thing| match old(t.id) {
+        Some(o) => !Text::of(&o).same(&Text::of(t)),
+        None => true,
+    };
+    let tabs = f.step.text.contains('\t');
+    if aim.as_ref().is_some_and(hides) {
+        return Vec::new();
+    }
+    if let Some(t) = aim.filter(|t| t.role == "field" && home && !tabs) {
+        let there = screen.find(t.id).filter(|n| n.role == "field" && !hides(n));
+        if there.is_some_and(differs) || (types && f.target.is_some()) {
+            return vec![(Some(t), there.cloned())];
+        }
+    }
+    let mut out = Vec::new();
+    for t in screen.things.iter().filter(|t| t.role == "field" && !hides(t) && differs(t)) {
+        if types && f.step.text.split('\t').any(|part| !part.trim().is_empty() && t.whole.contains(part.trim())) {
+            out.push((old(t.id), Some(t.clone())));
+        }
+    }
+    if out.is_empty() {
+        // The app may write it in its own way, with a capital or another quote.
+        if let Some(t) = screen.things.iter().find(|t| t.role == "field" && t.focused && !hides(t) && differs(t)) {
+            let was = old(t.id);
+            if types || was.is_some() {
+                out.push((was, Some(t.clone())));
+            }
+        }
+    }
+    out
+}
+
+/// A changed control, or nothing if it is as it was. `sure` says that nobody else had a hand in it.
+fn held(was: Option<Thing>, now: Option<Thing>, typed: &str, replace: bool, sure: bool) -> Option<Held> {
+    let t = now.as_ref().or(was.as_ref())?;
+    let left = now.as_ref().filter(|_| sure).map(Text::of);
+    let before = match (&was, &left) {
+        (Some(was), _) => Some(Text::of(was)),
+        // What is left without the words that it typed was there before.
+        (None, Some(left)) if left.mark.is_empty() && !typed.trim().is_empty() => match left.start.split_once(typed.trim()) {
+            Some((a, b)) if !b.contains(typed.trim()) => Some(Text { start: format!("{}{}", a, b), mark: String::new() }),
+            _ => None,
+        },
+        _ => None,
+    };
+    if matches!((&before, &left), (Some(was), Some(left)) if was.same(left)) {
+        return None;
+    }
+    let first = before.as_ref().map(|b| b.start.clone()).unwrap_or(String::new());
+    let short = before.as_ref().is_some_and(|b| b.is_short()) && !left.as_ref().is_some_and(|l| !l.is_short());
+    Some(Held {
+        id: t.id,
+        role: t.role,
+        name: t.name.clone(),
+        was: before,
+        left,
+        typed: String::from(typed),
+        wanted: if replace { String::from(typed) } else { format!("{}{}", first, typed) },
+        long: t.role == "field" && (t.area || !short),
+        half: false,
+    })
+}
+
+/// The box or the choice that a click changed.
+fn ticked(t: &Thing, before: &Before, now: Option<&Screen>, sure: bool) -> What {
+    let there = now.and_then(|s| s.find(t.id)).cloned();
+    if t.role == "checkbox" {
+        if t.whole.is_empty() {
+            return What::Other;
+        }
+        return match held(Some(t.clone()), there, "", true, sure) {
+            Some(h) => What::Set(h),
+            None => What::Moved,
+        };
+    }
+    if t.whole.as_str() == "on" {
+        return What::Moved;
+    }
+    // One option goes on and another one goes off. To take that back is to click the other one.
+    let off = |o: &Thing| o.role == "option" && o.whole.as_str() == "on" && now.and_then(|s| s.find(o.id)).is_some_and(|n| n.whole.as_str() == "off");
+    let mut all = before.things.iter().filter(|o| off(o));
+    match (all.next(), all.next()) {
+        (Some(o), None) => match held(Some(o.clone()), now.and_then(|s| s.find(o.id)).cloned(), "", true, sure) {
+            Some(h) => What::Set(h),
+            None => What::Other,
+        },
+        _ => What::Other,
+    }
+}
+
+impl Round {
+    /// Adds what a step did. A second change of the same control belongs to the first one.
+    fn add(&mut self, what: What, f: &Fresh, place: &Place) {
+        if let What::Set(new) = &what {
+            for d in self.deeds.iter_mut() {
+                if let What::Set(old) = &mut d.what {
+                    if old.id == new.id && old.role == new.role {
+                        old.left = new.left.clone();
+                        if new.wanted == new.typed {
+                            old.typed.clear();
+                        }
+                        old.typed.push_str(&new.typed);
+                        old.wanted = new.wanted.clone();
+                        old.long = old.long || new.long;
+                        return;
+                    }
+                }
+            }
+        }
+        let label = if f.ended.is_none() { format!("{} (stopped on its way, so look whether it happened)", f.label) } else { f.label.clone() };
+        self.deeds.push(Deed { what, label, place: place.clone(), state: State::Waits, failed: 0 });
+    }
+
+    /// All of it in a few words, for the model.
+    fn told(&self) -> String {
+        let mut out = String::new();
+        for d in self.deeds.iter().filter(|d| d.state != State::Skips) {
+            if !out.is_empty() {
+                out.push_str("; ");
+            }
+            out.push_str(&d.label);
+            if let What::Set(h) = &d.what {
+                if h.role == "field" && !h.name.is_empty() {
+                    out.push_str(&format!(" in {}", words::clip(&h.name, 32)));
+                }
+                if let Some(was) = &h.was {
+                    let long = !was.is_short() || was.size() > 100;
+                    out.push_str(&if was.start.is_empty() {
+                        String::from(", which was empty")
+                    } else {
+                        format!(", which {} \"{}\"", if long { "held a long text that begins with" } else { "was" }, words::clip(&was.start, 100))
+                    });
+                }
+            }
+            if !d.place.app.is_empty() {
+                out.push_str(&format!(" ({})", d.place.app));
+            }
+            out.push_str(match d.state {
+                State::Back => ", and that is taken back already",
+                State::Changed => ", but it has changed since, so leave it",
+                State::Gone => ", but it is not on the screen any more",
+                _ if matches!(d.what, What::Grave(_)) => ", and that cannot be taken back",
+                _ => "",
+            });
+        }
+        format!("What you did last, for \"{}\": {}.", words::clip(&self.asked, 200), words::clip(&out, 1500))
+    }
+
+    /// For the model, when it is not plain how to take it back.
+    fn handed(&self, why: &str) -> String {
+        format!("({} The user wants it taken back.{} Take back what can be taken back, in the quickest way that is sure, and nothing that they did themselves. Then say in one short sentence what is back and what is not.)", self.told(), why)
+    }
+
+    /// Whether it was done in the app that is in front, as far as anybody knows.
+    fn fits(&self, now: &Screen) -> bool {
+        match self.deeds.last() {
+            Some(d) => match &d.what {
+                What::App(name) => quick::same_app(&now.app.to_lowercase(), &name.to_lowercase()),
+                What::Turned(_, _, _) => true,
+                What::Opened if d.place.bundle.is_empty() => quick::is_browser(&now.bundle),
+                _ => d.place.bundle.is_empty() || d.place.bundle == now.bundle,
+            },
+            None => false,
+        }
+    }
+}
+
+// Taking it back
+
+/// What "undo that" comes to.
+pub enum Wanted {
+    /// The words are about something else.
+    No,
+    /// It takes a look first. See `next`.
+    Look,
+    /// There is nothing to do but to say this.
+    Say(String),
+    /// Only a drawing goes, and it says this.
+    Wipe(String),
+    /// The model decides, and has to know this.
+    Ask(String),
+}
+
+/// What comes after a look.
+pub enum Next {
+    /// Another look, because the Mac may need a moment.
+    Look,
+    Do(Vec<Step>),
+    Say(String),
+    Ask(String),
+}
+
+/// An undo that is under way.
+struct Work {
+    round: Round,
+    began: bool,
+    /// The deed of each step that runs now, by its place.
+    going: Vec<usize>,
+    /// The app offered an undo of its own, and that was pressed.
+    offered: bool,
+    pressed: bool,
+    /// Apps that it brought to the front for this.
+    called: Vec<String>,
+    /// What stood in the text before the last undo of the app, how many of them there were, and how many
+    /// other controls were back by then.
+    last: Option<Text>,
+    presses: u32,
+    others: usize,
+    /// The undo of the app took too much, and that is put right again.
+    over: bool,
+    /// The window that it closes, and all that was in it.
+    window: String,
+    print: u64,
+    tabs: usize,
+}
+
+pub struct Undo {
+    rounds: Vec<Round>,
+    fresh: Vec<Fresh>,
+    before: Option<Before>,
+    /// The question that the person said yes to for the next step.
+    grave: String,
+    on: Option<Work>,
+    /// What it has taken back, for as long as nothing else was done.
+    spent: Option<String>,
+    /// This request itself is an undo, so its steps are not kept.
+    mute: bool,
+    /// An earlier request goes on.
+    again: bool,
+    /// They asked in Hindi.
+    hindi: bool,
+    /// Who asks, and when, in seconds.
+    who: String,
+    clock: f64,
+    /// When the last step was over.
+    stepped: f64,
+    /// Nobody has pressed a key or a button since then.
+    untouched: bool,
+    /// Its name was not said.
+    open: bool,
+}
+
+impl Undo {
+    pub fn new() -> Undo {
+        Undo {
+            rounds: Vec::new(),
+            fresh: Vec::new(),
+            before: None,
+            grave: String::new(),
+            on: None,
+            spent: None,
+            mute: false,
+            again: false,
+            hindi: false,
+            who: String::new(),
+            clock: 0.0,
+            stepped: 0.0,
+            untouched: false,
+            open: false,
+        }
+    }
+
+    /// Somebody asks. The app says who, when, and whether they have touched anything.
+    pub fn asks(&mut self, v: &Value) {
+        self.who = String::from(v.get("who").str());
+        self.clock = v.get("clock").num().unwrap_or(0.0);
+        self.stepped = v.get("stepped").num().unwrap_or(0.0);
+        self.untouched = v.get("untouched").is_true();
+        self.open = v.get("open").is_true();
+        let now = self.clock;
+        self.rounds.retain(|r| now - r.at < MEMORY);
+        if !self.untouched {
+            for r in self.rounds.iter_mut() {
+                r.touched = true;
+            }
+        }
+        if now - self.stepped >= MEMORY {
+            self.forget();
+        }
+    }
+
+    /// A request begins. Its steps are kept, until its words turn out to be an undo.
+    pub fn begins(&mut self) {
+        (self.mute, self.again) = (false, false);
+    }
+
+    /// The talk is over, or somebody else wrote something in the meantime.
+    pub fn forget(&mut self) {
+        self.rounds.clear();
+        self.fresh.clear();
+        self.before = None;
+        self.spent = None;
+    }
+
+    /// The request that was interrupted goes on.
+    pub fn goes_on(&mut self) {
+        (self.mute, self.again) = (false, true);
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.on.is_some()
+    }
+
+    /// The next step runs only because the person said yes to this question.
+    pub fn agreed(&mut self, question: &str) {
+        self.grave = String::from(question);
+    }
+
+    fn round(&mut self, turn: u64, asked: &str) {
+        self.spent = None;
+        if let Some(last) = self.rounds.last_mut() {
+            if last.turn == turn || (self.again && last.asked.as_str() == asked) {
+                last.turn = turn;
+                return;
+            }
+        }
+        if self.rounds.len() >= ROUNDS {
+            self.rounds.remove(0);
+        }
+        for r in self.rounds.iter_mut() {
+            r.older = true;
+        }
+        self.rounds.push(Round { turn, asked: String::from(asked), who: self.who.clone(), at: self.clock, touched: false, older: false, deeds: Vec::new(), undos: Vec::new() });
+    }
+
+    /// A step goes to the Mac. `screen` is what it was planned on.
+    pub fn ran(&mut self, turn: u64, asked: &str, step: &Step, label: &str, screen: Option<&Screen>) {
+        let grave = std::mem::take(&mut self.grave);
+        if self.mute || matches!(step.verb, Verb::Hover | Verb::Wait) {
+            return;
+        }
+        if !self.rounds.last().is_some_and(|r| r.turn == turn) {
+            self.settle(None, false);
+        }
+        self.round(turn, asked);
+        if self.before.is_none() {
+            self.before = Some(match screen {
+                Some(s) => Before { place: Place::of(s), things: s.things.clone() },
+                None => Before { place: Place::none(), things: Vec::new() },
+            });
+        }
+        let target = screen.and_then(|s| s.target(step.id, step.at)).cloned();
+        self.fresh.push(Fresh { step: step.clone(), label: String::from(label), target, grave, ended: None });
+    }
+
+    /// The step is over.
+    pub fn stepped(&mut self, ok: bool) {
+        if let Some(f) = self.fresh.last_mut() {
+            f.ended = Some(ok);
+        }
+    }
+
+    /// It did something without a step: a drawing, or a tool of the app.
+    pub fn used(&mut self, turn: u64, asked: &str, label: &str, drew: bool) {
+        if self.mute {
+            return;
+        }
+        if !self.rounds.last().is_some_and(|r| r.turn == turn) {
+            self.settle(None, false);
+        }
+        self.round(turn, asked);
+        if let Some(round) = self.rounds.last_mut() {
+            if drew && round.deeds.last().is_some_and(|d| matches!(d.what, What::Drew)) {
+                return;
+            }
+            round.deeds.push(Deed { what: if drew { What::Drew } else { What::Other }, label: String::from(label), place: Place::none(), state: State::Waits, failed: 0 });
+        }
+    }
+
+    /// A look at the screen shows what the last steps did. In the same request nobody else had a hand in it,
+    /// because a click or a key of the person stops that.
+    pub fn saw(&mut self, now: &Screen, turn: u64) {
+        let same = self.rounds.last().is_some_and(|r| r.turn == turn);
+        self.settle(Some(now), same || self.untouched);
+    }
+
+    fn settle(&mut self, now: Option<&Screen>, sure: bool) {
+        let fresh = std::mem::take(&mut self.fresh);
+        let (before, round) = match (self.before.take(), self.rounds.last_mut()) {
+            (Some(b), Some(r)) => (b, r),
+            _ => return,
+        };
+        let front = match now {
+            Some(s) if sure => Place::of(s),
+            _ => Place::none(),
+        };
+        // A plain request comes without a look, so what is in front after it counts.
+        let mut place = if before.place.bundle.is_empty() { front.clone() } else { before.place.clone() };
+        let mut focus = before.things.iter().find(|t| t.role == "field" && t.focused && !hides(t)).cloned();
+        for f in fresh.iter() {
+            let failed = f.ended == Some(false);
+            // A step that failed half way may still have written something.
+            if failed && !matches!(f.step.verb, Verb::Type | Verb::Choose | Verb::Key) {
+                continue;
+            }
+            if !f.grave.is_empty() {
+                match f.ended {
+                    Some(true) => round.add(What::Grave(f.grave.clone()), f, &place),
+                    Some(false) => {}
+                    // Nobody knows whether it still was sent.
+                    None => round.add(What::Other, f, &place),
+                }
+                continue;
+            }
+            if matches!(f.step.verb, Verb::OpenApp | Verb::OpenUrl) {
+                place = front.clone();
+            }
+            if matches!(f.step.verb, Verb::Click | Verb::DoubleClick | Verb::Type) && f.target.is_some() {
+                focus = f.target.clone().filter(|t| t.role == "field" && !hides(t));
+            }
+            let role = f.target.as_ref().map(|t| t.role).unwrap_or("");
+            let what = match f.step.verb {
+                Verb::Click if matches!(role, "checkbox" | "option") => match &f.target {
+                    Some(t) => ticked(t, &before, now, sure),
+                    None => What::Other,
+                },
+                Verb::Click if matches!(role, "field" | "tab" | "row" | "text" | "triangle" | "menu" | "image" | "dock" | "link" | "pop-up") => What::Moved,
+                Verb::DoubleClick if matches!(role, "field" | "text" | "row") => What::Moved,
+                Verb::RightClick => What::Moved,
+                Verb::Choose => {
+                    let there = f.target.as_ref().and_then(|t| now.and_then(|s| s.find(t.id))).cloned();
+                    match &f.target {
+                        Some(t) if t.role == "pop-up" && !t.whole.is_empty() => match held(Some(t.clone()), there, &f.step.text, true, sure) {
+                            Some(h) => What::Set(h),
+                            None => What::Moved,
+                        },
+                        _ if failed => What::Moved,
+                        _ => What::Other,
+                    }
+                }
+                Verb::Scroll => {
+                    let mut back = Step::new(Verb::Scroll, "");
+                    (back.id, back.at) = (f.step.id, f.step.at);
+                    back.amount = -f.step.amount;
+                    What::Turned(back, "you’re back where you were", "आप फिर वहीं हैं")
+                }
+                Verb::OpenApp if quick::same_app(&before.place.app.to_lowercase(), &f.step.text.to_lowercase()) => What::Moved,
+                Verb::OpenApp => What::App(f.step.text.clone()),
+                Verb::OpenUrl => {
+                    let same = now.is_some_and(|s| s.bundle == before.place.bundle && tabs(&s.things) > 0 && tabs(&s.things) <= tabs(&before.things));
+                    // It took the place of the page that was there.
+                    if same { What::Other } else { What::Opened }
+                }
+                Verb::Type | Verb::Key => {
+                    let keys = if f.step.verb == Verb::Key { Keys::read(&f.step.text) } else { None };
+                    match keys {
+                        Some(k) if TURNS.iter().any(|(key, _, _, _)| *key == k.key.as_str()) => match TURNS.iter().find(|(key, _, _, _)| *key == k.key.as_str()) {
+                            Some((_, back, now, hindi)) => {
+                                let mut turn = Step::new(Verb::Key, back);
+                                turn.amount = f.step.amount;
+                                What::Turned(turn, now, hindi)
+                            }
+                            None => What::Other,
+                        },
+                        Some(k) if k.cmd && k.key.as_str() == "z" => What::Other,
+                        Some(k) if moves(&k) => {
+                            if k.key.as_str() == "tab" {
+                                focus = None;
+                            }
+                            What::Moved
+                        }
+                        Some(k) if k.cmd && !k.ctrl && !k.opt && !k.shift && matches!(k.key.as_str(), "t" | "n") && has_tabs(&place.bundle) => What::Opened,
+                        keys => {
+                            let all = went(f, &focus, &before, now);
+                            let enters = keys.as_ref().is_some_and(|k| k.key.as_str() == "return");
+                            let area = all.iter().any(|(a, b)| a.as_ref().or(b.as_ref()).is_some_and(|t| t.area));
+                            if all.is_empty() || (keys.is_some() && enters && !area) {
+                                if failed { What::Moved } else if enters { What::Entered } else { What::Other }
+                            } else {
+                                let typed = if keys.is_some() { "" } else { f.step.text.as_str() };
+                                let mut changed = false;
+                                for (was, there) in all {
+                                    let at = if there.is_some() && now.is_some_and(|s| s.bundle != place.bundle) { &front } else { &place };
+                                    let part = typed.split('\t').find(|p| !p.trim().is_empty() && there.as_ref().is_some_and(|t| t.whole.contains(p.trim()))).unwrap_or(typed);
+                                    if let Some(h) = held(was, there, part, f.step.replace, sure) {
+                                        round.add(What::Set(h), f, at);
+                                        changed = true;
+                                    }
+                                }
+                                if changed {
+                                    continue;
+                                }
+                                What::Moved
+                            }
+                        }
+                    }
+                }
+                _ => What::Other,
+            };
+            round.add(what, f, &place);
+        }
+        if let Some(s) = now.filter(|_| sure) {
+            // A page may write a number in its own way a moment later.
+            for d in round.deeds.iter_mut() {
+                if let What::Set(h) = &mut d.what {
+                    if let Some(t) = s.find(h.id).filter(|t| t.role == h.role && !t.secret) {
+                        h.left = Some(Text::of(t));
+                    }
+                }
+            }
+        }
+        // What is as it was before needs no undo.
+        round.deeds.retain(|d| match &d.what {
+            What::Set(h) => !matches!((&h.was, &h.left), (Some(was), Some(left)) if was.same(left)),
+            _ => true,
+        });
+        round.undos = before.things.iter().filter(|t| is_offer(t)).map(|t| t.id).collect();
+    }
+
+    /// What the words want, if they are "undo that". `pending` is the request that they broke into, and
+    /// `drawn` says that a drawing of Fastdive is on the screen.
+    pub fn wanted(&mut self, text: &str, pending: Option<&str>, drawn: bool) -> Wanted {
+        let said = said(text);
+        if said == Said::Other {
+            return Wanted::No;
+        }
+        self.mute = true;
+        self.hindi = talk::is_hindi(text) || text.chars().any(|c| c >= '\u{900}' && c < '\u{980}');
+        if pending.is_some_and(|p| !self.rounds.last().is_some_and(|r| r.asked.as_str() == p)) {
+            return Wanted::Say(self.say("Okay, I stopped. I hadn’t done anything yet.", "ठीक है, मैं रुक गया। मैंने अभी कुछ किया नहीं था।"));
+        }
+        let last = match self.rounds.last() {
+            Some(r) => r,
+            // On the phone, nobody takes back what others did at the Mac.
+            None if !self.who.is_empty() => return Wanted::Say(self.say("There’s nothing of yours that I could take back.", "तुम्हारे लिए मैंने ऐसा कुछ नहीं किया जो वापस लूँ।")),
+            None => {
+                return match &self.spent {
+                    Some(told) if said == Said::Back => Wanted::Ask(format!("({} The user may want that again.)", told)),
+                    Some(_) if self.untouched || !self.open => Wanted::Say(self.say("There’s nothing left of mine to take back.", "अब मेरा कुछ नहीं बचा जो वापस लूँ।")),
+                    _ => Wanted::Ask(String::from(NOTHING)),
+                };
+            }
+        };
+        if !self.who.is_empty() && last.who != self.who {
+            return Wanted::Say(self.say("The last thing I did was for somebody else, so I leave it alone.", "आखिरी काम किसी और का था, तो मैंने उसे रहने दिया।"));
+        }
+        if let Some(told) = self.spent.as_ref().filter(|_| said == Said::Back && self.who.is_empty()) {
+            return Wanted::Ask(format!("({} The user may want that again.)", told));
+        }
+        // Without its name, somebody who has typed or clicked since then can mean their own work.
+        if self.open && !(self.untouched && self.clock - self.stepped < FRESH) {
+            self.settle(None, false);
+            let told = self.rounds.last().map(|r| r.told()).unwrap_or(String::new());
+            return Wanted::Ask(format!("(The user did not say your name and may have done something themselves since your last steps, so these words can be about that. {} If they mean that, take it back.)", told));
+        }
+        let drew = self.fresh.is_empty() && !last.deeds.is_empty() && last.deeds.iter().all(|d| matches!(d.what, What::Drew));
+        if drew {
+            self.rounds.pop();
+            return if drawn { Wanted::Wipe(self.say("The drawing is gone again.", "Drawing हटा दी है।")) } else { Wanted::Ask(String::from(NOTHING)) };
+        }
+        Wanted::Look
+    }
+
+    fn say(&self, english: &str, hindi: &str) -> String {
+        String::from(if self.hindi { hindi } else { english })
+    }
+
+    /// What to do next, after a look. `tries` counts the looks since the last step.
+    pub fn next(&mut self, now: &Screen, tries: u32) -> Next {
+        if now.busy && tries < 12 {
+            return Next::Look;
+        }
+        let mut work = match self.on.take() {
+            Some(work) => work,
+            None => {
+                if self.open && self.rounds.last().is_some_and(|r| !r.fits(now)) {
+                    let told = self.rounds.last().map(|r| r.told()).unwrap_or(String::new());
+                    return Next::Ask(format!("(You did your last steps in another app, so these words can be about the user's own work. {} If they mean that, take it back.)", told));
+                }
+                // One that changed nothing in the end is not what they mean.
+                while self.rounds.last().is_some_and(|r| r.deeds.is_empty()) {
+                    self.rounds.pop();
+                }
+                match self.rounds.pop() {
+                    Some(round) => Work { round, began: false, going: Vec::new(), offered: false, pressed: false, called: Vec::new(), last: None, presses: 0, others: 0, over: false, window: String::new(), print: 0, tabs: 0 },
+                    None => return Next::Ask(String::from(NOTHING)),
+                }
+            }
+        };
+        let untouched = self.untouched && !work.round.touched;
+        let next = work.next(now, tries, untouched, self.hindi);
+        if matches!(next, Next::Say(_) | Next::Ask(_)) {
+            self.spent = Some(work.round.told());
+        } else {
+            self.on = Some(work);
+        }
+        next
+    }
+
+    /// The steps are over: so many of them ran, and the one after them failed or not.
+    pub fn did(&mut self, ran: usize, failed: bool) {
+        let work = match &mut self.on {
+            Some(w) => w,
+            None => return,
+        };
+        if failed && work.pressed {
+            (work.pressed, work.began) = (false, false);
+        }
+        let going = std::mem::take(&mut work.going);
+        let stuck = going.get(ran).copied().filter(|_| failed);
+        for i in going.iter().skip(ran) {
+            if let Some(d) = work.round.deeds.get_mut(*i).filter(|d| d.state == State::Goes) {
+                d.state = State::Waits;
+            }
+        }
+        if let Some(d) = stuck.and_then(|i| work.round.deeds.get_mut(i)) {
+            d.failed += 1;
+            if d.failed > 1 {
+                d.state = State::Stuck;
+            }
+        }
+    }
+
+    /// The person stopped it. What is not back yet can still be taken back.
+    pub fn stop(&mut self) {
+        let mut work = match self.on.take() {
+            Some(work) => work,
+            None => return,
+        };
+        // Nobody knows whether the last step still ran, and twice would be wrong for these.
+        work.round.deeds.retain(|d| match d.what {
+            What::Set(_) => matches!(d.state, State::Waits | State::Goes),
+            What::Opened | What::Turned(_, _, _) => d.state == State::Waits,
+            _ => matches!(d.state, State::Waits | State::Skips),
+        });
+        for d in work.round.deeds.iter_mut() {
+            if let What::Set(h) = &mut d.what {
+                if h.long && work.presses > 0 {
+                    h.left = None;
+                } else if d.state == State::Goes {
+                    h.half = true;
+                }
+            }
+            (d.state, d.failed) = (State::Waits, 0);
+        }
+        if work.round.deeds.iter().any(|d| !matches!(d.what, What::Moved)) {
+            self.rounds.push(work.round);
+        }
+    }
+}
+
+impl Work {
+    fn next(&mut self, now: &Screen, tries: u32, untouched: bool, hindi: bool) -> Next {
+        if !self.began {
+            self.began = true;
+            if let Some(next) = self.begin(now, untouched) {
+                return next;
+            }
+        }
+        if self.pressed {
+            return Next::Say(self.offered(now, hindi));
+        }
+        if self.over {
+            return Next::Ask(self.round.handed(" The undo of the app itself also takes away what they wrote, so select only your own words and delete those."));
+        }
+        // One choice can change another one, so what is back has to stay so.
+        for i in 0..self.round.deeds.len() {
+            if self.is(i, State::Back) && !self.is_back(i, now) {
+                if let Some(d) = self.round.deeds.get_mut(i).filter(|d| matches!(&d.what, What::Set(h) if !h.long && h.find(now, &d.place).is_some())) {
+                    d.failed += 1;
+                    d.state = if d.failed < 2 { State::Waits } else { State::Stuck };
+                }
+            }
+        }
+        // What the last steps did.
+        let mut slow = false;
+        for i in 0..self.round.deeds.len() {
+            if self.is(i, State::Goes) {
+                if self.is_back(i, now) {
+                    self.set(i, State::Back);
+                } else {
+                    slow = true;
+                }
+            }
+        }
+        if slow && tries < LOOKS && !self.is_nearer(now) {
+            return Next::Look;
+        }
+        for i in 0..self.round.deeds.len() {
+            if self.is(i, State::Goes) {
+                if let Some(next) = self.goes(i, now) {
+                    return next;
+                }
+            }
+        }
+        if let Some(next) = self.pick(now, tries, untouched) {
+            return next;
+        }
+        Next::Say(self.sum(hindi))
+    }
+
+    fn is(&self, i: usize, state: State) -> bool {
+        self.round.deeds.get(i).is_some_and(|d| d.state == state)
+    }
+
+    fn set(&mut self, i: usize, state: State) {
+        if let Some(d) = self.round.deeds.get_mut(i) {
+            d.state = state;
+        }
+    }
+
+    /// Finds out what has to be taken back at all, and whether that is plain enough.
+    fn begin(&mut self, now: &Screen, untouched: bool) -> Option<Next> {
+        for d in self.round.deeds.iter_mut() {
+            let place = d.place.clone();
+            if let What::Set(h) = &mut d.what {
+                if h.left.is_none() && untouched {
+                    h.left = h.find(now, &place).map(Text::of);
+                }
+            }
+        }
+        // The app itself offers an undo, often for only a few seconds.
+        let last = self.round.deeds.iter().rev().find(|d| !matches!(d.what, What::Moved));
+        if !self.offered && last.is_some_and(|d| matches!(d.what, What::Grave(_) | What::Other) && !d.place.bundle.is_empty() && d.place.bundle == now.bundle) {
+            let undos = &self.round.undos;
+            let mut offers = now.things.iter().filter(|t| is_offer(t) && !undos.contains(&t.id));
+            if let (Some(t), None) = (offers.next(), offers.next()) {
+                (self.offered, self.pressed) = (true, true);
+                let mut step = puts(Step::new(Verb::Click, ""), &format!("Press {}", words::clip(&t.name, 32)));
+                step.id = Some(t.id);
+                return Some(Next::Do(vec![step]));
+            }
+        }
+        // What was filled in before it was sent is a part of that.
+        let sent = self.round.deeds.iter().enumerate().filter(|(_, d)| matches!(d.what, What::Grave(_))).last().map(|(i, d)| (i, d.place.bundle.clone()));
+        if let Some((at, bundle)) = sent {
+            for d in self.round.deeds.iter_mut().take(at).filter(|d| d.place.bundle == bundle && !matches!(d.what, What::Grave(_))) {
+                d.state = State::Skips;
+            }
+        }
+        // A page that closes takes along what was typed in it.
+        let opened = self.round.deeds.iter().enumerate().filter(|(_, d)| matches!(d.what, What::Opened) && d.state == State::Waits).last().map(|(i, d)| (i, d.place.bundle.clone()));
+        if let Some((at, bundle)) = opened {
+            let more = self.round.deeds.iter().skip(at + 1).any(|d| matches!(d.what, What::Entered));
+            if untouched || more {
+                for d in self.round.deeds.iter_mut().skip(at + 1).filter(|d| d.place.bundle == bundle && matches!(d.what, What::Set(_) | What::Entered)) {
+                    d.state = State::Skips;
+                }
+            }
+        }
+        let open = |d: &&Deed| d.state == State::Waits;
+        let pages = self.round.deeds.iter().filter(open).filter(|d| matches!(d.what, What::Opened)).count();
+        let unsure = self.round.deeds.iter().filter(open).any(|d| match &d.what {
+            What::Entered | What::Other | What::Drew => true,
+            What::Set(h) => h.was.is_none(),
+            _ => false,
+        });
+        if unsure || pages > 1 {
+            return Some(self.hand(now));
+        }
+        // To scroll or to go somewhere is only worth an undo when that was all.
+        let scrolls = |d: &Deed| matches!(&d.what, What::Turned(s, _, _) if s.verb == Verb::Scroll);
+        let real = self.round.deeds.iter().filter(open).any(|d| !matches!(d.what, What::Moved) && !scrolls(d));
+        for d in self.round.deeds.iter_mut() {
+            if matches!(d.what, What::Moved) || (real && scrolls(d)) {
+                d.state = State::Skips;
+            }
+        }
+        if !self.round.deeds.iter().any(|d| d.state == State::Waits) {
+            for d in self.round.deeds.iter_mut() {
+                d.state = State::Waits;
+            }
+            return Some(self.hand(now));
+        }
+        None
+    }
+
+    /// Leaves all of it to the model, which has to know what is not Fastdive's any more.
+    fn hand(&mut self, now: &Screen) -> Next {
+        for d in self.round.deeds.iter_mut() {
+            if let What::Set(h) = &d.what {
+                if d.state == State::Waits && h.find(now, &d.place).is_some_and(|t| !h.is_mine(t) && !h.is_back(t)) {
+                    d.state = State::Changed;
+                }
+            }
+        }
+        Next::Ask(self.round.handed(""))
+    }
+
+    fn is_back(&self, i: usize, now: &Screen) -> bool {
+        match self.round.deeds.get(i) {
+            Some(d) => match &d.what {
+                What::Set(h) => h.find(now, &d.place).is_some_and(|t| h.is_back(t)),
+                // A page changes while it loads, so the tabs say more, if there are any.
+                What::Opened if self.tabs > 0 && now.bundle == d.place.bundle => now.dialog.is_none() && tabs(&now.things) < self.tabs,
+                What::Opened => now.dialog.is_none() && (now.window != self.window || now.print() != self.print),
+                _ => true,
+            },
+            None => false,
+        }
+    }
+
+    /// How many controls are back that were changed after a text. A page has one undo for all its fields.
+    fn backs(&self, now: &Screen) -> usize {
+        self.round.deeds.iter().filter(|d| matches!(&d.what, What::Set(h) if !h.long && h.find(now, &d.place).is_some_and(|t| h.is_back(t)))).count()
+    }
+
+    /// Whether the undo of the app has done something, though not all of it yet.
+    fn is_nearer(&self, now: &Screen) -> bool {
+        (self.last.is_some() && self.backs(now) > self.others) || self.round.deeds.iter().any(|d| match (&d.what, &self.last) {
+            (What::Set(h), Some(last)) => d.state == State::Goes && h.long && h.find(now, &d.place).is_some_and(|t| !last.same(&Text::of(t))),
+            _ => false,
+        })
+    }
+
+    /// A step ran, and what it was for is not back.
+    fn goes(&mut self, i: usize, now: &Screen) -> Option<Next> {
+        let (there, near) = match self.round.deeds.get(i).map(|d| (&d.what, &d.place)) {
+            Some((What::Set(h), place)) if h.long => {
+                let there = h.find(now, place).map(Text::of);
+                let near = match (&there, &self.last) {
+                    (Some(t), Some(last)) => h.goes_back(t, last),
+                    _ => false,
+                };
+                (there, near)
+            }
+            _ => {
+                self.set(i, State::Stuck);
+                return None;
+            }
+        };
+        let idle = match (&there, &self.last) {
+            (Some(t), Some(last)) => t.same(last),
+            _ => {
+                self.set(i, State::Gone);
+                return None;
+            }
+        };
+        let more = if idle { self.backs(now) > self.others } else { near };
+        if more && self.presses < PIECES {
+            self.set(i, State::Waits);
+            return None;
+        }
+        if near || idle {
+            self.set(i, State::Waits);
+            return Some(Next::Ask(self.round.handed(" The undo of the app itself does not take it back.")));
+        }
+        self.over = true;
+        self.set(i, State::Waits);
+        Some(Next::Do(vec![puts(Step::new(Verb::Key, "cmd+shift+z"), "Redo")]))
+    }
+
+    /// The next steps, beginning with what was done last. Those that failed get their turn after the others.
+    fn pick(&mut self, now: &Screen, tries: u32, untouched: bool) -> Option<Next> {
+        let mut steps: Vec<Step> = Vec::new();
+        let mut later = false;
+        for turn in 0..2 {
+            for i in (0..self.round.deeds.len()).rev() {
+                let d = match self.round.deeds.get(i) {
+                    Some(d) if d.state == State::Waits && d.failed == turn => d,
+                    _ => continue,
+                };
+                let away = !d.place.bundle.is_empty() && d.place.bundle != now.bundle && matches!(d.what, What::Set(_) | What::Opened);
+                if away && !steps.is_empty() {
+                    break;
+                }
+                if away {
+                    if !self.called.contains(&d.place.bundle) && !d.place.app.is_empty() {
+                        let open = Step::new(Verb::OpenApp, &d.place.app);
+                        self.called.push(d.place.bundle.clone());
+                        return Some(Next::Do(vec![open]));
+                    }
+                    if tries < LOOKS {
+                        return Some(Next::Look);
+                    }
+                    self.set(i, State::Gone);
+                    continue;
+                }
+                match &d.what {
+                    What::Set(h) => {
+                        let t = match h.find(now, &d.place) {
+                            Some(t) => t,
+                            None if tries < LOOKS && steps.is_empty() => return Some(Next::Look),
+                            None => {
+                                self.set(i, State::Gone);
+                                continue;
+                            }
+                        };
+                        // Without a look since then, nobody can tell what is Fastdive's in a text.
+                        if h.role == "field" && h.left.is_none() && !h.is_back(t) && (h.long || h.typed.is_empty()) {
+                            return Some(self.hand(now));
+                        }
+                        // The undo of the app takes back the last change first, so a text goes before the fields after it.
+                        let texts = |e: &Deed| e.state == State::Waits && e.place.bundle == d.place.bundle && matches!(&e.what, What::Set(o) if o.long && o.find(now, &e.place).is_some());
+                        if !h.long && untouched && self.round.deeds.iter().take(i).any(texts) {
+                            later = true;
+                            continue;
+                        }
+                        let first = if h.long { self.presses == 0 } else { d.failed == 0 };
+                        if h.is_back(t) {
+                            self.set(i, State::Back);
+                        } else if first && !h.is_mine(t) {
+                            self.set(i, State::Changed);
+                        } else if h.long && !untouched {
+                            return Some(Next::Ask(self.round.handed(" They have typed or clicked since then, so the undo of the app itself could take back their own work.")));
+                        } else if !t.enabled {
+                            self.set(i, State::Stuck);
+                        } else if h.long {
+                            if !steps.is_empty() {
+                                break;
+                            }
+                            if !t.focused {
+                                let mut click = puts(Step::new(Verb::Click, ""), "Undo");
+                                click.id = Some(t.id);
+                                steps.push(click);
+                                self.going.push(i);
+                            }
+                            (self.last, self.others) = (Some(Text::of(t)), self.backs(now));
+                            self.presses += 1;
+                            steps.push(puts(Step::new(Verb::Key, "cmd+z"), "Undo"));
+                            self.going.push(i);
+                            self.set(i, State::Goes);
+                            return Some(Next::Do(steps));
+                        } else {
+                            let was = h.was.as_ref().map(|w| w.start.clone()).unwrap_or(String::new());
+                            let mut step = match h.role {
+                                "field" => Step::new(Verb::Type, &was),
+                                "pop-up" => Step::new(Verb::Choose, &was),
+                                _ => Step::new(Verb::Click, ""),
+                            };
+                            step.id = Some(t.id);
+                            step.replace = h.role == "field";
+                            steps.push(puts(step, &if h.name.is_empty() { String::from("Put it back") } else { format!("Put back {}", words::clip(&h.name, 32)) }));
+                            self.going.push(i);
+                            self.set(i, State::Goes);
+                        }
+                    }
+                    What::Opened => {
+                        if !steps.is_empty() {
+                            break;
+                        }
+                        // Another page may be in front by now.
+                        let ours = !self.round.older || (!d.place.window.is_empty() && d.place.window == now.window);
+                        if !untouched || !ours || !has_tabs(&now.bundle) {
+                            self.set(i, State::Stays);
+                            continue;
+                        }
+                        (self.window, self.print, self.tabs) = (now.window.clone(), now.print(), tabs(&now.things));
+                        self.going.push(i);
+                        self.set(i, State::Goes);
+                        return Some(Next::Do(vec![puts(Step::new(Verb::Key, "cmd+w"), "Close it again")]));
+                    }
+                    What::Turned(step, _, _) => {
+                        steps.push(step.clone());
+                        self.going.push(i);
+                        self.set(i, State::Goes);
+                    }
+                    _ => self.set(i, State::Stays),
+                }
+            }
+            if !steps.is_empty() {
+                return Some(Next::Do(steps));
+            }
+        }
+        // The text before them needed no step after all.
+        if later {
+            return self.pick(now, tries, untouched);
+        }
+        None
+    }
+
+    // What it says
+
+    fn offered(&self, now: &Screen, hindi: bool) -> String {
+        let undos = &self.round.undos;
+        let still = now.things.iter().any(|t| is_offer(t) && !undos.contains(&t.id));
+        let undone = now.things.iter().any(|t| words::has_any(&t.name.to_lowercase(), &["undone", "unsent", "not sent", "restored", "sending cancelled", "sending canceled"]));
+        let app = if now.app.is_empty() { "the app" } else { now.app.as_str() };
+        String::from(match (undone, still, hindi) {
+            (true, _, true) => "मैंने Undo दबाया, और वह वापस आ गया।",
+            (true, _, false) => "I pressed Undo in time, so that’s taken back.",
+            (_, true, true) => "मैंने Undo दबाया, पर कुछ बदला हुआ नहीं दिखता।",
+            (_, true, false) => "I pressed Undo there, but I can’t see that it did anything.",
+            (_, _, true) => return format!("मैंने {} में Undo दबाया। एक बार देख लो कि वापस आया या नहीं।", app),
+            _ => return format!("I pressed Undo in {}. Have a look if it’s back.", app),
+        })
+    }
+
+    /// What is back and what is not, in one sentence.
+    fn sum(&self, hindi: bool) -> String {
+        let deeds = &self.round.deeds;
+        // "Untitled is as before" would say nothing.
+        let is_text = |h: &Held| h.long && (h.name.trim().is_empty() || name::called(&h.name).is_some());
+        let names = |state: State| -> Vec<String> {
+            let mut all: Vec<String> = Vec::new();
+            for d in deeds.iter().filter(|d| d.state == state) {
+                if let What::Set(h) = &d.what {
+                    if state == State::Back && (h.role == "option" || is_text(h)) {
+                        continue;
+                    }
+                    all.push(if h.name.trim().is_empty() || name::called(&h.name).is_some() {
+                        String::from(if h.long { "the text" } else if hindi { "एक जगह" } else { "one field" })
+                    } else {
+                        words::clip(&h.name, 32)
+                    });
+                }
+            }
+            all
+        };
+        let mut back: Vec<String> = Vec::new();
+        let mut not: Vec<String> = Vec::new();
+        let (same, changed, gone, stuck) = (names(State::Back), names(State::Changed), names(State::Gone), names(State::Stuck));
+        if !same.is_empty() {
+            back.push(match (hindi, same.len()) {
+                (false, 1) => format!("{} is as before", list(&same, hindi)),
+                (false, _) => format!("{} are as before", list(&same, hindi)),
+                (true, 1) => format!("{} फिर पहले जैसा है", list(&same, hindi)),
+                (true, _) => format!("{} फिर पहले जैसे हैं", list(&same, hindi)),
+            });
+        }
+        for d in deeds.iter() {
+            let finder = d.place.bundle.as_str() == "com.apple.finder";
+            match (&d.what, d.state) {
+                (What::Set(h), State::Back) if h.role == "option" => back.push(format!("{} {}", words::clip(&h.name, 32), if hindi { "फिर चुना हुआ है" } else { "is chosen again" })),
+                (What::Set(h), State::Back) if is_text(h) => back.push(String::from(if hindi { "जो मैंने लिखा था, वह हट गया है" } else { "what I wrote is gone again" })),
+                (What::Opened, State::Back) => back.push(String::from(if hindi { "वह window बंद है" } else if finder { "the window is closed again" } else { "the page is closed again" })),
+                (What::Turned(_, english, other), State::Back) => back.push(String::from(if hindi { *other } else { *english })),
+                (What::Opened, State::Stays) => not.push(String::from(if hindi { "मैंने उस page को खुला छोड़ा है, शायद तुमने उसमें कुछ किया हो" } else { "I left the page open, in case you did something in it" })),
+                (What::Opened, State::Stuck | State::Gone) => not.push(String::from(if hindi { "वह page खुला है" } else { "the page is still open" })),
+                (What::App(app), _) => {
+                    let said = if hindi { format!("{} खुला है", app) } else { format!("{} stays open", app) };
+                    if !not.contains(&said) {
+                        not.push(said);
+                    }
+                }
+                (What::Grave(question), _) => not.insert(0, String::from(lost(question, hindi))),
+                (What::Turned(_, _, _), State::Stuck) => not.push(String::from(if hindi { "एक चीज़ वापस नहीं हुई" } else { "one thing didn’t go back" })),
+                _ => {}
+            }
+        }
+        if !changed.is_empty() {
+            let one = changed.len() == 1;
+            not.push(if hindi {
+                format!("{} उसके बाद बदला है, तो मैंने उसे नहीं छुआ", list(&changed, hindi))
+            } else {
+                format!("{} changed since, so I left {} alone", list(&changed, hindi), if one { "it" } else { "them" })
+            });
+        }
+        if !stuck.is_empty() {
+            not.push(if hindi { format!("{} वापस नहीं हुआ", list(&stuck, hindi)) } else { format!("{} didn’t go back", list(&stuck, hindi)) });
+        }
+        if !gone.is_empty() {
+            not.push(if hindi { format!("{} अब screen पर नहीं है", list(&gone, hindi)) } else { format!("I can’t find {} any more", list(&gone, hindi)) });
+        }
+        let only_gone = back.is_empty() && not.len() == 1 && gone.len() > 1;
+        if only_gone {
+            return String::from(if hindi { "वह window अब नहीं है, तो मैं कुछ वापस नहीं रख सका।" } else { "I can’t find that window any more, so nothing is back." });
+        }
+        let and = if hindi { " और " } else { " and " };
+        let but = if hindi { ", लेकिन " } else { ", but " };
+        let mut out = back.join(and);
+        if !not.is_empty() {
+            if !out.is_empty() {
+                out.push_str(but);
+            }
+            out.push_str(&not.join(and));
+        }
+        let first = out.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or(String::new());
+        let rest: String = out.chars().skip(1).collect();
+        format!("{}{}{}", first, rest, if hindi { "।" } else { "." })
+    }
+}
+
+/// A step that puts something back. The person reads `label`, because what was there is nobody's business but theirs.
+fn puts(step: Step, label: &str) -> Step {
+    let mut step = step;
+    step.back = String::from(label);
+    step
+}
+
+/// "City, Plan and News", or how many there are.
+fn list(names: &[String], hindi: bool) -> String {
+    let and = if hindi { "और" } else { "and" };
+    match (names.split_last(), names.len()) {
+        (Some((last, _)), 1) => last.clone(),
+        (Some((last, rest)), 2 | 3 | 4) => format!("{} {} {}", rest.join(", "), and, last),
+        _ => format!("{} {}", names.len(), if hindi { "चीज़ें" } else { "things" }),
+    }
+}
+
+/// What nobody can take back, by the question that came before it.
+fn lost(question: &str, hindi: bool) -> &'static str {
+    let q = question.to_lowercase();
+    let (english, other) = if q.contains("bin?") {
+        ("that’s in the Bin, and you can take it out there", "वह Bin में है, वहाँ से निकाल सकते हो")
+    } else if q.starts_with("send") {
+        ("what I sent can’t be taken back", "जो भेज दिया, वह वापस नहीं आ सकता")
+    } else if q.starts_with("pay") {
+        ("an order or a payment can’t be taken back", "order या payment वापस नहीं हो सकता")
+    } else if q.starts_with("delete") {
+        ("what I deleted can’t be taken back", "जो delete हो गया, वह वापस नहीं आ सकता")
+    } else if q.contains("terminal") || q.contains("script") {
+        ("what ran in the terminal can’t be taken back", "terminal में जो चल गया, वह वापस नहीं हो सकता")
+    } else {
+        ("that last step can’t be taken back", "वह आखिरी काम वापस नहीं हो सकता")
+    };
+    if hindi { other } else { english }
+}

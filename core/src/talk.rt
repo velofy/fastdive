@@ -67,7 +67,7 @@ const OPEN: &[&str] = &[
 ];
 /// Pairs that end a sentence, though the last word alone does not: "turn it on" needs no pair,
 /// because "on" is not above.
-const SHUT: &[(&str, &str)] = &[("do", "that"), ("like", "that"), ("about", "that"), ("is", "that"), ("was", "that"), ("think", "so"), ("what", "for"), ("listen", "to"), ("want", "to"), ("back", "then"), ("just", "then"), ("where", "from"), ("ye", "wala"), ("vo", "wala"), ("wo", "wala")];
+const SHUT: &[(&str, &str)] = &[("do", "that"), ("like", "that"), ("about", "that"), ("is", "that"), ("was", "that"), ("think", "so"), ("what", "for"), ("listen", "to"), ("want", "to"), ("back", "then"), ("just", "then"), ("where", "from"), ("undo", "that"), ("back", "that"), ("reverse", "that"), ("revert", "that"), ("ye", "wala"), ("vo", "wala"), ("wo", "wala")];
 
 /// Whether the person clearly has more to say, so that a pause is only a breath.
 pub fn is_open(text: &str) -> bool {

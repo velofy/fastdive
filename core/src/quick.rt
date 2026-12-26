@@ -638,7 +638,7 @@ pub fn is_browser(bundle: &str) -> bool {
 }
 
 /// Keys that do this in the app in front, whatever is on the screen. "Undo" is not one of them,
-/// because it may mean what Fastdive did.
+/// because it may mean what Fastdive did. See `undo`.
 fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
     let browser = is_browser(bundle);
     let finder = bundle == "com.apple.finder";

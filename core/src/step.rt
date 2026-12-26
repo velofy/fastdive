@@ -52,6 +52,9 @@ pub struct Step {
     pub about: String,
     /// The person only said yes or no to what is in front, without the name of this button.
     pub vague: bool,
+    /// What the person reads instead of the step, when it puts something back. What was there before is
+    /// shown to nobody, and no history keeps it.
+    pub back: String,
 }
 
 impl Step {
@@ -73,6 +76,7 @@ impl Step {
             risky: v.get("risky").is_true(),
             about: words::clip(v.get("about").str(), 120),
             vague: false,
+            back: String::new(),
         };
         step.check()?;
         Ok(step)
@@ -91,6 +95,7 @@ impl Step {
             risky: false,
             about: String::new(),
             vague: false,
+            back: String::new(),
         }
     }
 
