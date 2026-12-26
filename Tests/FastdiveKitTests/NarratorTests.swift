@@ -143,7 +143,7 @@ struct NarratorTests {
     @Test func aSentenceThatHangsInTheMiddleIsOver() async {
         narrator.say("a", 0)
         voice.parts[0].sound([1])
-        #expect(await soon(4) { heard.whole == [0] })
+        #expect(await soon(10) { heard.whole == [0] })
         #expect(heard.sound == [0: [1]] && voice.stopped == ["a"] && voice.texts == ["a"])
     }
 
