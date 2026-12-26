@@ -263,7 +263,30 @@ async function hear(mine, button) {
 const film = $('.drawing')
 const view = { getBoundingClientRect: () => ({ left: 0, top: 0, width: innerWidth, height: innerHeight }) }
 
+const picked = $('.picked'), chosen = $('span', picked), long = chosen.textContent, brief = 'Our meeting moves from Tuesday to Thursday.'
+/** Types over the selected words, as fast as in the app. */
+async function rewrite(mine, text) {
+  picked.style.minHeight = `${picked.offsetHeight}px`
+  await fly(mine, chosen, [.06, .5])
+  await over(mine, 90 + text.length * 5, t => { chosen.textContent = text.slice(0, Math.round(text.length * t)) })
+  if (text === long) picked.style.minHeight = ''
+}
+
 const acts = {
+  async shorter(mine) {
+    await show(mine, picked)
+    if (chosen.textContent === brief) return say('It’s short already.')
+    say('Write it shorter')
+    await rewrite(mine, brief)
+    say('Seven words now.')
+  },
+  async undo(mine) {
+    await show(mine, picked)
+    if (chosen.textContent === long) return say('There’s nothing to take back.')
+    say('Put the old words back')
+    await rewrite(mine, long)
+    say('It’s as it was.')
+  },
   async lights(mine) {
     const was = dark()
     say('Click the light switch')

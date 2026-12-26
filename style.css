@@ -121,6 +121,13 @@ html:not(.js) .needs-js { display: none !important; }
 .show .asks { margin-top: 0; }
 .drawing, .rules img { width: 100%; border-radius: var(--radius-card); }
 
+/* A letter with a few words selected. The mascot writes them anew, and takes that back. */
+.back { padding-bottom: calc(var(--section-gap) * 0.25); }
+.back h2 { max-width: 14ch; }
+.letter { display: grid; gap: 1.1em; padding: clamp(1.75rem, 5vw, 4rem); border-radius: var(--radius-card); background: var(--color-paper-2); font-size: var(--text-title); font-weight: 450; line-height: 1.5; letter-spacing: -0.012em; }
+.show .letter p { max-width: none; color: inherit; }
+.picked span { padding-block: 0.03em; background: color-mix(in oklab, var(--color-voice) 26%, transparent); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
 /* The rules, in the dark room */
 .rules .wrap { display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); gap: var(--space-2xl); align-items: center; padding-block: var(--section-gap); }
 .rules h2, .rules .stop { grid-column: 1 / -1; }
@@ -277,7 +284,7 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
 .hue { fill: var(--color-mascot); }
 
 @media (max-width: 78rem) { .pointer { width: 77vw; right: -21.5vw; } .asks { max-width: 400px; } .facts, .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } .get .pointer { width: 56vw; right: -16vw; } .stop { grid-template-columns: auto minmax(0, 1fr); } .stop details { grid-column: 1 / -1; } }
-@media (max-width: 68rem) { .take .wrap, .rules .wrap, .show { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); } .said dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); } .quote { max-width: 34ch; } }
+@media (max-width: 68rem) { .take .wrap, .rules .wrap, .show { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); } .said dl { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-lg); } .quote { max-width: 34ch; } }
 @media (max-width: 60rem) {
   :root { --gutter: 28px; --section-gap: 104px; --gap-columns: 28px; }
   .prompt, .next, .pricing .head { grid-template-columns: minmax(0, 1fr); }

@@ -18,8 +18,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/parkinsans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="tokens.css?v=66626896"><link rel="stylesheet" href="style.css?v=c96a5cb9">
-<script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=60d1d6cf"></script><script type="module" src="scenes.js?v=1a1b9a47"></script>
+<link rel="stylesheet" href="tokens.css?v=66626896"><link rel="stylesheet" href="style.css?v=9a13dd2f">
+<script src="theme.js?v=5c439135"></script><script type="module" src="app.js?v=b9a54468"></script><script type="module" src="scenes.js?v=5b28530b"></script>
 </head>
 <body>
 <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><defs>
@@ -73,8 +73,9 @@
     <dl>
       <div><dt>Under 3 seconds</dt><dd>from the last word to the saved form, five steps later</dd></div>
       <div><dt>Under half a second</dt><dd>for a plain “click Save”, which needs no model</dd></div>
+      <div><dt>While you still talk</dt><dd>for the app or the page that you name first</dd></div>
     </dl>
-    <p class="small">One take at real speed, with a recorded voice and our own test form. The slowest of five takes needed five seconds.</p>
+    <p class="small">The film is one take at real speed, with a recorded voice and our own test form. The slowest of five takes needed five seconds.</p>
   </div>
 </div></section>
 
@@ -124,12 +125,30 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </div>
 </div></section>
 
+<section class="show back wrap" aria-labelledby="h-back">
+  <div>
+    <h2 id="h-back">Changed your mind? Say <span class="mark">undo&nbsp;that</span></h2>
+    <p class="lead">Select a few words, say what you want with “this”, and take it back if it was better before.</p>
+    <div class="asks needs-js" role="group" aria-label="Try it with the letter">
+      <button type="button" data-ask="shorter">“Make this shorter”</button>
+      <button type="button" data-ask="undo">“Undo that”</button>
+    </div>
+    <p>It leaves alone what you’ve changed since. A mail that’s sent stays sent, and it tells you so.</p>
+  </div>
+  <div class="letter">
+    <p>Hello Priya,</p>
+    <p class="picked"><span>We just wanted to get in touch with you to let you know that the meeting that we had planned for Tuesday will now be taking place on Thursday instead.</span></p>
+    <p>See you there,<br>Meera</p>
+  </div>
+</section>
+
 <section class="mean wrap" aria-labelledby="h-mean">
   <h2 id="h-mean">Say it, and go on with <span class="mark">your&nbsp;own&nbsp;work</span></h2>
   <dl>
     <div><dt>“Yes.”</dt><dd>Claude Code wants to push to main. Fastdive reads that out, and your word lets it. Codex works too.</dd></div>
     <div><dt>“In the background, compare flights to Goa in March.”</dt><dd>It hands you a page with its sources when it’s done. This one needs Claude Code or&nbsp;Codex.</dd></div>
     <div><dt>“Every weekday at nine, tell me what’s first in my calendar.”</dt><dd>It reads that back, and does it by itself after your yes.</dd></div>
+    <div><dt>“From now on, keep my mails short.”</dt><dd>It says that back, and keeps to it. No such wish can turn off a question before it sends, pays or&nbsp;deletes.</dd></div>
     <div><dt>“Take dictation.”</dt><dd>It writes what you say, where the cursor is, until you stop it.</dd></div>
     <div><dt>“What did you do?”</dt><dd>It tells you, and opens the list of all it clicked and typed.</dd></div>
   </dl>
@@ -273,7 +292,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </ul>
   <div class="more">
     <details class="fold" open><summary><h3>Faster answers</h3></summary><p>The AI will run on faster servers of our choice, so you’ll wait less between your words and the work.</p></details>
-    <details class="fold" open><summary><h3>A memory</h3></summary><p>It’ll remember what you tell it: the people, the files and how you like things done.</p></details>
+    <details class="fold" open><summary><h3>A memory</h3></summary><p>It’ll remember the people and the files you tell it&nbsp;about.</p></details>
     <details class="fold" open><summary><h3>In the cloud</h3></summary><p>It’ll have a computer of its own there, and go on working while your Mac sleeps.</p></details>
     <details class="fold" open><summary><h3>A FaceTime number</h3></summary><p>You’ll get a number for your Fastdive. Call it, say what you need, and it gets to&nbsp;work.</p></details>
   </div>
