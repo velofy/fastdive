@@ -14,10 +14,13 @@ protocol Caller: AnyObject {
     func ends(_ text: String)
     /// The person is at the Mac, so a question is read aloud and answered there.
     var here: Bool { get }
+    /// Tells one person elsewhere from another, because nobody takes back what was done for somebody else.
+    var who: String { get }
 }
 
 extension Caller {
     var here: Bool { false }
+    var who: String { "phone" }
 }
 
 /// Writes down what is said, so that none of it is a request.
@@ -688,12 +691,12 @@ final class Dive {
         let since: [String: Any] = led.map { ["since": Int(max(Date().timeIntervalSince($0), 0) * 1000)] } ?? [:]
         // Who is elsewhere cannot see what it would show.
         return ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
-            .merging(since) { $1 }.merging(lately) { $1 }
+            .merging(["points": Finger.refers(text)]) { $1 }.merging(since) { $1 }.merging(lately) { $1 }
     }
 
     /// What it takes to know what "undo that" is about.
     private var lately: [String: Any] {
-        ["who": remote ? "phone" : "", "untouched": untouched, "stepped": stepped.at.timeIntervalSinceReferenceDate, "clock": Date().timeIntervalSinceReferenceDate]
+        ["who": remote ? caller?.who ?? "" : "", "untouched": untouched, "stepped": stepped.at.timeIntervalSinceReferenceDate, "clock": Date().timeIntervalSinceReferenceDate]
     }
 
     /// Whether the person has pressed no key and no button since its last step. "Undo that" can mean their own work then.

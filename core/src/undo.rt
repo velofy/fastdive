@@ -296,6 +296,8 @@ struct Deed {
     state: State,
     /// How often a step to take it back did not run.
     failed: u32,
+    /// The window and the number of tabs once the page that it opened was there. Only that one is closed.
+    page: Option<(String, usize)>,
 }
 
 /// What it did for one request.
@@ -307,7 +309,6 @@ struct Round {
     at: f64,
     /// Somebody has pressed a key or a button since then, and Fastdive has done something else.
     touched: bool,
-    older: bool,
     deeds: Vec<Deed>,
     /// Controls called "Undo" that were there before, so they are no offer to take this back.
     undos: Vec<u64>,
@@ -367,6 +368,17 @@ fn tabs(all: &[Thing]) -> usize {
 /// Whether Command-T and Command-N open something here that Command-W closes again.
 fn has_tabs(bundle: &str) -> bool {
     quick::is_browser(bundle) || bundle == "com.apple.finder"
+}
+
+/// The page that a step has surely opened, by its window and the number of tabs: there is one more tab in
+/// the same browser, or another window after a key for one. A page that closed itself again, or a browser
+/// that was not in front before, proves nothing.
+fn opened(step: &Step, before: &Before, now: Option<&Screen>, sure: bool) -> Option<(String, usize)> {
+    let s = now.filter(|s| sure && !s.busy && !s.window.is_empty() && s.dialog.is_none() && s.bundle == before.place.bundle && has_tabs(&s.bundle))?;
+    let (was, is) = (tabs(&before.things), tabs(&s.things));
+    let window = step.verb == Verb::Key && s.window != before.place.window && is <= 1;
+    // A browser with only one page shows no tabs.
+    if is == was + 1 || (was == 0 && is == 2) || window { Some((s.window.clone(), is)) } else { None }
 }
 
 /// The fields that a text or a key went to, as they were before and as they are now: the one that it was
@@ -494,7 +506,7 @@ impl Round {
             }
         }
         let label = if f.ended.is_none() { format!("{} (stopped on its way, so look whether it happened)", f.label) } else { f.label.clone() };
-        self.deeds.push(Deed { what, label, place: place.clone(), state: State::Waits, failed: 0 });
+        self.deeds.push(Deed { what, label, place: place.clone(), state: State::Waits, failed: 0, page: None });
     }
 
     /// All of it in a few words, for the model.
@@ -510,11 +522,11 @@ impl Round {
                     out.push_str(&format!(" in {}", words::clip(&h.name, 32)));
                 }
                 if let Some(was) = &h.was {
-                    let long = !was.is_short() || was.size() > 100;
+                    let long = !was.is_short() || was.size() > 60;
                     out.push_str(&if was.start.is_empty() {
                         String::from(", which was empty")
                     } else {
-                        format!(", which {} \"{}\"", if long { "held a long text that begins with" } else { "was" }, words::clip(&was.start, 100))
+                        format!(", which {} \"{}\"", if long { "held a long text that begins with" } else { "was" }, words::clip(&was.start, 60))
                     });
                 }
             }
@@ -552,6 +564,9 @@ impl Round {
 }
 
 // Taking it back
+
+/// For somebody on the phone who asks after what was done for another person, in English and in Hindi.
+const OTHERS: (&str, &str) = ("The last thing I did was for somebody else, so I leave it alone.", "आखिरी काम किसी और का था, तो मैंने उसे रहने दिया।");
 
 /// What "undo that" comes to.
 pub enum Wanted {
@@ -699,10 +714,7 @@ impl Undo {
         if self.rounds.len() >= ROUNDS {
             self.rounds.remove(0);
         }
-        for r in self.rounds.iter_mut() {
-            r.older = true;
-        }
-        self.rounds.push(Round { turn, asked: String::from(asked), who: self.who.clone(), at: self.clock, touched: false, older: false, deeds: Vec::new(), undos: Vec::new() });
+        self.rounds.push(Round { turn, asked: String::from(asked), who: self.who.clone(), at: self.clock, touched: false, deeds: Vec::new(), undos: Vec::new() });
     }
 
     /// A step goes to the Mac. `screen` is what it was planned on.
@@ -745,7 +757,6 @@ impl Undo {
         if let Some(round) = self.rounds.last_mut() {
             round.turn = turn;
             round.asked = String::from(asked);
-            round.older = false;
             for r in rest.into_iter() {
                 round.deeds.extend(r.deeds);
                 round.undos.extend(r.undos);
@@ -773,7 +784,7 @@ impl Undo {
             if drew && round.deeds.last().is_some_and(|d| matches!(d.what, What::Drew)) {
                 return;
             }
-            round.deeds.push(Deed { what: if drew { What::Drew } else { What::Other }, label: String::from(label), place: Place::none(), state: State::Waits, failed: 0 });
+            round.deeds.push(Deed { what: if drew { What::Drew } else { What::Other }, label: String::from(label), place: Place::none(), state: State::Waits, failed: 0, page: None });
         }
     }
 
@@ -900,7 +911,11 @@ impl Undo {
                 }
                 _ => What::Other,
             };
+            let page = if matches!(what, What::Opened) { opened(&f.step, &before, now, sure) } else { None };
             round.add(what, f, &place);
+            if let Some(d) = round.deeds.last_mut().filter(|_| page.is_some()) {
+                d.page = page;
+            }
         }
         if let Some(s) = now.filter(|_| sure) {
             // A page may write a number in its own way a moment later.
@@ -945,7 +960,7 @@ impl Undo {
             }
         };
         if !self.who.is_empty() && last.who != self.who {
-            return Wanted::Say(self.say("The last thing I did was for somebody else, so I leave it alone.", "आखिरी काम किसी और का था, तो मैंने उसे रहने दिया।"));
+            return Wanted::Say(self.say(OTHERS.0, OTHERS.1));
         }
         if let Some(told) = self.spent.as_ref().filter(|_| said == Said::Back && self.who.is_empty()) {
             return Wanted::Ask(format!("({} The user may want that again.)", told));
@@ -983,6 +998,10 @@ impl Undo {
                 // One that changed nothing in the end is not what they mean.
                 while self.rounds.last().is_some_and(|r| r.deeds.is_empty()) {
                     self.rounds.pop();
+                }
+                // What is left may be from somebody else.
+                if !self.who.is_empty() && self.rounds.last().is_some_and(|r| r.who != self.who) {
+                    return Next::Say(self.say(OTHERS.0, OTHERS.1));
                 }
                 match self.rounds.pop() {
                     Some(round) => Work { round, began: false, going: Vec::new(), offered: false, pressed: false, called: Vec::new(), last: None, presses: 0, others: 0, over: false, window: String::new(), print: 0, tabs: 0 },
@@ -1122,9 +1141,10 @@ impl Work {
                 }
             }
         }
-        // The app itself offers an undo, often for only a few seconds.
+        // The app itself offers an undo, often for only a few seconds. If they have done something since,
+        // it can be about that.
         let last = self.round.deeds.iter().rev().find(|d| !matches!(d.what, What::Moved));
-        if !self.offered && last.is_some_and(|d| matches!(d.what, What::Grave(_) | What::Other) && !d.place.bundle.is_empty() && d.place.bundle == now.bundle) {
+        if untouched && !self.offered && last.is_some_and(|d| matches!(d.what, What::Grave(_) | What::Other) && !d.place.bundle.is_empty() && d.place.bundle == now.bundle) {
             let undos = &self.round.undos;
             let mut offers = now.things.iter().filter(|t| is_offer(t) && !undos.contains(&t.id));
             if let (Some(t), None) = (offers.next(), offers.next()) {
@@ -1142,8 +1162,11 @@ impl Work {
             }
         }
         // A page that closes takes along what was typed in it.
-        let opened = self.round.deeds.iter().enumerate().filter(|(_, d)| matches!(d.what, What::Opened) && d.state == State::Waits).last().map(|(i, d)| (i, d.place.bundle.clone()));
-        if let Some((at, bundle)) = opened {
+        let opened = self.round.deeds.iter().enumerate().filter(|(_, d)| matches!(d.what, What::Opened) && d.state == State::Waits).last().map(|(i, d)| (i, d.place.bundle.clone(), d.page.is_some()));
+        if let Some((at, bundle, known)) = opened {
+            if untouched && !known {
+                return Some(self.hand(now));
+            }
             let more = self.round.deeds.iter().skip(at + 1).any(|d| matches!(d.what, What::Entered));
             if untouched || more {
                 for d in self.round.deeds.iter_mut().skip(at + 1).filter(|d| d.place.bundle == bundle && matches!(d.what, What::Set(_) | What::Entered)) {
@@ -1342,11 +1365,17 @@ impl Work {
                         if !steps.is_empty() {
                             break;
                         }
-                        // Another page may be in front by now.
-                        let ours = !self.round.older || (!d.place.window.is_empty() && d.place.window == now.window);
-                        if !untouched || !ours || !has_tabs(&now.bundle) {
+                        if !untouched || !has_tabs(&now.bundle) {
                             self.set(i, State::Stays);
                             continue;
+                        }
+                        // Another page may be in front by now, and this one may be gone already.
+                        if !d.page.as_ref().is_some_and(|(window, count)| *window == now.window && *count == tabs(&now.things)) {
+                            let bundle = d.place.bundle.clone();
+                            for e in self.round.deeds.iter_mut().skip(i + 1).filter(|e| e.state == State::Skips && e.place.bundle == bundle) {
+                                e.state = State::Waits;
+                            }
+                            return Some(self.hand(now));
                         }
                         (self.window, self.print, self.tabs) = (now.window.clone(), now.print(), tabs(&now.things));
                         self.going.push(i);

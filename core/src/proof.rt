@@ -43,7 +43,7 @@ const GIVES: &[&str] = &["send", "post", "add", "create", "share"];
 const DOUBTS: &[&str] = &[
     "not", "no", "nothing", "never", "none", "cannot", "t", "unable", "error", "errors", "fail", "fails", "failed", "failure", "problem", "problems", "wrong", "sorry", "invalid", "incorrect",
     "missing", "required", "needed", "needs", "must", "please", "try", "retry", "again", "denied", "declined", "rejected", "refused", "blocked", "unsaved", "unsent", "incomplete", "partly",
-    "partially", "only", "but", "however", "except", "until", "unless", "expired", "offline", "warning", "exists", "already", "limit", "later", "undeliverable", "conflict",
+    "partially", "queued", "pending", "sending", "waiting", "undelivered", "resend", "outbox", "only", "but", "however", "except", "until", "unless", "expired", "offline", "warning", "exists", "already", "limit", "later", "undeliverable", "conflict",
 ];
 /// Words that may stand before the word that counts: "All changes have been saved".
 const PLAIN: &[&str] = &["all", "changes", "your", "the", "it", "has", "have", "been", "was", "were", "is", "are", "successfully", "just", "now", "file", "document", "message", "item"];
@@ -171,6 +171,10 @@ fn goes_on(step: &Step) -> bool {
 
 /// Whether step `i` gives away what the step before it typed: Return, or a button such as Send.
 fn hands_over(steps: &[Result<Step, String>], i: usize, screen: &Screen) -> bool {
+    // What needed a yes needs more than that: a message can stand there and still wait to be sent.
+    if matches!(steps.get(i), Some(Ok(step)) if step.asked) {
+        return false;
+    }
     let typed = i > 0 && matches!(steps.get(i - 1), Some(Ok(step)) if step.verb == Verb::Type);
     typed && match steps.get(i) {
         Some(Ok(step)) if step.verb == Verb::Key => Keys::read(&step.text).is_some_and(|k| k.key == "return" && !(k.ctrl || k.opt || k.shift)),

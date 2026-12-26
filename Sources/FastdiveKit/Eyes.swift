@@ -360,18 +360,19 @@ public final class Eyes: @unchecked Sendable {
     }
 
     /// The end of a drag, in the coordinates of events, and the app whose window is there.
-    public struct End: Sendable { let at: CGPoint, app: pid_t }
+    public struct End: Sendable { let at: CGPoint, app: pid_t? }
 
     @MainActor public func end(at point: CGPoint?) -> End? {
-        guard let at = point.map({ CGPoint(x: $0.x + display.minX, y: $0.y + display.minY) }), let app = Own.app(at: at) else { return nil }
-        return End(at: at, app: app)
+        point.map { CGPoint(x: $0.x + display.minX, y: $0.y + display.minY) }.map { End(at: $0, app: Own.app(at: $0)) }
     }
 
     /// What a drag is let go over, and whether it began there.
     private static func drop(_ end: End, from start: AXUIElement?) -> [String: Any] {
+        // Nobody can tell whose window that is, so it counts as somebody else's.
+        guard let pid = end.app else { return ["r": "", "s": "", "n": "", "app": "", "bundle": "unknown", "same": false] }
         var hit: AXUIElement?
-        let there = AXUIElementCopyElementAtPosition(AX.app(end.app), Float(end.at.x), Float(end.at.y), &hit) == .success ? hit.map(control(around:)) : nil
-        let app = NSRunningApplication(processIdentifier: end.app)
+        let there = AXUIElementCopyElementAtPosition(AX.app(pid), Float(end.at.x), Float(end.at.y), &hit) == .success ? hit.map(control(around:)) : nil
+        let app = NSRunningApplication(processIdentifier: pid)
         let same = if let start, let there { CFEqual(start, there) } else { false }
         return (there.map(named) ?? ["r": "", "s": "", "n": ""]).merging(["app": app?.localizedName ?? "", "bundle": app?.bundleIdentifier ?? "", "same": same]) { $1 }
     }

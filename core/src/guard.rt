@@ -277,7 +277,11 @@ pub fn shut(here: &Here) -> Option<&'static str> {
 /// What the step could cost. `listed` is the control that Claude read in the list, `to` the one
 /// that a drag ends on, and `typed` the text typed since the last Return.
 pub fn weigh(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> Weight {
-    let w = rules(step, listed, to, here, typed);
+    let mut w = rules(step, listed, to, here, typed);
+    if let Some(keys) = step.hold.as_ref().filter(|_| w.risk == GRAVE) {
+        // A yes to "Delete" is none to "Delete with Option".
+        w.detail = String::from(format!("{} with {}", w.detail, keys.show()).trim());
+    }
     if step.vague && w.risk < GRAVE && step.has_place() && here.dialog.is_none() {
         // The person named no button, and nothing here says what this one is about.
         return Weight::grave("Press this?", &format!("{}, in {}", listed.name, if here.window.is_empty() { &here.app } else { &here.window }));
@@ -307,6 +311,9 @@ fn rules(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> W
                 reply(step.text.trim(), here)
             } else if sends && talks(here, if step.has_place() { &here.hit } else { &here.focus }) {
                 Weight::grave("Send this?", &all)
+            } else if !step.has_place() && (sends || step.text.contains(' ')) {
+                // On a button, a space or a new line presses it.
+                pressed(&here.focus, here)
             } else {
                 Weight::plain(WORK)
             }
@@ -316,6 +323,7 @@ fn rules(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> W
             None => Weight::plain(WORK),
         },
         Verb::Choose => named(&step.text, &step.text),
+        Verb::Menu if terminal && step.text.to_lowercase().contains("paste") => Weight::grave(PASTE, &here.window),
         Verb::Menu => named(last_part(&step.text), &step.text),
         Verb::Drag => drag(step, listed, to, here, terminal),
         // "Undo Send" sends nothing. This holds only for the one press that `undo` makes itself, right
@@ -327,6 +335,9 @@ fn rules(step: &Step, listed: &Named, to: &Named, here: &Here, typed: &str) -> W
         },
     }
 }
+
+/// Nobody sees what is pasted before it is there, and each line of it runs.
+const PASTE: &str = "Paste into the terminal? Lines in it run at once.";
 
 /// A click with keys held down. Whatever the plain click would do still counts.
 fn press_with(keys: &Keys, listed: &Named, here: &Here, terminal: bool) -> Weight {
@@ -362,9 +373,16 @@ fn drag(step: &Step, listed: &Named, to: &Named, here: &Here, terminal: bool) ->
         if words::count(&name) <= 4 && (words::has_any(&name, DELETE) || words::has(&name, "deleted")) {
             return Weight::grave("Delete this, or lose the changes?", &listed.name);
         }
-        // To let go over an item of an open menu is to choose it.
-        let w = control(end);
-        if end.role == "item" && w.risk == GRAVE {
+        // To let go over an item of an open menu is to choose it, and other places say what they do with it.
+        let w = if end.role == "item" { control(end) } else if matches!(end.role, "row" | "field" | "text") { Weight::plain(WORK) } else { command(&end.name, &listed.name, 5) };
+        if w.risk == GRAVE {
+            return w;
+        }
+    }
+    // "Slide to pay" does it by being dragged.
+    for start in [Some(listed), here.hit.as_ref()].iter().flatten().filter(|s| !matches!(s.role, "row" | "field" | "text" | "checkbox" | "option" | "tab")) {
+        let w = command(&start.name, &start.name, 5);
+        if w.risk == GRAVE {
             return w;
         }
     }
@@ -562,6 +580,7 @@ fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
         "r" if k.cmd && here.bundle.as_str() == "com.apple.ScriptEditor2" => Weight::grave("Run this script?", &here.window),
         "return" if talks(here, &here.focus) => Weight::grave("Send this?", typed),
         "delete" if k.cmd && here.bundle.as_str() == "com.apple.finder" => Weight::grave("Move this to the Bin?", &here.window),
+        "v" if (k.cmd || (k.ctrl && k.shift)) && terminal => Weight::grave(PASTE, &here.window),
         "q" | "w" if k.cmd && terminal => Weight::grave("Close the terminal? What runs in it will stop.", &here.window),
         "c" | "d" | "z" | "\\" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
         "d" if k.cmd && k.shift && here.bundle.as_str() == "com.apple.mail" => Weight::grave("Send this?", &here.window),

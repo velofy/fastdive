@@ -11,6 +11,12 @@ struct FingerTests {
     ])
     func wordsThatPoint(_ text: String, _ words: [String]) { #expect(Finger.words(in: text) == words) }
 
+    /// Overheard words take a selection along only when they can be about it.
+    @Test func overheardWordsThatAreAboutIt() {
+        for text in ["make this shorter", "translate it to Hindi", "rewrite the paragraph", "isko chhota karo", "इसे छोटा करो", "move the files to the Bin"] { #expect(Finger.refers(text), "\(text)") }
+        for text in ["what is the weather tomorrow", "send Paul the invoice", "open Safari", "kal ka mausam kaisa hai"] { #expect(!Finger.refers(text), "\(text)") }
+    }
+
     private func at(_ x: CGFloat, _ y: CGFloat = 0) -> CGPoint { CGPoint(x: x, y: y) }
 
     /// The words come one by one, and the pointer moves in between.
