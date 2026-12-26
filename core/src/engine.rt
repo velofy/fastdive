@@ -4,11 +4,15 @@ use crate::guard::{self, Here, Named};
 use crate::ink;
 use crate::json::{self, Object, Value};
 use crate::kernel;
+use crate::motion;
 use crate::prompt;
+use crate::proof;
 use crate::quick;
 use crate::screen::{Screen, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
 use crate::talk;
+use crate::undo::{self, Next, Undo, Wanted};
+use crate::ways;
 use crate::wire::{self, Reader, Reply, Said};
 use crate::words;
 
@@ -18,6 +22,33 @@ const LONG_SESSION: u64 = 80000;
 const LONG_CALL: usize = 4;
 /// How often a session that dies is started again before the person is told.
 const RESTARTS: u32 = 3;
+/// So many requests after a change, a session hears of it again. A long talk lets go of its start.
+const RETELL: u64 = 6;
+/// Most steps of a request that are kept for a session that has to begin anew.
+const TRAIL: usize = 14;
+/// How often the same step may fail, and how many calls may fail in a row, before it gives up.
+const SAME: u32 = 5;
+const MISSES: u32 = 8;
+/// How often a step may leave the screen just as it was, before Claude is told.
+const IDLE: u32 = 4;
+/// What a call says when the person said no. That is no failure.
+const DENIED: &str = "the user said no. Stop here and do not try another way";
+
+// How long it waits for what the steps did, in milliseconds. In between it looks at the list alone,
+// which takes a moment, and only the last look brings a picture.
+
+/// Between two looks, and between two looks at something that is still going on.
+const BEAT: u64 = 30;
+const SLOW_BEAT: u64 = 100;
+/// Until something has changed at all.
+const CHANGE: u64 = 180;
+/// Until a page has loaded, or a window is no longer at work.
+const WORK: u64 = 3000;
+/// While Claude compares its closing words with the screen, the list may still prove them first.
+const LATE_BEAT: u64 = 60;
+const LATE: u64 = 2400;
+/// It has waited enough, whatever the next look shows.
+const ENOUGH: u64 = 60000;
 
 /// What comes out of the engine.
 pub enum Out {
@@ -31,7 +62,7 @@ pub enum Out {
 enum Doing {
     Nothing,
     /// A picture and a list of the screen.
-    Seeing { why: See, tries: u32 },
+    Seeing { why: See, waited: u64 },
     /// A picture of another display.
     Peeking,
     /// The place where the next step goes.
@@ -54,10 +85,14 @@ enum Doing {
 #[derive(Clone, Copy, PartialEq)]
 enum See {
     Ask,
-    /// Right after the steps. It counts only when it shows that they worked.
+    /// After the steps, at the list alone.
     Proof,
     After,
+    /// At the list alone, while Claude looks too.
+    Late,
     Look,
+    /// For "undo that", with the number of looks since its last step. See `unwind`.
+    Undo(u32),
 }
 
 /// A tool call. Its steps start while Claude is still writing the rest of them.
@@ -71,6 +106,8 @@ struct Call {
     /// What to draw, for the tools that draw.
     items: Vec<Value>,
     next: usize,
+    /// Steps whose text stood in its field when the next one ran.
+    seen: Vec<usize>,
     /// Something of it is on the screen.
     drew: bool,
     failed: Option<String>,
@@ -95,6 +132,7 @@ impl Call {
             steps: Vec::new(),
             items: Vec::new(),
             next: 0,
+            seen: Vec::new(),
             drew: false,
             failed: None,
             reply: None,
@@ -141,12 +179,21 @@ struct Early {
     close: bool,
     /// How long the Mac still needs to show the last step, in milliseconds.
     settle: u64,
+    /// The turn of the first of these steps.
+    turn: u64,
 }
 
 impl Early {
     fn new() -> Early {
-        Early { on: false, more: false, live: String::new(), read: String::new(), sure: Vec::new(), did: Vec::new(), strays: Vec::new(), stuck: false, failed: false, before: None, looked: false, back: Vec::new(), close: false, settle: 0 }
+        Early { on: false, more: false, live: String::new(), read: String::new(), sure: Vec::new(), did: Vec::new(), strays: Vec::new(), stuck: false, failed: false, before: None, looked: false, back: Vec::new(), close: false, settle: 0, turn: 0 }
     }
+}
+
+/// Steps that are done and not proved yet, and the screen that they were planned on.
+struct Late {
+    steps: Vec<Result<Step, String>>,
+    seen: Vec<usize>,
+    before: Screen,
 }
 
 pub struct Engine {
@@ -180,6 +227,8 @@ pub struct Engine {
     ahead: bool,
     /// A plain step was tried for this request already.
     tried: bool,
+    /// It goes on with a request that the person spoke into. Where they point now is not about that.
+    again: bool,
     /// The last words were a question, so what comes next may be its answer.
     wondered: bool,
     show: bool,
@@ -211,6 +260,10 @@ pub struct Engine {
     told: bool,
     /// They are certainly true, so Claude's turn can end with them.
     over: bool,
+    /// What could still prove them.
+    late: Option<Late>,
+    /// The window says something else, so the person has not read them.
+    odd: bool,
     /// Claude's message is complete, so no other call is still to come.
     written: bool,
     /// There is a drawing on the screen, or something that `show` points at.
@@ -222,6 +275,29 @@ pub struct Engine {
     notes: Vec<String>,
     /// The request that it was at when the person spoke to it. It is not forgotten.
     pending: Option<String>,
+    /// How the person wants things done, and which browser opens pages by itself. See `ways.rt`.
+    ways: Vec<String>,
+    browser: String,
+    /// Those that the session began with, those that it heard of last, and when it hears of them again.
+    taught: Vec<String>,
+    told_ways: Vec<String>,
+    retell: u64,
+    /// The request before this one, when it is not finished and both go on as one.
+    joined: Option<String>,
+    /// The steps of this request that are done, in the words for the person.
+    trail: Vec<String>,
+    /// The step that failed last and how often, all calls that failed, and how many went well after that.
+    stuck: (String, u32),
+    misses: u32,
+    calm: u32,
+    /// A step and the screen that it began with, and how often it began there.
+    idle: (String, u32),
+    /// This request goes on in its second session, and there is no third one for it.
+    revived: bool,
+    /// What a new session should know of the last request.
+    left: Option<String>,
+    /// What it did lately, and how to take it back.
+    undo: Undo,
 }
 
 impl Engine {
@@ -245,6 +321,7 @@ impl Engine {
             plain: None,
             ahead: false,
             tried: false,
+            again: false,
             wondered: false,
             show: false,
             careful: false,
@@ -265,6 +342,8 @@ impl Engine {
             promise: String::new(),
             told: false,
             over: false,
+            late: None,
+            odd: false,
             written: false,
             drawn: false,
             pointed: false,
@@ -272,6 +351,20 @@ impl Engine {
             reads: 0,
             notes: Vec::new(),
             pending: None,
+            ways: Vec::new(),
+            browser: String::new(),
+            taught: Vec::new(),
+            told_ways: Vec::new(),
+            retell: 0,
+            joined: None,
+            trail: Vec::new(),
+            stuck: (String::new(), 0),
+            misses: 0,
+            calm: 0,
+            idle: (String::new(), 0),
+            revived: false,
+            left: None,
+            undo: Undo::new(),
         }
     }
 
@@ -322,16 +415,24 @@ impl Engine {
                 let all = |list: &Value| list.list().iter().map(|n| String::from(n.str())).collect();
                 self.strict = (all(v.get("apps")), all(v.get("sites")));
             }
+            "ways" => {
+                self.ways = ways::kept(v.get("lines"));
+                self.browser = String::from(v.get("browser").str());
+            }
             "ask" => {
                 if !self.held {
                     self.cut(v.get("cut").str());
                 }
                 self.recall(&v);
+                self.undo.asks(&v);
                 self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
             "guess" => {
                 self.cut(v.get("cut").str());
                 self.recall(&v);
+                if !self.undo.is_on() {
+                    self.undo.asks(&v);
+                }
                 self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true(), !v.get("plain").is_true());
             }
             "listen" => {
@@ -342,6 +443,10 @@ impl Engine {
                 }
                 self.early.on = true;
                 self.early.more = more;
+                if !self.undo.is_on() {
+                    self.undo.hears(&v);
+                    self.undo.begins();
+                }
                 self.early.close = false;
             }
             "heard" => self.hear(&v),
@@ -364,6 +469,8 @@ impl Engine {
             "here" if current => self.placed(&v),
             "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
             "answer" if current => self.answered(v.get("yes").is_true()),
+            // What the person dictated comes after all that it did.
+            "dictated" => self.undo.forget(),
             "did" => self.did(),
             "wiped" => self.wiped(),
             _ => {}
@@ -378,7 +485,12 @@ impl Engine {
         self.up = false;
         self.owed = 0;
         self.reads = 0;
-        self.tell("spawn", json::object().with("args", prompt::arguments()).with("env", prompt::environment()));
+        self.taught = self.ways.clone();
+        self.told_ways = self.ways.clone();
+        if let Some(left) = self.left.take() {
+            self.notes.push(left);
+        }
+        self.tell("spawn", json::object().with("args", prompt::arguments(&self.ways)).with("env", prompt::environment()));
         self.out.push(Out::Line(wire::start()));
     }
 
@@ -398,7 +510,20 @@ impl Engine {
         }
         if self.active {
             self.active = false;
-            self.finish(false, "The connection closed. Please ask again.");
+            self.left = Some(self.story("the connection broke in the middle of it, so it is not finished. The last step may be done too, or not"));
+            // Nobody waits for their answers any more.
+            self.calls.clear();
+            if self.revived || self.deaths >= RESTARTS {
+                self.finish(false, "The connection closed. Please ask again.");
+            } else {
+                // The work goes on where it was. What is risky asks again, because no yes comes along.
+                let asked = self.asked.clone();
+                self.pending = self.joined.take();
+                self.tell("say", json::object().text("text", "The connection broke. I’ll go on where I was."));
+                self.again(&asked, "(You are at this request now, in a new session. Look at what is done already, do not do it twice, and do the rest.)");
+                self.revived = true;
+                return;
+            }
         }
         if self.deaths < RESTARTS {
             self.spawn();
@@ -413,6 +538,8 @@ impl Engine {
     fn forget(&mut self) {
         if !self.active && !self.waiting {
             self.notes.clear();
+            self.left = None;
+            self.undo.forget();
         }
     }
 
@@ -493,17 +620,26 @@ impl Engine {
 
     fn noticed(&mut self, screen: Screen, picture: &[u8]) {
         self.doing = Doing::Nothing;
+        // No request has begun, so nobody knows who did what is new here.
+        self.undo.saw(&screen, self.turn + 1);
         if !screen.is_private() {
             self.early.before = Some((format!("{} with the window \"{}\"", screen.app, screen.window), screen.describe(), picture.to_vec()));
         }
+        self.screen = Some(screen);
         self.led();
+    }
+
+    /// The steps at the start of these words that need not wait for the rest, unless the person has said how
+    /// they want such things.
+    fn soon(&self, text: &str) -> Vec<Step> {
+        quick::early(text, &self.apps).iter().take_while(|s| !ways::matter(&self.ways, &self.browser, s)).cloned().collect()
     }
 
     /// The steps that a reading is certain about. In the middle of speech it can be wrong, so the words
     /// have to say the same as before it.
     fn certain(&self, text: &str, still: bool) -> Vec<Step> {
         let did = &self.early.did;
-        let now = quick::early(text, &self.apps);
+        let now = self.soon(text);
         if now.len() < did.len() || did.iter().zip(now.iter()).any(|(a, b)| !quick::is_same(a, b)) {
             return did.clone();
         }
@@ -541,7 +677,7 @@ impl Engine {
         let none = Named { role: "", name: String::new(), secret: false };
         let tabs = step.verb != Verb::Key || !step.text.starts_with("cmd") || quick::has_tabs(&here.bundle);
         let strict = guard::is_strict(&here, &self.strict.0, &self.strict.1);
-        if !tabs || strict || guard::refuse(&step, &here).is_some() || !kernel::permit(guard::weigh(&step, &none, "", &here, "").risk, guard::WORK, false) {
+        if !tabs || strict || guard::refuse(&step, &here).is_some() || !kernel::permit(guard::weigh(&step, &none, &none, &here, "").risk, guard::WORK, false) {
             self.early.stuck = true;
             self.early.sure = self.early.did.clone();
             return self.led();
@@ -552,6 +688,16 @@ impl Engine {
             self.stopped = false;
         }
         self.open = false;
+        if !self.waiting {
+            // What it is for is not known yet. See `begin`.
+            self.asked = self.early.read.clone();
+        }
+        if self.early.did.is_empty() {
+            self.early.turn = self.turn;
+        }
+        if !self.early.looked {
+            self.screen = None;
+        }
         self.early.did.push(step.clone());
         self.run(self.turn, &step, "", None);
         self.doing = Doing::Leading;
@@ -648,7 +794,7 @@ impl Engine {
         let free = self.up && !self.active && !self.waiting && (self.is_leading() || matches!(self.doing, Doing::Nothing));
         if !show && !careful {
             let left = self.left(text);
-            let steps = quick::steps(&left, &self.apps);
+            let steps = self.plainly(&left);
             if left.is_empty() || !steps.is_empty() {
                 // There is nothing to think about, so the person need not be quiet for long. The
                 // words of an address or a search may still go on.
@@ -658,7 +804,7 @@ impl Engine {
                 return;
             }
         }
-        if !free || !thinks || text.is_empty() || quick::is_stop(text) || self.calls_off(text) || self.wipes(text) {
+        if !free || !thinks || text.is_empty() || quick::is_stop(text) || self.calls_off(text) || self.wipes(text) || undo::said(text) != undo::Said::Other {
             return;
         }
         self.begin(text, show, careful);
@@ -690,17 +836,26 @@ impl Engine {
             Some(text) => text,
             None => return false,
         };
+        self.again(&text, "(You were at this request already when the user spoke. See what is done, and do the rest.)");
+        true
+    }
+
+    /// Asks Claude once more for a request that has begun.
+    fn again(&mut self, text: &str, note: &str) {
         self.halt();
         self.early = Early::new();
         let (show, careful) = (self.show, self.careful);
         self.open = false;
-        self.begin(&text, show, careful);
+        let trail = std::mem::take(&mut self.trail);
+        self.begin(text, show, careful);
+        self.trail = trail;
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
-        self.notes.push(String::from("(You were at this request already when the user spoke. See what is done, and do the rest.)"));
+        self.again = true;
+        self.undo.goes_on();
+        self.notes.push(String::from(note));
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         self.think();
-        true
     }
 
     /// The person went on, or left.
@@ -733,14 +888,29 @@ impl Engine {
         self.asked = String::from(text);
         self.show = show || quick::is_lesson(text);
         self.careful = careful;
+        self.undo.begins();
         self.plain = None;
         self.ahead = false;
         self.tried = false;
+        self.again = false;
         self.said.clear();
         self.voiced = 0;
         self.spoke = false;
         self.typed.clear();
         self.ran = 0;
+        if !self.early.did.is_empty() || !self.early.strays.is_empty() {
+            self.undo.joins(self.early.turn, self.turn, text);
+        }
+        self.joined = None;
+        // What the person spoke into goes on, so its steps still count.
+        if self.pending.is_none() {
+            self.trail.clear();
+        }
+        self.stuck = (String::new(), 0);
+        self.misses = 0;
+        self.calm = 0;
+        self.idle = (String::new(), 0);
+        self.revived = false;
     }
 
     fn ask(&mut self, text: &str, show: bool, careful: bool) {
@@ -758,7 +928,7 @@ impl Engine {
                 self.held = false;
                 self.pointed = false;
                 if self.active {
-                    self.pending = None;
+                    self.joined = self.pending.take();
                 }
                 self.tell("begin", json::object().with("show", Value::Bool(self.show)));
                 self.mood("thinking");
@@ -795,6 +965,9 @@ impl Engine {
             self.finish(true, "");
             return;
         }
+        if !self.show && self.takes_back() {
+            return;
+        }
         if leading {
             self.waiting = true;
             self.mood("working");
@@ -813,14 +986,14 @@ impl Engine {
                 self.finish(true, "");
                 return;
             }
-            self.quick = quick::steps(&left, &self.apps);
+            self.quick = self.plainly(&left);
             if let Some(step) = self.quick.first().cloned() {
                 self.mood("working");
                 self.run(self.turn, &step, "", None);
                 return;
             }
             // Claude needs to see the page before it can do the rest.
-            let first: Vec<Step> = quick::early(&left, &self.apps).iter().take_while(|s| matches!(s.verb, Verb::OpenApp | Verb::OpenUrl)).cloned().collect();
+            let first: Vec<Step> = self.soon(&left).iter().take_while(|s| matches!(s.verb, Verb::OpenApp | Verb::OpenUrl)).cloned().collect();
             if !self.early.stuck && first.iter().any(|s| s.verb == Verb::OpenUrl) {
                 self.early.sure.extend(first);
                 self.waiting = true;
@@ -839,11 +1012,74 @@ impl Engine {
         if self.held || !self.active || self.tried || self.show || self.careful || self.early.failed || !matches!(self.doing, Doing::Nothing) {
             return;
         }
-        if let Some(step) = quick::first(&self.left(&self.asked), &self.apps) {
+        if let Some(step) = quick::first(&self.left(&self.asked), &self.apps).filter(|s| !ways::matter(&self.ways, &self.browser, s)) {
             self.ahead = true;
             self.run(self.turn, &step, "", None);
             // Claude has done nothing yet.
             self.ran = 0;
+        }
+    }
+
+    /// The steps of a request that needs no model, unless the person has said how they want such things.
+    fn plainly(&self, text: &str) -> Vec<Step> {
+        let steps = quick::steps(text, &self.apps);
+        if steps.iter().any(|s| ways::matter(&self.ways, &self.browser, s)) { Vec::new() } else { steps }
+    }
+
+    /// "Undo that." Whether the words are about what it did, so that no model has to think about them.
+    fn takes_back(&mut self) -> bool {
+        match self.undo.wanted(&self.asked, self.pending.as_deref(), self.drawn) {
+            Wanted::No => return false,
+            Wanted::Ask(note) => {
+                self.notes.push(note);
+                return false;
+            }
+            Wanted::Look => {
+                self.pending = None;
+                self.mood("working");
+                self.see(See::Undo(0), 0, 0);
+            }
+            Wanted::Say(words) => self.close(&words),
+            Wanted::Wipe(words) => {
+                self.wipe();
+                self.wiped();
+                self.close(&words);
+            }
+        }
+        true
+    }
+
+    /// Ends an undo with these words. What was interrupted for it does not go on.
+    fn close(&mut self, words: &str) {
+        self.pending = None;
+        self.speak(words);
+        self.finish(true, words);
+    }
+
+    /// After a look at what is back by now, it takes back more, or says how things are.
+    fn unwind(&mut self, screen: Screen, tries: u32) {
+        self.undo.saw(&screen, self.turn);
+        let next = self.undo.next(&screen, tries);
+        self.screen = Some(screen);
+        match next {
+            Next::Look => self.see(See::Undo(tries + 1), 110, 0),
+            Next::Say(words) => {
+                self.notes.push(format!("(Before this, the user asked \"{}\". You did that, and said \"{}\".)", self.asked, words));
+                self.close(&words);
+            }
+            Next::Ask(note) => {
+                self.notes.push(note);
+                self.tried = true;
+                self.think();
+            }
+            Next::Do(steps) => {
+                let mut call = Call::new(self.turn, String::new(), String::from("act"));
+                call.steps = steps.into_iter().map(Ok).collect();
+                call.own = true;
+                self.calls.push(call);
+                self.mood("working");
+                self.advance();
+            }
         }
     }
 
@@ -864,16 +1100,33 @@ impl Engine {
         }
     }
 
-    fn see(&mut self, why: See, settle: u64, tries: u32) {
-        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hidden()), Doing::Seeing { why, tries });
+    /// Looks at the screen after `settle` milliseconds. `waited` is how long it has waited with these.
+    fn see(&mut self, why: See, settle: u64, waited: u64) {
+        let here = Value::Bool(why == See::Ask && !self.again);
+        let with = json::object().with("settle", json::num(settle)).with("hide", hidden()).with("here", here).with("bare", Value::Bool(matches!(why, See::Proof | See::Late)));
+        self.request("see", with, Doing::Seeing { why, waited });
     }
 
     fn saw(&mut self, screen: Screen, picture: &[u8]) {
-        let (why, tries) = match self.doing {
-            Doing::Seeing { why, tries } => (why, tries),
+        let (why, waited) = match self.doing {
+            Doing::Seeing { why, waited } => (why, waited),
             _ => return,
         };
         self.doing = Doing::Nothing;
+        if let See::Undo(tries) = why {
+            self.unwind(screen, tries);
+            return;
+        }
+        if why == See::Ask {
+            self.undo.saw(&screen, self.turn);
+        }
+        let mut screen = screen;
+        if let (See::Proof | See::Late, Some(old)) = (why, &self.screen) {
+            // Without a picture it does not know how large one is.
+            screen.scale = old.scale;
+        }
+        // A large window takes its time to be read, and that is waiting too.
+        let waited = waited + screen.took;
         // The page that it just opened is not there yet, and the old one may have a button of the same name.
         let blank = screen.busy && self.early.did.iter().any(|s| s.verb == Verb::OpenUrl);
         if why == See::Ask && !self.tried && !self.wondered && !self.show && !self.careful && !blank {
@@ -892,36 +1145,70 @@ impl Engine {
                 return;
             }
         }
+        if why == See::Late {
+            self.looked_on(screen, waited);
+            return;
+        }
+        // Claude, or its next step, may need the page that is still loading.
+        if why == See::Ask && screen.busy && waited < 12 * 180 {
+            self.see(why, 180, waited + 180);
+            return;
+        }
         let proved = matches!(why, See::Proof | See::After) && self.written && self.proves(&screen);
-        if why == See::Proof && !proved {
-            let settle = self.calls.first().map_or(0, settle);
-            self.see(See::After, settle, 0);
-            return;
+        if matches!(why, See::Proof | See::After) && !proved {
+            if let Some(more) = self.patience(&screen, waited) {
+                self.see(See::Proof, more, waited + more);
+                return;
+            }
+            if why == See::Proof {
+                self.see(See::After, 0, ENOUGH);
+                return;
+            }
         }
-        let print = screen.print();
-        // The window has not caught up with the step yet, or the page is still loading.
-        let failed = self.calls.first().map_or(false, |c| c.failed.is_some());
-        let same = why == See::After && !failed && print == self.before && tries < 2;
-        let loading = screen.busy && tries < 12;
-        if same || loading {
-            self.see(why, if loading { 180 } else { 110 }, tries + 1);
-            return;
-        }
-        self.before = print;
+        self.before = screen.print();
+        self.undo.saw(&screen, self.turn);
         let list = screen.describe();
-        let picture = if screen.is_private() { &[] } else { picture };
-        self.screen = Some(screen);
+        // Nobody looks at the picture of steps that are proved.
+        let picture = if screen.is_private() || proved { &[] } else { picture };
+        let before = std::mem::replace(&mut self.screen, Some(screen));
         if why == See::Ask {
             self.mention();
             self.send(&list, picture);
             self.go_ahead();
         } else {
-            self.reply(&list, picture, proved);
+            self.reply(&list, picture, proved, before);
         }
+    }
+
+    /// How long to wait for the next look at what the steps did, or nothing when this one has to do.
+    fn patience(&self, now: &Screen, waited: u64) -> Option<u64> {
+        let (call, before) = match (self.calls.first(), &self.screen) {
+            (Some(call), Some(before)) if call.failed.is_none() => (call, before),
+            _ => return None,
+        };
+        // Some pages never stop loading. The one that was there before is such a page.
+        let loads = now.busy && !(before.busy && now.window == before.window);
+        let works = loads || proof::at_work(&call.steps, now, before);
+        let most = if works {
+            WORK
+        } else if now.print() == self.before {
+            CHANGE + settle(call)
+        } else {
+            settle(call)
+        };
+        if waited >= most { None } else { Some(if works { SLOW_BEAT } else { BEAT }) }
     }
 
     fn send(&mut self, list: &str, picture: &[u8]) {
         let mut words = String::new();
+        if self.ways != self.told_ways || self.ways != self.taught && self.turn >= self.retell {
+            words.push_str(&prompt::changed(&self.ways));
+            // A guess may still be thrown away.
+            if !self.held {
+                self.told_ways = self.ways.clone();
+                self.retell = self.turn + RETELL;
+            }
+        }
         for note in self.notes.iter() {
             words.push_str(note);
             words.push('\n');
@@ -941,10 +1228,13 @@ impl Engine {
         if !self.now.is_empty() {
             words.push_str(&format!("It is {}.\n", self.now));
         }
+        if let Some(screen) = &self.screen {
+            words.push_str(&screen.pointed());
+        }
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
         // A guess may still be thrown away, and then the next request has to tell it again.
         if !self.held {
-            self.pending = None;
+            self.joined = self.pending.take();
         }
         self.waiting = false;
         self.active = true;
@@ -964,7 +1254,13 @@ impl Engine {
 
     /// The plain step is done, or it was not so plain after all and Claude takes over.
     fn taken(&mut self) {
+        let settle = self.calls.first().map_or(0, settle);
         let call = self.calls.remove(0);
+        if self.undo.is_on() {
+            self.undo.did(call.next, call.failed.is_some());
+            self.see(See::Undo(0), settle, 0);
+            return;
+        }
         let label = match call.steps.first() {
             Some(Ok(step)) => label(step, ""),
             _ => String::new(),
@@ -981,21 +1277,22 @@ impl Engine {
         }
     }
 
+    /// Whether a look at the list alone can end the request: the first call has closing words, and each
+    /// of its steps leaves a trace there.
+    fn hopes(&self, before: &Screen) -> bool {
+        self.calls.first().map_or(false, |c| c.failed.is_none() && !c.input.get("say").str().is_empty() && proof::hopes(&c.steps, before))
+    }
+
     /// Whether the new screen itself shows that each step of the first call has worked.
     fn proves(&self, now: &Screen) -> bool {
         match (self.calls.first(), &self.screen) {
-            (Some(call), Some(before)) => {
-                call.failed.is_none() && !call.steps.is_empty() && call.steps.iter().all(|s| match s {
-                    Ok(step) => now.proves(step, before),
-                    Err(_) => false,
-                })
-            }
+            (Some(call), Some(before)) => self.hopes(before) && proof::done(&call.steps, &call.seen, now, before),
             _ => false,
         }
     }
 
     /// Answers the first call with the new screen, and goes on to the next one.
-    fn reply(&mut self, list: &str, picture: &[u8], proved: bool) {
+    fn reply(&mut self, list: &str, picture: &[u8], proved: bool, before: Option<Screen>) {
         if self.calls.is_empty() {
             return;
         }
@@ -1011,8 +1308,15 @@ impl Engine {
             let say = words::clip(call.input.get("say").str(), 200);
             if call.name.as_str() == "act" && !failed && !say.is_empty() && self.calls.is_empty() {
                 // The person can read it now. The voice and the happy face wait for Claude's second
-                // look, unless there is nothing left to find out. See `Said::Ran`.
-                self.tell("say", json::object().text("text", &say));
+                // look, unless there is nothing left to find out. See `Said::Ran`. When the window has
+                // something to say itself, such as an error, not even the bubble says it.
+                self.odd = !proved && match (&before, &self.screen) {
+                    (Some(before), Some(now)) => proof::objects(&call.steps, now, before),
+                    _ => false,
+                };
+                if !self.odd {
+                    self.tell("say", json::object().text("text", &say));
+                }
                 if proved {
                     self.said.clear();
                     self.speak(&say);
@@ -1020,12 +1324,67 @@ impl Engine {
                 self.promise = say;
                 self.told = proved;
                 self.over = proved;
+                if let (false, Some(before)) = (proved, before) {
+                    self.look_on(call, before);
+                }
             }
             if self.promise.is_empty() || !self.over {
                 self.mood("thinking");
             }
         }
         self.advance();
+    }
+
+    /// The app may need a moment longer than the steps to say that it is done. Claude looks at the screen
+    /// in the meantime, and the first of the two who is sure ends the request.
+    fn look_on(&mut self, call: Call, before: Screen) {
+        if proof::hopes(&call.steps, &before) {
+            self.late = Some(Late { steps: call.steps, seen: call.seen, before });
+            self.see(See::Late, LATE_BEAT, LATE_BEAT);
+        }
+    }
+
+    fn looked_on(&mut self, mut now: Screen, waited: u64) {
+        // Claude has begun to say or to do something else.
+        let open = !self.promise.is_empty();
+        let proved = open && self.written && self.late.as_ref().map_or(false, |l| proof::done(&l.steps, &l.seen, &now, &l.before));
+        let mut here = false;
+        // The app names controls by their place in its last list, so this one counts from now on.
+        if let Some(old) = &mut self.screen {
+            here = old.bundle == now.bundle && old.display == now.display;
+            // Claude has not seen what is new or called something else, so it cannot mean that.
+            for t in now.things.iter_mut() {
+                if !old.find(t.id).is_some_and(|o| o.name == t.name && o.role == t.role) {
+                    t.id = u64::MAX;
+                }
+            }
+            // Without an app of its own, a list is too old for any place on the screen. See `placed`.
+            old.things.clear();
+            old.bundle.clear();
+        }
+        if here {
+            self.screen = Some(now);
+        }
+        if proved {
+            let said = self.promise.clone();
+            let active = self.active;
+            let left = self.story(&format!("you said \"{}\"", words::clip(&said, 300)));
+            self.halt();
+            if active {
+                // Claude saw the window before that, and would warn of it the next time.
+                self.notes.pop();
+                self.notes.push(format!("(Before this, the user asked \"{}\". Your steps worked: the app was only slow to show it, and by now its window says so. The user knows.)", words::clip(&self.asked, 200)));
+            }
+            self.speak(&said);
+            self.finish(true, &said);
+            self.renew(left);
+        } else if open && here && waited < LATE {
+            let more = LATE_BEAT + waited / 4;
+            self.see(See::Late, more, waited + more);
+        } else {
+            self.late = None;
+            self.advance();
+        }
     }
 
     // Steps
@@ -1044,15 +1403,14 @@ impl Engine {
             "act" if call.own => self.taken(),
             "act" if complete => {
                 // With closing words, the end may be in sight already.
-                let hopes = call.failed.is_none() && !call.input.get("say").str().is_empty() && call.steps.iter().all(|s| match (s, &self.screen) {
-                    (Ok(step), Some(now)) => now.can_prove(step),
-                    _ => false,
-                });
                 let settle = settle(call);
-                if hopes {
+                if !self.tally() {
+                    return;
+                }
+                if self.screen.as_ref().map_or(false, |now| self.hopes(now)) {
                     self.see(See::Proof, 0, 0);
                 } else {
-                    self.see(See::After, settle, 0);
+                    self.see(See::After, settle, settle);
                 }
             }
             "act" => {}
@@ -1062,6 +1420,10 @@ impl Engine {
             "look" => self.zoom(),
             "routine" | "job" | "agents" => {
                 let with = json::object().text("name", &call.name).text("text", &json::write(&call.input));
+                let what = call.input.get("do").str();
+                if matches!(what, "add" | "remove" | "pause" | "resume" | "start" | "stop") {
+                    self.undo.used(self.turn, &self.asked, &format!("{} {} \"{}\"", call.name, what, words::clip(call.input.get("name").str(), 60)), false);
+                }
                 self.request("tool", with, Doing::Tooling);
             }
             _ => {
@@ -1069,6 +1431,99 @@ impl Engine {
                 self.see(See::Look, 0, 0);
             }
         }
+    }
+
+    /// The first call is as far as it goes. What it did is written down, and one that fails again and
+    /// again is told so. The answer is whether there is any sense in going on.
+    fn tally(&mut self) -> bool {
+        let made = self.made();
+        self.trail.extend(made);
+        while self.trail.len() > TRAIL {
+            self.trail.remove(0);
+        }
+        let first = if self.calls.first().map_or(false, |c| c.failed.is_none()) { self.beginning() } else { String::new() };
+        self.idle = if self.idle.0 != first { (first, 1) } else { (first, self.idle.1 + 1) };
+        let (step, why, then) = match self.calls.first() {
+            Some(call) => {
+                let step = match (call.steps.get(call.next), &self.screen) {
+                    (Some(Ok(step)), Some(screen)) => label(step, &screen.target(step.id, step.at).map_or(String::new(), |t| t.name.clone())),
+                    _ => String::new(),
+                };
+                (step, call.failed.clone(), words::clip(call.input.get("then").str(), 60))
+            }
+            None => return true,
+        };
+        let why = match why {
+            Some(why) => why,
+            None => {
+                self.calm += 1;
+                if self.calm > 1 {
+                    self.misses = 0;
+                    self.stuck = (String::new(), 0);
+                }
+                if !then.is_empty() {
+                    self.tell("then", json::object().text("text", &then));
+                }
+                return true;
+            }
+        };
+        if why.as_str() == DENIED {
+            return true;
+        }
+        let key = format!("{}: {}", step, why);
+        self.calm = 0;
+        self.misses += 1;
+        self.stuck = if self.stuck.0 == key { (key, self.stuck.1 + 1) } else { (key, 1) };
+        if self.stuck.1 >= SAME || self.misses >= MISSES {
+            self.give_up(&step);
+            return false;
+        }
+        if self.stuck.1 > 1 || self.misses > 2 {
+            let hint = if self.stuck.1 > 1 { "Just this has failed before, so do not try it again" } else { "This is one failure after another" };
+            self.fail(&format!("{}. {}. Take quite another way, or stop and tell the user in plain words what is in the way", why, hint));
+        }
+        true
+    }
+
+    /// The first step of the first call, and the screen that it is for.
+    fn beginning(&self) -> String {
+        match (self.calls.first().and_then(|c| c.steps.first()), &self.screen) {
+            (Some(Ok(step)), Some(screen)) if step.verb != Verb::Wait => format!("{} {} {}", label(step, ""), step.id.unwrap_or(0), screen.print()),
+            _ => String::new(),
+        }
+    }
+
+    /// The steps of the first call that have run, in the words for the person.
+    fn made(&self) -> Vec<String> {
+        match (self.calls.first(), &self.screen) {
+            (Some(call), Some(screen)) if call.name.as_str() == "act" => call.steps.iter().take(call.next).filter_map(|s| match s {
+                Ok(step) => Some(label(step, &screen.target(step.id, step.at).map_or(String::new(), |t| t.name.clone()))),
+                Err(_) => None,
+            }).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The request and what was done for it, for a session that knows nothing of it. `end` says how it ended.
+    fn story(&self, end: &str) -> String {
+        let mut done = self.trail.clone();
+        done.extend(self.made());
+        let done = if done.is_empty() { String::new() } else { format!(" Done for it: {}.", words::clip(&done.join(", "), 600)) };
+        let before = self.joined.as_ref().map_or(String::new(), |j| format!("\"{}\" and then ", words::clip(j, 300)));
+        format!("(Before this session the user asked {}\"{}\", and {}.{})", before, words::clip(&self.asked, 300), end, done)
+    }
+
+    /// Ends a request that gets nowhere, and says so.
+    fn give_up(&mut self, step: &str) {
+        let text = if step.is_empty() { String::from("I’m stuck. I tried a few ways, and none of them worked. So I stopped there.") } else { format!("I’m stuck at “{}”. It didn’t work, and I tried a few times. So I stopped there.", step) };
+        let asked = words::clip(&self.asked, 200);
+        let notes = self.notes.len();
+        self.halt();
+        // Nobody stopped it but itself.
+        self.notes.truncate(notes);
+        self.notes.push(format!("(You gave up the last request, \"{}\", because step after step failed. The user was told: {})", asked, text));
+        self.speak(&text);
+        self.finish(false, &text);
     }
 
     /// A part of the app has done what a tool asks for.
@@ -1121,12 +1576,20 @@ impl Engine {
             self.advance();
             return;
         }
+        if self.idle.1 >= IDLE && !self.idle.0.is_empty() && self.calls.first().map_or(false, |c| c.next == 0) && self.beginning() == self.idle.0 {
+            self.idle = (String::new(), 0);
+            self.fail("you did just this several times, and the list of the screen stayed the same each time. Look whether it does anything at all. If it does, go on. If not, take quite another way, or tell the user what is in the way");
+            self.advance();
+            return;
+        }
         let mut with = json::object();
         if step.has_place() {
             let screen = match &self.screen {
                 Some(s) => s,
                 None => return,
             };
+            // What a drag is let go over counts too.
+            let end = spot(screen, step.to_id, step.to);
             let spot = spot(screen, step.id, step.at);
             let (x, y) = match spot {
                 Some((x, y, node)) => {
@@ -1141,6 +1604,15 @@ impl Engine {
                 }
             };
             with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
+            if step.verb == Verb::Drag {
+                match end {
+                    Some((x, y, _)) => with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y)),
+                    None => {
+                        self.refuse(&step, "", &format!("there is no control {} in the latest list", step.to_id.unwrap_or(0)));
+                        return;
+                    }
+                }
+            }
         }
         // Finding the site takes the app a moment, so it is asked for only when it matters.
         self.request("where", with.with("site", Value::Bool(!self.strict.1.is_empty())), Doing::Placing);
@@ -1162,6 +1634,7 @@ impl Engine {
             return;
         }
         self.doing = Doing::Nothing;
+        self.typed_well(v.get("focus"));
         let here = Here::read(v);
         let step = match self.step() {
             Ok(s) => s,
@@ -1171,19 +1644,21 @@ impl Engine {
             Some(s) => s,
             None => return,
         };
-        let moved_on = step.has_place() && screen.bundle != here.bundle;
-        let listed = match screen.target(step.id, step.at) {
+        // An undo by keys would hit whatever is in front.
+        let strays = self.undo.is_on() && step.verb == Verb::Key && (screen.bundle != here.bundle || screen.window != here.window);
+        let moved_on = strays || (step.has_place() && screen.bundle != here.bundle);
+        let named = |id: Option<u64>, at: Option<(f64, f64)>| match screen.target(id, at) {
             Some(t) => Named { role: t.role, name: t.name.clone(), secret: t.secret },
             None => Named { role: "", name: String::new(), secret: false },
         };
-        let to = match screen.target(step.to_id, step.to) {
-            Some(t) => t.name.clone(),
-            None => String::new(),
-        };
+        let listed = named(step.id, step.at);
+        let to = named(step.to_id, step.to);
         let problem = if v.get("gone").is_true() {
             Some("that control is gone")
         } else if moved_on {
             Some("another app is in front now, so the list is old")
+        } else if self.ran == 0 && screen.loses(&step) {
+            Some("they have selected only a part of this field, and replace clears all of it. To replace the selection, type with only a text. If they want all of it gone, press cmd+a first")
         } else {
             guard::refuse(&step, &here)
         };
@@ -1217,6 +1692,7 @@ impl Engine {
                 (Some(x), Some(y), Some(w), Some(h)) => Some((x.num().unwrap_or(0.0), y.num().unwrap_or(0.0), w.num().unwrap_or(0.0), h.num().unwrap_or(0.0))),
                 _ => None,
             };
+            self.undo.agreed(if weight.risk < guard::GRAVE { "" } else { &weight.question });
             self.run(turn, &step, &listed.name, live);
             return;
         }
@@ -1228,6 +1704,25 @@ impl Engine {
         self.question = if everyday { String::new() } else { question };
         self.mood("asking");
         self.request("ask", with, Doing::Asking);
+    }
+
+    /// Remembers that the step before this one typed its text, because this one may clear the field.
+    fn typed_well(&mut self, focus: &Value) {
+        let screen = match &self.screen {
+            Some(s) => s,
+            None => return,
+        };
+        if let Some(call) = self.calls.first_mut() {
+            if let Some(last) = call.next.checked_sub(1) {
+                let stands = match call.steps.get(last) {
+                    Some(Ok(step)) => proof::stands(step, focus.get("n").str(), focus.get("v").str(), screen),
+                    _ => false,
+                };
+                if stands && !call.seen.contains(&last) {
+                    call.seen.push(last);
+                }
+            }
+        }
     }
 
     /// The rest of the call in words, for a person who wants to say yes to each one.
@@ -1274,7 +1769,7 @@ impl Engine {
             self.speak("Okay.");
             self.finish(true, "Okay.");
         } else {
-            self.fail("the user said no. Stop here and do not try another way");
+            self.fail(DENIED);
             self.advance();
         }
     }
@@ -1288,16 +1783,15 @@ impl Engine {
             .text("verb", verb(step.verb))
             .text("label", &label(step, listed))
             .with("amount", Value::Num(step.amount))
+            .with("across", Value::Num(step.across))
             .with("replace", Value::Bool(step.replace));
+        if let Some(k) = &step.hold {
+            with = held(with, k);
+        }
         match step.verb {
             Verb::Key => {
                 if let Some(k) = Keys::read(&step.text) {
-                    with = with
-                        .text("key", &k.key)
-                        .with("cmd", Value::Bool(k.cmd))
-                        .with("ctrl", Value::Bool(k.ctrl))
-                        .with("opt", Value::Bool(k.opt))
-                        .with("shift", Value::Bool(k.shift));
+                    with = held(with.text("key", &k.key), &k);
                     if guard::enters(&k) {
                         self.typed.clear();
                     }
@@ -1324,18 +1818,28 @@ impl Engine {
                 if let Some((x, y)) = from {
                     with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
                 }
-            }
-            if let Some((x, y, _)) = spot(screen, step.to_id, step.to) {
-                with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y));
+                if let (Some(from), Some((x, y, _))) = (from, spot(screen, step.to_id, step.to)) {
+                    with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y));
+                    if !step.points.is_empty() {
+                        with = with.with("way", way(screen, from, &step.points, (x, y)));
+                    }
+                }
             }
         }
         self.ran += 1;
+        if !step.back.is_empty() {
+            with = with.with("back", Value::Bool(true));
+        }
+        // The steps of a plain request come without a look, so the last screen says nothing about them.
+        let seen = if self.quick.is_empty() { self.screen.as_ref() } else { None };
+        self.undo.ran(self.turn, &self.asked, step, &label(step, listed), seen);
         self.request("step", with, Doing::Stepping);
     }
 
     fn stepped(&mut self, ok: bool, why: &str) {
         if matches!(self.doing, Doing::Leading) {
             self.doing = Doing::Nothing;
+            self.undo.stepped(ok);
             if let Some(step) = self.early.did.last().cloned() {
                 self.early.settle = settle_after(&step);
                 if !ok {
@@ -1353,6 +1857,7 @@ impl Engine {
             return;
         }
         self.doing = Doing::Nothing;
+        self.undo.stepped(ok);
         if self.ahead {
             // Claude opens the app itself, so nothing is lost when this did not work.
             self.ahead = false;
@@ -1424,6 +1929,9 @@ impl Engine {
             self.ran += 1;
             match drawing {
                 Some((points, d)) => {
+                    if !points {
+                        self.undo.used(self.turn, &self.asked, "Draw on the screen", true);
+                    }
                     self.pointed = self.pointed || points;
                     self.drawn = self.drawn || !points;
                     self.tell("draw", d);
@@ -1492,7 +2000,7 @@ impl Engine {
             self.pointed = false;
             self.tell("wipe", json::object().with("points", Value::Bool(true)));
             self.mood("thinking");
-            self.see(See::After, 260, 0);
+            self.see(See::After, 260, 260);
         }
     }
 
@@ -1556,13 +2064,14 @@ impl Engine {
                 with = with.with("part", Value::List(vec![Value::Num(x), Value::Num(y), Value::Num(w), Value::Num(h)]));
             }
         }
-        self.request("see", with, Doing::Seeing { why: See::Look, tries: 0 });
+        self.request("see", with, Doing::Seeing { why: See::Look, waited: 0 });
     }
 
     // Stopping and finishing
 
     /// Drops everything under way, quietly.
     fn halt(&mut self) {
+        self.undo.stop();
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
         if matches!(self.doing, Doing::Leading) {
             // It ends in the middle, so nobody can count on it.
@@ -1583,13 +2092,15 @@ impl Engine {
             self.owed += 1;
             self.out.push(Out::Line(wire::interrupt(self.turn)));
             let asked = words::clip(&self.asked, 200);
-            self.notes.push(if self.promise.is_empty() {
+            self.notes.push(if self.promise.is_empty() || self.odd {
                 format!("(The user stopped the last request, \"{}\".)", asked)
             } else {
                 format!("(Before this, the user asked \"{}\" and it was done.)", asked)
             });
         }
         self.promise.clear();
+        self.odd = false;
+        self.late = None;
         let calls = std::mem::take(&mut self.calls);
         for call in calls.iter() {
             if let Some(to) = &call.reply {
@@ -1611,7 +2122,7 @@ impl Engine {
             }
         }
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
-        let said = self.promise.clone();
+        let said = if self.odd { String::new() } else { self.promise.clone() };
         self.halt();
         if !said.is_empty() {
             // The work was done and said, so the person only takes the Mac back.
@@ -1628,10 +2139,13 @@ impl Engine {
         }
         self.pending = None;
         self.early = Early::new();
+        self.undo.stop();
         self.doing = Doing::Nothing;
         self.stopped = true;
         self.wondered = text.trim().ends_with('?');
         self.promise.clear();
+        self.odd = false;
+        self.late = None;
         self.calls.clear();
         if ok && self.is_aside(text, true) {
             self.tell("aside", json::object());
@@ -1676,6 +2190,12 @@ impl Engine {
             }
             Said::Ends { ok, text } => self.ended(ok, &text),
             _ if stale => {}
+            // It can go on like this for minutes, and the person would only see it think.
+            Said::Retries(tries) => {
+                if tries > 1 && !self.held && self.promise.is_empty() {
+                    self.tell("say", json::object().text("text", "Claude doesn’t answer yet. I’ll keep trying."));
+                }
+            }
             Said::Begins { reads } => {
                 self.reads = reads;
                 self.written = false;
@@ -1804,7 +2324,9 @@ impl Engine {
         self.active = false;
         let lower = text.to_lowercase();
         if !ok && (lower.contains("/login") || lower.contains("authenticat") || lower.contains("oauth")) {
+            let left = self.story("you were signed out before it was finished");
             self.finish(false, "You need to sign in again first.");
+            self.left = Some(left);
             self.tell("signin", json::object());
             // Only a new session knows about the new sign-in.
             self.rest();
@@ -1817,6 +2339,8 @@ impl Engine {
         }
         let kept = ok && self.agrees(&said);
         let said = if kept { self.promise.clone() } else { said };
+        // It did something, and ends without a word. Nobody could tell whether that was all.
+        let said = if ok && said.trim().is_empty() && !self.trail.is_empty() { String::from("That’s as far as I got. Please check it.") } else { said };
         if kept || (ok && self.said.is_empty()) {
             if !(kept && self.told) {
                 self.speak(&said);
@@ -1825,9 +2349,15 @@ impl Engine {
             self.voice(true);
         }
         let said = if said.is_empty() && !ok { String::from("Something went wrong. Please ask again.") } else { said };
+        let left = self.story(&format!("you said \"{}\"", words::clip(&said, 300)));
         self.finish(ok, &said);
+        self.renew(left);
+    }
+
+    /// Keeps what a new session should know of this request, and starts one when this has become long.
+    fn renew(&mut self, left: String) {
+        self.left = Some(left);
         if self.reads > LONG_SESSION {
-            self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(&said, 300)));
             self.fresh();
         }
     }
@@ -1862,6 +2392,28 @@ fn settle_after(step: &Step) -> u64 {
     settle(&call)
 }
 
+/// All places of a drag through `points`, from `from` to `to`, as x,y,x,y. None of them is outside of
+/// the screen, also where the line swings out.
+fn way(screen: &Screen, from: (f64, f64), points: &[(f64, f64)], to: (f64, f64)) -> Value {
+    let mut all = vec![from];
+    for (x, y) in points.iter() {
+        all.push(screen.point(*x, *y));
+    }
+    all.push(to);
+    let mut out = Vec::new();
+    for (x, y) in motion::stroke(&all).iter() {
+        let (x, y) = screen.inside(*x, *y);
+        out.push(Value::Num(x));
+        out.push(Value::Num(y));
+    }
+    Value::List(out)
+}
+
+/// The keys that are down while a step runs.
+fn held(with: Object, k: &Keys) -> Object {
+    with.with("cmd", Value::Bool(k.cmd)).with("ctrl", Value::Bool(k.ctrl)).with("opt", Value::Bool(k.opt)).with("shift", Value::Bool(k.shift))
+}
+
 /// How long the Mac needs to show what the last step did, in milliseconds.
 fn settle(call: &Call) -> u64 {
     let last = match call.steps.get(call.next.saturating_sub(1)) {
@@ -1880,6 +2432,7 @@ fn verb(v: Verb) -> &'static str {
     match v {
         Verb::Click => "click",
         Verb::DoubleClick => "double_click",
+        Verb::TripleClick => "triple_click",
         Verb::RightClick => "right_click",
         Verb::Hover => "hover",
         Verb::Choose => "choose",
@@ -1896,11 +2449,19 @@ fn verb(v: Verb) -> &'static str {
 
 /// The step in a few words, for the person.
 fn label(step: &Step, name: &str) -> String {
+    if !step.back.is_empty() {
+        return step.back.clone();
+    }
     let name = words::clip(name, 32);
-    let on = |verb: &str| if name.is_empty() { String::from(verb) } else { format!("{} {}", verb, name) };
+    let keys = match &step.hold {
+        Some(k) => format!(" with {}", k.show()),
+        None => String::new(),
+    };
+    let on = |verb: &str| if name.is_empty() { format!("{}{}", verb, keys) } else { format!("{} {}{}", verb, name, keys) };
     match step.verb {
         Verb::Click => on("Click"),
         Verb::DoubleClick => on("Double-click"),
+        Verb::TripleClick => on("Triple-click"),
         Verb::RightClick => on("Right-click"),
         Verb::Hover => on("Point at"),
         Verb::Choose => format!("Choose {}", words::clip(&step.text, 32)),
@@ -1913,7 +2474,16 @@ fn label(step: &Step, name: &str) -> String {
             },
             None => String::from("Press a key"),
         },
-        Verb::Scroll => String::from(if step.amount < 0.0 { "Scroll up" } else { "Scroll down" }),
+        Verb::Scroll => {
+            let to = if step.across.abs() > step.amount.abs() {
+                if step.across < 0.0 { "left" } else { "right" }
+            } else if step.amount < 0.0 {
+                "up"
+            } else {
+                "down"
+            };
+            on(&format!("Scroll {}{}", to, if name.is_empty() { "" } else { " in" }))
+        }
         Verb::Menu => words::clip(&step.text, 40),
         Verb::OpenApp => format!("Open {}", words::clip(&step.text, 32)),
         Verb::OpenUrl => format!("Open {}", words::clip(site(&step.text), 32)),

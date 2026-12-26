@@ -7,6 +7,9 @@
 //   fastdive-probe speed "words"   times requests to Claude Code on a Mac that is only played,
 //                                  or to Codex with `speed codex "words"`. The
 //                                  path of a Codex works too, to try another version
+//   fastdive-probe bench [rounds] [task...]
+//                                  short tasks on a played Mac: whether each comes out right, how
+//                                  long it takes, and the medians. See Bench.swift
 //   fastdive-probe icons <folder>  the app icon and the menu bar glyph
 //   fastdive-probe window          a window to try things on, which prints what happens in it
 //   fastdive-probe dialog <kind>   a dialog that nobody sees, for the tests. See Dialogs.swift
@@ -53,7 +56,7 @@ final class Probe {
             let part = c.part.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
             Task {
                 let start = Date()
-                let sight = await eyes.see(app: Eyes.front, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
+                let sight = await eyes.see(app: Eyes.front, settle: c.settle ?? 0, hide: c.hide ?? [], part: part, bare: c.bare == true)
                 log("saw \(sight.fields["app"] ?? "") \((sight.fields["nodes"] as? [Any])?.count ?? 0) nodes, \((sight.picture?.count ?? 0) / 1024) KB, in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
                 engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
             }
@@ -65,7 +68,7 @@ final class Probe {
                 engine.event("peeked", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture)
             }
         case "where":
-            engine.event("here", eyes.here(app: Eyes.front, node: c.node, point: c.point).merging(["n": c.n ?? 0]) { $1 })
+            engine.event("here", eyes.here(app: Eyes.front, node: c.node, point: c.point, end: eyes.end(at: c.end)).merging(["n": c.n ?? 0]) { $1 })
         case "step":
             Task {
                 watch.moving = true
@@ -218,6 +221,7 @@ enum Icons {
 let words = Array(CommandLine.arguments.dropFirst())
 let probe = MainActor.assumeIsolated { Probe() }
 var speed: Speed?
+var bench: Bench?
 switch words.first {
 case "claude":
     print(ClaudeCode.check())
@@ -257,10 +261,23 @@ case "ask" where words.count > 1, "show" where words.count > 1:
 case "speed" where words.count > 1:
     let brain: Brain = words[1] == "codex" || words[1].hasPrefix("/") ? .codex : .code
     guard let path = words[1].hasPrefix("/") ? words[1] : (brain == .codex ? Codex.check() : ClaudeCode.check()).means else { exit(1) }
-    speed = MainActor.assumeIsolated { Speed(brain, means: path, asks: Array(words.dropFirst(brain == .codex ? 2 : 1))) }
-    MainActor.assumeIsolated { speed!.start() }
+    MainActor.assumeIsolated {
+        let jobs = words.dropFirst(brain == .codex ? 2 : 1).map { Job(name: $0, ask: $0, set: Tasks.customer) }
+        speed = Speed(brain, means: path, jobs: jobs, told: { _, run, mac in
+            print("\(run.line) | \(["Name", "City", "Email", "Plan", "Send news every month"].map(mac.value).joined(separator: ", ")). \(mac.texts().joined(separator: ", "))")
+            fflush(stdout)
+        }, over: { exit(0) })
+        speed!.start()
+    }
+case "bench":
+    let rounds = words.dropFirst().first.flatMap { Int($0) }
+    guard let path = ClaudeCode.check().means else { exit(1) }
+    MainActor.assumeIsolated {
+        bench = Bench(rounds: rounds ?? 1, only: Array(words.dropFirst(rounds == nil ? 1 : 2))) { Speed(.code, means: path, jobs: $0, told: $1, over: $2) }
+        bench!.start()
+    }
 default:
-    print("fastdive-probe eyes | claude | icons <folder> | window | ask \"words\" | show \"words\" | speed \"words\"...")
+    print("fastdive-probe eyes | claude | icons <folder> | window | ask \"words\" | show \"words\" | speed \"words\"... | bench [rounds] [task...]")
     exit(2)
 }
 NSApplication.shared.setActivationPolicy(.prohibited)

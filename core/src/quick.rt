@@ -26,6 +26,8 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         "scroll up" => return Some(scroll(-12.0)),
         "scroll down a bit" | "scroll down a little" => return Some(scroll(5.0)),
         "scroll up a bit" | "scroll up a little" => return Some(scroll(-5.0)),
+        "scroll right" | "scroll to the right" | "right scroll karo" | "daayein scroll karo" => return Some(sideways(12.0)),
+        "scroll left" | "scroll to the left" | "left scroll karo" | "baayein scroll karo" => return Some(sideways(-12.0)),
         "page down" => return Some(Step::new(Verb::Key, "page_down")),
         "page up" => return Some(Step::new(Verb::Key, "page_up")),
         "neeche scroll karo" | "niche scroll karo" | "scroll karo neeche" | "scroll karo niche" | "neeche karo" | "niche karo" => return Some(scroll(12.0)),
@@ -270,7 +272,7 @@ pub fn after(ask: &str, done: &[Step], apps: &[String]) -> (usize, String) {
 
 /// Whether two steps do the same, however their address is written.
 pub fn is_same(a: &Step, b: &Step) -> bool {
-    a.verb == b.verb && a.amount == b.amount && a.id == b.id && a.at == b.at && home(&a.text) == home(&b.text)
+    a.verb == b.verb && a.amount == b.amount && a.across == b.across && a.id == b.id && a.at == b.at && home(&a.text) == home(&b.text)
 }
 
 fn home(text: &str) -> String {
@@ -871,7 +873,7 @@ pub fn has_tabs(bundle: &str) -> bool {
 }
 
 /// Keys that do this in the app in front, whatever is on the screen. "Undo" is not one of them,
-/// because it may mean what Fastdive did.
+/// because it may mean what Fastdive did. See `undo`.
 fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
     let browser = is_browser(bundle);
     let finder = bundle == "com.apple.finder";
@@ -908,6 +910,12 @@ pub fn same_app(app: &str, what: &str) -> bool {
 fn scroll(lines: f64) -> Step {
     let mut s = Step::new(Verb::Scroll, "");
     s.amount = lines;
+    s
+}
+
+fn sideways(lines: f64) -> Step {
+    let mut s = Step::new(Verb::Scroll, "");
+    s.across = lines;
     s
 }
 

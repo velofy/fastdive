@@ -1,0 +1,324 @@
+//! What the list of a window proves by itself, so that nobody needs to look again.
+//! When in doubt, it proves nothing: then Claude looks, and that only takes longer.
+use crate::name;
+use crate::quick;
+use crate::screen::{Screen, Thing};
+use crate::step::{Keys, Step, Verb};
+use crate::words;
+
+/// What a button is for, what a line says while it is at that, and what it says when it is done.
+const WORK: &[(&str, &str, &str)] = &[
+    ("save", "saving", "saved"),
+    ("send", "sending", "sent"),
+    ("add", "adding", "added"),
+    ("create", "creating", "created"),
+    ("update", "updating", "updated"),
+    ("apply", "applying", "applied"),
+    ("submit", "submitting", "submitted"),
+    ("publish", "publishing", "published"),
+    ("post", "posting", "posted"),
+    ("copy", "copying", "copied"),
+    ("export", "exporting", "exported"),
+    ("import", "importing", "imported"),
+    ("upload", "uploading", "uploaded"),
+    ("download", "downloading", "downloaded"),
+    ("delete", "deleting", "deleted"),
+    ("remove", "removing", "removed"),
+    ("archive", "archiving", "archived"),
+    ("move", "moving", "moved"),
+    ("rename", "renaming", "renamed"),
+    ("share", "sharing", "shared"),
+    ("schedule", "scheduling", "scheduled"),
+    ("restore", "restoring", "restored"),
+];
+
+/// Buttons after which the chosen thing is gone from its list.
+const REMOVES: &[&str] = &["delete", "remove", "archive"];
+
+/// Buttons that take what was typed out of its field and put it into the window.
+const GIVES: &[&str] = &["send", "post", "add", "create", "share"];
+
+/// Words of a line that may say anything but "done". A line of them proves nothing, and neither does
+/// any other line that comes with it.
+const DOUBTS: &[&str] = &[
+    "not", "no", "nothing", "never", "none", "cannot", "t", "unable", "error", "errors", "fail", "fails", "failed", "failure", "problem", "problems", "wrong", "sorry", "invalid", "incorrect",
+    "missing", "required", "needed", "needs", "must", "please", "try", "retry", "again", "denied", "declined", "rejected", "refused", "blocked", "unsaved", "unsent", "incomplete", "partly",
+    "partially", "only", "but", "however", "except", "until", "unless", "expired", "offline", "warning", "exists", "already", "limit", "later", "undeliverable", "conflict",
+];
+/// Words that may stand before the word that counts: "All changes have been saved".
+const PLAIN: &[&str] = &["all", "changes", "your", "the", "it", "has", "have", "been", "was", "were", "is", "are", "successfully", "just", "now", "file", "document", "message", "item"];
+/// What may come right after it: "Saved to Downloads", "Sent just now".
+const AFTER: &[&str] = &["to", "in", "as", "at", "on", "from", "just", "now", "successfully"];
+/// Most words of such a line. A longer one is a text about something.
+const MOST: usize = 8;
+/// How much of a text its line in the list shows for sure.
+const SHOWN: usize = 50;
+/// A field that is less high is for one line, such as a search.
+const PAGE: f64 = 90.0;
+/// Most letters of a value that are compared.
+const LONG: usize = 1000;
+
+/// Whether a later screen can show by itself that these steps have worked. See `done`.
+pub fn hopes(steps: &[Result<Step, String>], now: &Screen) -> bool {
+    !steps.is_empty()
+        && steps.iter().enumerate().all(|(i, s)| match s {
+            Ok(step) => can_show(step, now) || new_page(steps, i).is_some() || hands_over(steps, i, now) || leaving(steps, i, now).is_some() || (i > 0 && leaving(steps, i - 1, now).is_some()),
+            Err(_) => false,
+        })
+}
+
+fn can_show(step: &Step, now: &Screen) -> bool {
+    // With a key held down, a click does what only that app knows.
+    if step.hold.is_some() {
+        return false;
+    }
+    match step.verb {
+        Verb::Wait | Verb::Type | Verb::Choose | Verb::OpenApp => true,
+        Verb::Key => goes_on(step),
+        Verb::Click => match now.target(step.id, step.at) {
+            Some(t) if t.role == "button" => work(&t.name).is_some(),
+            Some(t) => matches!(t.role, "checkbox" | "option" | "tab" | "field"),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether this screen shows by itself that all the steps have worked. `before` is the screen that they
+/// were planned on, and `seen` are the steps whose text already stood in its field when the next one ran.
+pub fn done(steps: &[Result<Step, String>], seen: &[usize], now: &Screen, before: &Screen) -> bool {
+    // A new dialog in front has something to say about them, and another app knows nothing about them.
+    let opens = steps.iter().any(|s| matches!(s, Ok(step) if step.verb == Verb::OpenApp));
+    // What is new on another page need not be about them, but on the same one it is.
+    let turns = opens || steps.iter().any(|s| matches!(s, Ok(step) if step.verb == Verb::Click && before.target(step.id, step.at).is_some_and(|t| matches!(t.role, "tab" | "option"))));
+    if !turns && doubts(&new_lines(steps, now, before)) {
+        return false;
+    }
+    if steps.is_empty() || now.busy || at_work(steps, now, before) || (now.dialog.is_some() && before.dialog.is_none()) || (!opens && now.bundle != before.bundle) {
+        return false;
+    }
+    steps.iter().enumerate().all(|(i, s)| match s {
+        Ok(step) => seen.contains(&i) || shows(steps, step, now, before) || is_written(steps, i, now) || (hands_over(steps, i, before) && landed(steps, i - 1, now, before)) || (hands_over(steps, i + 1, before) && landed(steps, i, now, before)) || is_gone(steps, i, now, before) || (i > 0 && is_gone(steps, i - 1, now, before)),
+        Err(_) => false,
+    })
+}
+
+fn shows(steps: &[Result<Step, String>], step: &Step, now: &Screen, before: &Screen) -> bool {
+    let was = |t: &Thing| match before.find(t.id) {
+        Some(b) => b.whole.clone(),
+        None => String::new(),
+    };
+    let typed = |t: &Thing| t.role == "field" && !t.secret && holds(step, &t.whole, &was(t));
+    match step.verb {
+        Verb::Wait => true,
+        Verb::Key => goes_on(step),
+        Verb::Type if step.has_place() => now.target(step.id, step.at).is_some_and(typed),
+        Verb::Type => now.things.iter().any(typed),
+        Verb::Choose => now.target(step.id, step.at).is_some_and(|t| t.role == "pop-up" && was(t) != t.whole && quick::letters(&t.value) == quick::letters(&step.text)),
+        Verb::Click => match (before.target(step.id, step.at), now.target(step.id, step.at)) {
+            (Some(b), _) if b.role == "button" => says_so(steps, &b.name, now, before),
+            (Some(b), Some(t)) if b.id == t.id => match t.role {
+                "checkbox" => !b.value.is_empty() && b.value != t.value,
+                "option" | "tab" => b.value == "off" && t.value == "on",
+                "field" => t.focused,
+                _ => false,
+            },
+            _ => false,
+        },
+        Verb::OpenApp => quick::same_app(&now.app.to_lowercase(), &step.text.to_lowercase()),
+        _ => false,
+    }
+}
+
+/// Whether a field that had `was` in it now holds what the step typed. An empty field, or one that was
+/// cleared first, holds exactly that. In others it stands at the end, or between what was there.
+fn holds(step: &Step, value: &str, was: &str) -> bool {
+    let (typed, value, was) = (flat(&step.text), flat(value), flat(was));
+    if typed.is_empty() || value == was {
+        return false;
+    }
+    let between = match value.split_once(typed.as_str()) {
+        Some((a, b)) => flat(&format!("{}{}", a, b)) == was,
+        None => false,
+    };
+    value == typed || (!step.replace && (value.ends_with(&typed) || between))
+}
+
+/// A text on one line, with the quotes that keys make. Many apps make them round.
+fn flat(text: &str) -> String {
+    let mut out = String::new();
+    for c in words::clip(text, LONG).chars() {
+        out.push(match c {
+            '’' | '‘' => '\'',
+            '“' | '”' => '"',
+            c => c,
+        });
+    }
+    out
+}
+
+/// Whether the field with the keys, which is called `name`, is the right one and holds what `step` typed.
+/// `value` is what stands in it right now.
+pub fn stands(step: &Step, name: &str, value: &str, before: &Screen) -> bool {
+    let field = if step.has_place() { before.target(step.id, step.at) } else { before.things.iter().find(|t| t.focused) };
+    step.verb == Verb::Type && field.is_some_and(|t| t.role == "field" && !t.secret && !t.name.is_empty() && t.name == words::clip(name, 70) && holds(step, value, &t.whole))
+}
+
+/// Tab only goes to the next field, and what is typed there has its own proof.
+fn goes_on(step: &Step) -> bool {
+    Keys::read(&step.text).is_some_and(|k| k.key == "tab" && !(k.cmd || k.ctrl || k.opt))
+}
+
+/// Whether step `i` gives away what the step before it typed: Return, or a button such as Send.
+fn hands_over(steps: &[Result<Step, String>], i: usize, screen: &Screen) -> bool {
+    let typed = i > 0 && matches!(steps.get(i - 1), Some(Ok(step)) if step.verb == Verb::Type);
+    typed && match steps.get(i) {
+        Some(Ok(step)) if step.verb == Verb::Key => Keys::read(&step.text).is_some_and(|k| k.key == "return" && !(k.ctrl || k.opt || k.shift)),
+        Some(Ok(step)) if step.verb == Verb::Click => screen.target(step.id, step.at).is_some_and(|t| t.role == "button" && work(&t.name).is_some_and(|(verb, _, _)| GIVES.contains(verb))),
+        _ => false,
+    }
+}
+
+/// Whether the text of step `i` has left its field and stands in the window now, as a message that was
+/// sent does.
+fn landed(steps: &[Result<Step, String>], i: usize, now: &Screen, before: &Screen) -> bool {
+    let text = match steps.get(i) {
+        Some(Ok(step)) => step.text.as_str(),
+        _ => return false,
+    };
+    let shows = |s: &Screen| s.things.iter().filter(|t| matches!(t.role, "text" | "row") && holds_text(&t.name, text)).count();
+    let typing = now.things.iter().any(|t| t.role == "field" && holds_text(&t.whole, text));
+    !typing && !now.cut && !before.cut && now.window == before.window && shows(now) > shows(before) && !doubts(&new_lines(steps, now, before))
+}
+
+/// What is typed right after ⌘N, if that is step `i`.
+fn new_page(steps: &[Result<Step, String>], i: usize) -> Option<&Step> {
+    match (steps.get(i), steps.get(i + 1)) {
+        (Some(Ok(new)), Some(Ok(next))) if new.verb == Verb::Key && next.verb == Verb::Type && !next.has_place() => Some(next).filter(|_| Keys::read(&new.text).is_some_and(|k| k.key == "n" && k.cmd && !(k.ctrl || k.opt || k.shift))),
+        _ => None,
+    }
+}
+
+/// Whether ⌘N made a new page: the keys are in a field with room for one, and nothing else is in it
+/// than what was typed. In an old page it would stand between other words.
+fn is_written(steps: &[Result<Step, String>], i: usize, now: &Screen) -> bool {
+    let text = match new_page(steps, i) {
+        Some(next) => flat(&next.text),
+        None => return false,
+    };
+    now.things.iter().any(|t| t.role == "field" && !t.secret && t.focused && t.h >= PAGE && !text.is_empty() && flat(&t.whole) == text)
+}
+
+/// What a button is for, if a line can say that it is done.
+fn work(name: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    let all = name::words(name);
+    let first = all.first()?;
+    WORK.iter().find(|(verb, _, _)| *verb == first.as_str()).filter(|_| all.len() <= 4)
+}
+
+/// The lines of text that were not there before. What the steps typed says nothing about them.
+fn new_lines<'a>(steps: &[Result<Step, String>], now: &'a Screen, before: &Screen) -> Vec<&'a str> {
+    let mine = |line: &str| {
+        steps.iter().any(|s| match s {
+            Ok(step) if step.verb == Verb::Type => holds_text(line, &step.text),
+            _ => false,
+        })
+    };
+    now.things.iter().filter(|t| t.role == "text" && !before.things.iter().any(|b| b.name == t.name) && !mine(&t.name)).map(|t| t.name.as_str()).collect()
+}
+
+/// Whether a line is this text, or has it in it. A few letters can stand in any line, so they have to
+/// be all of it.
+fn holds_text(line: &str, text: &str) -> bool {
+    let (line, text) = (flat(line), String::from(flat(&words::clip(text, SHOWN)).trim_end_matches('…')));
+    !text.is_empty() && (line == text || (text.chars().count() >= 10 && line.contains(&text)))
+}
+
+fn doubts(lines: &[&str]) -> bool {
+    lines.iter().any(|l| name::words(l).iter().any(|w| DOUBTS.contains(&w.as_str())))
+}
+
+/// Whether it is still the same page. On another one, "Sent" alone may only be the name of a folder.
+fn same_page(now: &Screen, before: &Screen) -> bool {
+    let still = before.things.iter().filter(|b| now.things.iter().any(|t| t.role == b.role && t.name == b.name)).count();
+    now.window == before.window && still * 2 >= before.things.len()
+}
+
+/// Whether the window objects to the steps: with a new line such as "The email is missing", with a
+/// dialog, or because it is still at work.
+pub fn objects(steps: &[Result<Step, String>], now: &Screen, before: &Screen) -> bool {
+    at_work(steps, now, before) || (now.dialog.is_some() && before.dialog.is_none()) || doubts(&new_lines(steps, now, before))
+}
+
+/// Whether a new line says that the button with this name did what it is for: "Saved" after Save.
+fn says_so(steps: &[Result<Step, String>], name: &str, now: &Screen, before: &Screen) -> bool {
+    let done = match work(name) {
+        Some((_, _, done)) => *done,
+        None => return false,
+    };
+    let lines = new_lines(steps, now, before);
+    // "Customer saved", in a window called New Customer.
+    let known = name::words(&format!("{} {} {}", name, now.window, before.window));
+    now.bundle == before.bundle && !now.cut && !doubts(&lines) && lines.iter().any(|l| {
+        let all = name::words(l);
+        let open = l.ends_with('…') || l.ends_with("...") || l.ends_with('?');
+        match all.iter().position(|w| w == done) {
+            Some(at) => {
+                !open
+                    && all.len() <= MOST
+                    && (all.len() > 1 || same_page(now, before))
+                    && !all.iter().any(|w| w == "of")
+                    && all.iter().take(at).all(|w| PLAIN.contains(&w.as_str()) || known.contains(w))
+                    && all.get(at + 1).map_or(true, |w| AFTER.contains(&w.as_str()))
+            }
+            None => false,
+        }
+    })
+}
+
+/// The thing that step `i` chooses, if the next step is a button that takes it out of its list.
+fn leaving<'a>(steps: &[Result<Step, String>], i: usize, screen: &'a Screen) -> Option<&'a Thing> {
+    let (pick, press) = match (steps.get(i), steps.get(i + 1)) {
+        (Some(Ok(a)), Some(Ok(b))) if a.verb == Verb::Click && b.verb == Verb::Click => (a, b),
+        _ => return None,
+    };
+    let button = screen.target(press.id, press.at).filter(|t| t.role == "button")?;
+    work(&button.name).filter(|(verb, _, _)| REMOVES.contains(verb))?;
+    screen.target(pick.id, pick.at).filter(|t| t.role == "row" && !t.name.is_empty())
+}
+
+/// Whether that thing is gone, and it alone. When all the others went too, it is only another page.
+fn is_gone(steps: &[Result<Step, String>], i: usize, now: &Screen, before: &Screen) -> bool {
+    let thing = match leaving(steps, i, before) {
+        Some(t) => t,
+        None => return false,
+    };
+    let count = |s: &Screen, name: &str| s.things.iter().filter(|t| t.role == thing.role && t.name == name).count();
+    let mut others = 0;
+    for t in before.things.iter().filter(|t| t.role == thing.role && t.name != thing.name) {
+        others += 1;
+        if count(now, &t.name) < count(before, &t.name) {
+            return false;
+        }
+    }
+    others > 0 && !now.cut && !before.cut && now.window == before.window && count(now, &thing.name) + 1 == count(before, &thing.name) && !doubts(&new_lines(steps, now, before))
+}
+
+/// Whether the window says that it is still at what the steps started: "Saving…", or a new wheel that turns.
+pub fn at_work(steps: &[Result<Step, String>], now: &Screen, before: &Screen) -> bool {
+    if now.app != before.app || now.window != before.window {
+        return false;
+    }
+    let pressed = steps.iter().rev().find_map(|s| match s {
+        Ok(step) if step.verb == Verb::Click => before.target(step.id, step.at).and_then(|t| work(&t.name)),
+        _ => None,
+    });
+    let at = |w: &str| pressed.is_some_and(|(_, doing, _)| *doing == w);
+    now.wheels > before.wheels
+        || new_lines(steps, now, before).iter().any(|l| {
+            let all = name::words(l);
+            let first = all.first().map(|w| w.as_str()).unwrap_or("");
+            let open = l.ends_with('…') || l.ends_with("...");
+            all.len() <= MOST && (at(first) || (open && WORK.iter().any(|(_, doing, _)| *doing == first)) || (first == "loading" && (open || all.len() == 1)) || (first == "please" && all.get(1).is_some_and(|w| w == "wait")))
+        })
+}

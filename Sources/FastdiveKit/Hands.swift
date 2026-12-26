@@ -10,6 +10,13 @@ public final class Hands: @unchecked Sendable {
     private let queue = DispatchQueue(label: "co.velofy.fastdive.hands", qos: .userInteractive)
     private let lock = NSLock()
     private var turn = 0
+    private var haste = Pace.balanced
+    /// How many keys and buttons are down.
+    private var down = 0
+    /// The turn of the step under way, the keys that it holds, and where it put the pointer last. Only the queue uses these.
+    private var mine = 0
+    private var held: [Modifier] = []
+    private var last = CGPoint.zero
     public let apps = Apps()
 
     /// Whether a click at a place, or a key without one, would go to a window of Fastdive itself. Only the
@@ -18,6 +25,14 @@ public final class Hands: @unchecked Sendable {
 
     /// Where its events go. A test keeps them.
     var post: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+    /// Where the pointer is. In a test it is where the last event went.
+    var pointer: () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero }
+
+    /// It counts from the next glide on, so somebody can say "faster" while it works.
+    public var pace: Pace {
+        get { lock.withLock { haste } }
+        set { lock.withLock { haste = newValue } }
+    }
 
     public init() {
         source?.localEventsSuppressionInterval = 0
@@ -25,6 +40,19 @@ public final class Hands: @unchecked Sendable {
 
     /// Ends the step under way, at once.
     public func halt() { lock.withLock { turn += 1 } }
+
+    /// Ends it, and waits until no button and no key is down any more. One that is down when the app quits
+    /// would stay down for the person.
+    public func letGo() {
+        halt()
+        for _ in 0..<100 where lock.withLock({ down > 0 }) { usleep(5000) }
+    }
+
+    /// The rest after a step, for people who follow with their eyes. A stop ends it.
+    public func rest(turn mine: Int) async {
+        let start = CACurrentMediaTime()
+        while now == mine, CACurrentMediaTime() - start < pace.rest { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 
     private struct Stopped: Error {}
     private struct Failure: Error { let why: String }
@@ -46,6 +74,7 @@ public final class Hands: @unchecked Sendable {
             queue.async { [self] in
                 do {
                     try check()
+                    self.mine = mine
                     try perform(step, display, front, check)
                     done.resume(returning: nil)
                 } catch let failure as Failure {
@@ -73,7 +102,7 @@ public final class Hands: @unchecked Sendable {
         let shift = { (p: CGPoint) in CGPoint(x: p.x + display.minX, y: p.y + display.minY) }
         let point = step.point.map(shift)
         switch step.verb {
-        case "click", "double_click", "right_click", "choose": if let point { try leaveOwn(point, check) }
+        case "click", "double_click", "triple_click", "right_click", "choose": if let point { try leaveOwn(point, check) }
         // What it lets go there would land in a field.
         case "drag": for place in [point, step.end.map(shift)] { if let place { try leaveOwn(place, check) } }
         // The click before it brings the keys to where they belong.
@@ -82,12 +111,12 @@ public final class Hands: @unchecked Sendable {
         default: break
         }
         switch step.verb {
-        case "click", "double_click", "right_click":
+        case "click", "double_click", "triple_click", "right_click":
             guard let point else { throw Failure(why: "it has no place") }
             try move(to: point, check)
             let app = front.map { AX.app($0.processIdentifier) }
             let item = app.flatMap { menuItem(at: point, in: $0) }
-            try click(point, right: step.verb == "right_click", times: step.verb == "double_click" ? 2 : 1)
+            try holding(step, check) { try click(point, right: step.verb == "right_click", times: ["double_click": 2, "triple_click": 3][step.verb ?? ""] ?? 1) }
             if let app, item != nil { try waitForMenu(at: point, in: app, check) }
         case "hover":
             if let point { try move(to: point, check) }
@@ -99,27 +128,18 @@ public final class Hands: @unchecked Sendable {
         case "drag":
             guard let point, let end = step.end.map(shift) else { throw Failure(why: "it has no place") }
             try move(to: point, check)
-            post(.leftMouseDown, point)
-            pause(0.06)
-            // The button goes up again even when the person stops the drag.
-            defer { post(.leftMouseUp, pointer) }
-            try move(to: end, dragging: true, check)
-            pause(0.06)
+            let way = stride(from: 1, to: step.way?.count ?? 0, by: 2).map { shift(CGPoint(x: step.way![$0 - 1], y: step.way![$0])) }
+            try holding(step, check) { try drag(from: point, to: end, along: way, check) }
         case "type":
             if let point {
                 try move(to: point, check)
                 try click(point)
-                pause(0.05)
+                pause(max(0.05 * pace.part, 0.035))
             }
             if step.replace == true { press(CGKeyCode(kVK_ANSI_A), .maskCommand, character: "a") }
             let text = step.text ?? ""
             if text.isEmpty { press(CGKeyCode(kVK_Delete), []) } else { try write(text, check) }
         case "key":
-            var held: CGEventFlags = []
-            if step.cmd == true { held.insert(.maskCommand) }
-            if step.ctrl == true { held.insert(.maskControl) }
-            if step.opt == true { held.insert(.maskAlternate) }
-            if step.shift == true { held.insert(.maskShift) }
             if let sound = Sound(rawValue: step.key ?? "") {
                 for _ in 0..<min(max(Int(step.amount ?? 1), 1), 10) {
                     try check()
@@ -127,10 +147,17 @@ public final class Hands: @unchecked Sendable {
                     pause(0.02)
                 }
             } else {
-                try key(step.key ?? "", held)
+                try key(step.key ?? "", Modifier.of(step).reduce(into: []) { $0.insert($1.flag) })
             }
         case "scroll":
-            try scroll(step.amount ?? 0, at: point, front, check)
+            // Scrolling goes to what is under the pointer, so that has to be the front window.
+            let window = front.flatMap { AX.window(of: AX.app($0.processIdentifier)) }.flatMap(AX.frame)
+            if let point {
+                try move(to: point, check)
+            } else if let window, !window.contains(pointer()) {
+                try move(to: CGPoint(x: window.midX, y: window.midY), check)
+            }
+            try holding(step, check) { try scroll(step.amount ?? 0, across: step.across ?? 0, check) }
         case "menu":
             guard let front else { throw Failure(why: "no app is in front") }
             try menu(step.text ?? "", of: front)
@@ -147,27 +174,67 @@ public final class Hands: @unchecked Sendable {
 
     // MARK: Pointer
 
-    private var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
-
     private func move(to end: CGPoint, dragging: Bool = false, _ check: () throws -> Void) throws {
-        let glide = Glide(from: pointer, to: end)
+        let glide = Glide(from: dragging ? last : pointer(), to: end), seconds = glide.seconds * pace.part
+        last = glide.from
         let start = CACurrentMediaTime()
         var time = 0.0
         repeat {
             try check()
             time = CACurrentMediaTime() - start
-            post(dragging ? .leftMouseDragged : .mouseMoved, glide.place(at: time))
-            if time < glide.seconds { pause(1 / 120) }
-        } while time < glide.seconds
+            // An app may draw what the drag does, so that goes straight.
+            let part = seconds > 0 ? time / seconds : 1
+            post(dragging ? .leftMouseDragged : .mouseMoved, dragging ? glide.line(at: part) : glide.place(at: part * glide.seconds))
+            if time < seconds { pause(1 / 120) }
+        } while time < seconds
+        // A click that comes with the pointer still on its way can miss what lights up under it.
         pause(0.012)
+    }
+
+    /// Goes through all these places, one at each tick of the engine. They come as slowly at every pace,
+    /// because the form of a stroke would suffer.
+    private func follow(_ way: [CGPoint], _ check: () throws -> Void) throws {
+        let start = CACurrentMediaTime()
+        for (i, place) in way.enumerated() {
+            try check()
+            post(.leftMouseDragged, place)
+            // Events that come at once are one to many apps, and the corner between them is lost.
+            pause(max(start + Double(i + 1) * 0.008 - CACurrentMediaTime(), 0.002))
+        }
+    }
+
+    private func drag(from start: CGPoint, to end: CGPoint, along way: [CGPoint], _ check: () throws -> Void) throws {
+        try take()
+        defer { give() }
+        post(.leftMouseDown, start)
+        do {
+            // Lists and canvases pick a thing up only when the button has been down for some frames.
+            try linger(0.06, least: 0.035, check)
+            if way.isEmpty { try move(to: end, dragging: true, check) } else { try follow(way, check) }
+            // Without a rest it is a flick, and what takes the drop has not seen it yet. It looks for that when the pointer moves.
+            try linger(0.03, least: 0.018, check)
+            post(.leftMouseDragged, end)
+            try linger(0.03, least: 0.018, check)
+        } catch {
+            // Nobody has weighed the place where it was stopped, so nothing is let go there. It goes back to
+            // where it began, without the keys, or a copy would stay there.
+            release()
+            post(.leftMouseDragged, start)
+            pause(0.02)
+            post(.leftMouseUp, start)
+            throw error
+        }
+        post(.leftMouseUp, end)
     }
 
     private func click(_ point: CGPoint, right: Bool = false, times: Int = 1) throws {
         for n in 1...times {
+            try take()
             post(right ? .rightMouseDown : .leftMouseDown, point, clicks: n)
             pause(0.014)
             post(right ? .rightMouseUp : .leftMouseUp, point, clicks: n)
-            if n < times { pause(0.04) }
+            give()
+            if n < times { pause(0.04 * pace.part) }
         }
     }
 
@@ -175,27 +242,89 @@ public final class Hands: @unchecked Sendable {
         let button: CGMouseButton = type == .rightMouseDown || type == .rightMouseUp ? .right : .left
         guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
         if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: Int64(clicks)) }
-        send(e, [])
+        // Views that turn or pan look only at how far it went, and that is not in an event by itself.
+        e.setIntegerValueField(.mouseEventDeltaX, value: Int64(point.x.rounded() - last.x.rounded()))
+        e.setIntegerValueField(.mouseEventDeltaY, value: Int64(point.y.rounded() - last.y.rounded()))
+        last = point
+        send(e, flags)
     }
 
-    private func scroll(_ lines: Double, at point: CGPoint?, _ front: NSRunningApplication?, _ check: () throws -> Void) throws {
-        // Scrolling goes to what is under the pointer, so that has to be the front window.
-        let window = front.flatMap { AX.window(of: AX.app($0.processIdentifier)) }.flatMap(AX.frame)
-        if let point {
-            try move(to: point, check)
-        } else if let window, !window.contains(pointer) {
-            try move(to: CGPoint(x: window.midX, y: window.midY), check)
-        }
-        let total = -min(max(lines, -400), 400) * 18
-        let count = min(max(Int(abs(total) / 60), 4), 24)
-        var sent = 0
+    /// Down and to the right are positive.
+    private func scroll(_ lines: Double, across: Double, _ check: () throws -> Void) throws {
+        let (down, right) = (-min(max(lines, -400), 400) * 18, -min(max(across, -400), 400) * 18)
+        let count = min(max(Int(max(abs(down), abs(right)) / 60), 4), 24)
+        var sent = (down: 0, right: 0)
         for i in 1...count {
             try check()
-            let upTo = Int(total * Double(i) / Double(count))
-            if let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: Int32(upTo - sent), wheel2: 0, wheel3: 0) { send(e, []) }
+            let part = Double(i) / Double(count), upTo = (down: Int(down * part), right: Int(right * part))
+            if let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(upTo.down - sent.down), wheel2: Int32(upTo.right - sent.right), wheel3: 0) { send(e, flags) }
             sent = upTo
             pause(0.007)
         }
+    }
+
+    // MARK: Held keys
+
+    /// A key that changes what the mouse does.
+    private struct Modifier {
+        let flag: CGEventFlags, code: Int
+
+        static func of(_ step: Command) -> [Modifier] {
+            [(step.ctrl, Modifier(flag: .maskControl, code: kVK_Control)), (step.opt, Modifier(flag: .maskAlternate, code: kVK_Option)),
+             (step.shift, Modifier(flag: .maskShift, code: kVK_Shift)), (step.cmd, Modifier(flag: .maskCommand, code: kVK_Command))].filter { $0.0 == true }.map(\.1)
+        }
+    }
+
+    private var flags: CGEventFlags { held.reduce(into: []) { $0.insert($1.flag) } }
+
+    /// Does this with the keys of the step down. Most apps read them from the event of the mouse, and some
+    /// only keep track of the keys, so it tells both. Whatever ends the work, the keys come up.
+    private func holding(_ step: Command, _ check: () throws -> Void, _ work: () throws -> Void) throws {
+        let keys = Modifier.of(step)
+        guard !keys.isEmpty else { return try work() }
+        defer { release() }
+        for key in keys {
+            try take()
+            held.append(key)
+            strike(key, down: true)
+        }
+        // The tool or the pointer of an app changes with the key, and that takes a frame or two.
+        try linger(0.035, least: 0.035, check)
+        try work()
+        pause(0.012)
+    }
+
+    /// The last key comes up first.
+    private func release() {
+        while let key = held.popLast() {
+            strike(key, down: false)
+            give()
+        }
+    }
+
+    private func strike(_ key: Modifier, down: Bool) {
+        if let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key.code), keyDown: down) { send(e, flags) }
+    }
+
+    /// A key or a button goes down, if the step may still run. Each one needs a `give` when it is up.
+    private func take() throws {
+        try lock.withLock {
+            guard turn == mine else { throw Stopped() }
+            down += 1
+        }
+    }
+
+    private func give() { lock.withLock { down -= 1 } }
+
+    /// A pause while something is down, so a stop has to end it. At a quicker pace it is shorter, but never
+    /// than apps need.
+    private func linger(_ seconds: Double, least: Double, _ check: () throws -> Void) throws {
+        let end = CACurrentMediaTime() + max(seconds * pace.part, least)
+        while case let left = end - CACurrentMediaTime(), left > 0 {
+            try check()
+            pause(min(left, 0.01))
+        }
+        try check()
     }
 
     // MARK: Keys
@@ -271,6 +400,8 @@ public final class Hands: @unchecked Sendable {
 
     private func press(_ code: CGKeyCode, _ held: CGEventFlags, character: String? = nil) {
         let code = character.flatMap { Layout.code(for: $0)?.key } ?? code
+        lock.withLock { down += 1 }
+        defer { give() }
         for down in [true, false] {
             if let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) { send(e, held) }
             pause(0.006)

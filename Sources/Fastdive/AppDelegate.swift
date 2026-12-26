@@ -16,15 +16,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var started = false
     /// They stand in the menu in this order.
     private lazy var features: [Feature] = {
-        let routines = Routines(dive), history = History(dive), away = Away(dive, phone)
+        let routines = Routines(dive), history = History(dive), away = Away(dive, phone), jobs = Jobs(dive)
         let helpers = Helpers(dive, place: .init(texts: { [unowned away] in away.reaches }))
         // What somebody asked for by text or in a call goes back to them, wherever they are by then.
         routines.onNews = { [phone] text, remote in if remote { phone.bring(news: text) } }
         phone.recent = { [unowned history] in history.recent(3) }
-        return [
-            Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, Jobs(dive), helpers, away, history,
+        let all: [Feature] = [
+            Tour(dive, icon: { [unowned self] in status.button?.window }), Dictation(dive), Prompts(dive), Keep(dive), routines, jobs, helpers, away, history,
             SpokenSettings(dive) { [unowned self] in controls.show($0) },
         ]
+        // They look at the words after all others, because a voice or a place where it always asks is a setting of its own.
+        let ways = Ways(dive, open: { [unowned self] in controls.show($0) })
+        jobs.wants = { [unowned ways] in ways.lines }
+        return all + [ways]
     }()
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -113,7 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func windowWillClose(_ note: Notification) { if note.object as? NSWindow == setupWindow { setup.close() } }
 
     /// The helper for calls has to free the line, which takes a moment.
-    func applicationWillTerminate(_ note: Notification) { phone.calls.stop() }
+    func applicationWillTerminate(_ note: Notification) {
+        dive.letGo()
+        phone.calls.stop()
+    }
 
     @objc private func openPhone() {
         if phoneWindow == nil {

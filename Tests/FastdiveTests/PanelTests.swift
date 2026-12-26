@@ -31,7 +31,7 @@ final class PanelTests {
     private static let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
 
     private nonisolated static func mine(_ key: String) -> Bool {
-        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "brain", "microphone", "voice", "agentsDone", "line"].contains(key)
+        ["always", "formal", "aloud", "show", "hearsYes", "careful", "narrow", "pace", "brain", "microphone", "voice", "agentsDone", "line"].contains(key)
             || ["away.", "NSWindow Frame Fastdive"].contains { key.hasPrefix($0) }
     }
 
@@ -55,11 +55,12 @@ final class PanelTests {
         try encoder.encode(routines).write(to: home.appending(path: "routines.json"))
         store.set(["com.apple.mail"], forKey: "askApps")
         store.set(["crm.example"], forKey: "askSites")
+        store.set(["Use Apple Mail for email", "Answer me in Hindi"], forKey: "ways")
         let keep = Keep(dive)
         keep.folder = home.appending(path: "Kept")
         let helpers = Helpers(dive, place: .init(home: home, hook: URL(filePath: "/usr/bin/true")))
         features = [Tour(dive), Dictation(dive), Prompts(dive, mac: .init(front: { .init(pid: 9, bundle: "com.apple.Notes", name: "Notes") }), store: store), keep,
-                    Routines(dive, file: home.appending(path: "routines.json")), Jobs(dive, root: home), helpers, Away(dive, phone), History(dive, in: home.appending(path: "history.jsonl"), store: store)]
+                    Routines(dive, file: home.appending(path: "routines.json")), Jobs(dive, root: home), helpers, Away(dive, phone), History(dive, in: home.appending(path: "history.jsonl"), store: store), Ways(dive, store: store, browser: { "Safari" })]
         place = Controls.Place(store)
         let state = State()
         login = Login(.init(status: { state.status }, turn: { state.status = $0 ? .enabled : .notRegistered }))
@@ -151,6 +152,7 @@ final class PanelTests {
 
     @Test func theSwitchesOfFastdiveAreLive() {
         #expect(isSeen({ _ = dive.careful }) { dive.careful = true })
+        #expect(isSeen({ _ = dive.pace }) { dive.pace = .calm })
         #expect(isSeen({ _ = dive.narrow }) { dive.narrow = true })
         #expect(isSeen({ _ = dive.always }) { dive.always = false })
         #expect(isSeen({ _ = dive.formal }) { dive.formal = true })
@@ -194,13 +196,15 @@ final class PanelTests {
         Microphone.chosen = "gone"
         for (key, value) in ["model.claude": "a", "voice.pace": "b", "voice.natural.off": "c", "other.host": "https://models.example", "model.other": "d"] { store.set(value, forKey: key) }
         dive.brain = .codex
+        dive.pace = .fast
         login.on = true
         var voices = 0
         Reset.all(dive, setup, features, login, store: store) { voices += 1 }
-        #expect(dive.always && !dive.formal && dive.aloud && !dive.careful && !dive.show && dive.hearsYes && !dive.narrow)
+        #expect(dive.always && !dive.formal && dive.aloud && !dive.careful && !dive.show && dive.hearsYes && !dive.narrow && dive.pace == .balanced)
         #expect(Microphone.chosen == nil && dive.brain == .code && !login.on && voices == 1)
         #expect(store.string(forKey: "model.claude") == nil && store.string(forKey: "voice.pace") == nil)
         #expect(store.stringArray(forKey: "askApps") ?? [] == [] && store.stringArray(forKey: "askSites") ?? [] == [])
+        #expect(try #require(features.compactMap { $0 as? Ways }.first).lines == [] && store.stringArray(forKey: "ways") == nil && Reset.words.contains("your instructions"))
         // A key belongs to its address, and both stay.
         #expect(store.string(forKey: "other.host") == "https://models.example" && store.string(forKey: "model.other") == "d" && store.string(forKey: "voice.natural.off") == "c")
         let routines = try #require(features.compactMap { $0 as? Routines }.first)
@@ -228,12 +232,12 @@ final class PanelTests {
     }
 
     @Test func theNumbersChangeTheSection() {
-        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8]
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
         for (i, pane) in Controls.Pane.allCases.enumerated() {
             place.pane = pane == .brain ? .about : .brain
             #expect(press(keys[i], "\(i + 1)") && place.pane == pane)
         }
-        #expect(!press(kVK_ANSI_9, "9") && place.pane == .about)
+        #expect(!press(kVK_ANSI_0, "0") && place.pane == .about)
         // The keys of another keyboard have other signs, and are in the same places.
         #expect(press(kVK_ANSI_2, "é") && place.pane == .voice)
         #expect(!press(kVK_ANSI_3, "3", [.command, .shift]) && place.pane == .voice)

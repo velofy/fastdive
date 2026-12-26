@@ -80,6 +80,8 @@ final class Dive {
     private(set) var mood = Face.Mood.calm
     /// What the mascot says, or what it hears.
     private(set) var words = ""
+    /// What it is at in a long request, in words for the person. They stand there instead of its steps.
+    @ObservationIgnored private var aim = ""
     /// The words are only a hint to speak.
     private(set) var hinting = false
     private(set) var question: Question? {
@@ -133,6 +135,13 @@ final class Dive {
         }
     }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
+    /// How quickly its hand works.
+    var pace = UserDefaults.standard.string(forKey: "pace").flatMap(Pace.init) ?? .balanced {
+        didSet {
+            UserDefaults.standard.set(pace.rawValue, forKey: "pace")
+            hands.pace = pace
+        }
+    }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
         didSet {
@@ -162,6 +171,10 @@ final class Dive {
     @ObservationIgnored var onNote: [(Note) -> Void] = []
     /// The step that the last note tells of, with all that it types.
     @ObservationIgnored private(set) var latest: Command?
+    /// When its last step was over, and how many keys the person had pressed by then.
+    @ObservationIgnored private var stepped = (at: Date.distantPast, keys: UInt32(0))
+    /// This request began with the shortcut to talk.
+    @ObservationIgnored private var keyed = false
     @ObservationIgnored var onSetup: (() -> Void)?
 
     let voice: Voice
@@ -190,6 +203,8 @@ final class Dive {
     /// What was asked last, and when. More words right after it belong to it.
     @ObservationIgnored private var asked = (text: "", at: Date.distantPast)
     @ObservationIgnored private var prefix = ""
+    /// What the person points at while they talk.
+    @ObservationIgnored private var finger = Finger()
     /// Until then a request needs no name, because the two are talking.
     @ObservationIgnored private var talking = Date.distantPast
     /// Since the last answer, words were for somebody else.
@@ -238,6 +253,8 @@ final class Dive {
     @ObservationIgnored var onFree: (() -> Void)?
     /// Parts of the app that take a request themselves, without Claude. The first one that does says so.
     @ObservationIgnored var takers: [(String) -> Bool] = []
+    /// Parts of the app that take a word in the middle of the work, which goes on.
+    @ObservationIgnored var asides: [(String) -> Bool] = []
     /// One of them still works on the request, so the engine knows nothing of it.
     @ObservationIgnored private var taken = false
     /// Parts of the app that do the work of a tool. They get its input as JSON.
@@ -267,6 +284,9 @@ final class Dive {
         voice = played ?? Voice()
         mouth = Mouth(voice.echo)
         eyes.narrow = narrow
+        // Plain numbers stay, because they may be what the request is about, and the picture shows them too.
+        eyes.mask = { Mask.hide($0, most: 5000, numbers: false) }
+        hands.pace = pace
         engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
         watch.onStop = { [unowned self] in
@@ -369,6 +389,9 @@ final class Dive {
     /// The apps, by their bundles, and the sites where it asks before every step. See `Prompts`.
     func ask(in apps: [String], sites: [String]) { engine.event("strict", ["apps": apps, "sites": sites]) }
 
+    /// How the person wants things done, and the browser that opens pages by itself. See `Ways`.
+    func wants(_ lines: [String], browser: String) { engine.event("ways", ["lines": lines, "browser": browser]) }
+
     /// Finds what it thinks with, checks that it can be used, and starts a session.
     func connect() {
         if let trial {
@@ -452,6 +475,7 @@ final class Dive {
         pressed = Date()
         voice.held = true
         listen()
+        keyed = true
     }
 
     /// The shortcut comes up. Held, it was a push to talk. After a tap, silence ends the request.
@@ -493,7 +517,7 @@ final class Dive {
 
     /// Turns to the person. From here on, everything that they say is meant for it.
     private func attend(called: Bool = false, more: Bool = false) {
-        (self.called, doubted) = (called, false)
+        (self.called, doubted, keyed) = (called, false, false)
         fading?.cancel()
         dozing?.cancel()
         park()
@@ -504,11 +528,12 @@ final class Dive {
         drawn = false
         acting = false
         prefix = ""
+        finger.forget()
         sure = false
         guessed = false
         if !more { (early, led) = ([], nil) }
         shared = isShared
-        engine.event("listen", ["more": more])
+        engine.event("listen", lately.merging(["more": more]) { $1 })
         (voice.eager, voice.close) = (true, false)
         mood = .listening
         phase = .listening
@@ -592,16 +617,18 @@ final class Dive {
             let before = busy && more && Name.request(in: text) == nil && Name.objection(in: text) == .none ? asked.text + " " : ""
             let doubted = before.isEmpty && !mouth.busy && voice.began >= talking
             if busy { pause() }
+            let pointed = finger
             attend(more: !before.isEmpty)
             self.doubted = doubted
             prefix = before
             // The rest of a sentence is one request with its start.
-            if !before.isEmpty { paused = false }
+            if !before.isEmpty { (paused, finger) = (false, pointed) }
         }
         if Name.request(in: text) != nil { called = true }
         let said = prefix + (Name.request(in: text) ?? text)
         if letters(said) != enough { voice.pause = Voice.short }
         (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
+        point(said)
         engine.event("heard", ["text": said, "early": mayStart])
     }
 
@@ -642,12 +669,44 @@ final class Dive {
     /// The live words and the second reading differ in commas and capitals.
     private func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 
+    /// Keeps where the pointer is when a word comes up that points, such as "this".
+    private func point(_ text: String) {
+        finger.hears(text, at: trial.map { $0.pointer } ?? Finger.now, in: place)
+    }
+
+    /// The app that they point in.
+    private var place: pid_t { trial == nil ? front?.processIdentifier ?? 0 : 0 }
+
+    /// Where they point, for the first look of a request. Somebody elsewhere points at nothing here, and neither does a routine.
+    private func points(for c: Command) -> [Finger.Point]? {
+        c.here == true && caller == nil ? finger.places(in: place) : nil
+    }
+
     private func request(_ text: String) -> [String: Any] {
+        if caller == nil { point(text) }
         // What ran already counts only for the words that are being said.
         let since: [String: Any] = led.map { ["since": Int(max(Date().timeIntervalSince($0), 0) * 1000)] } ?? [:]
         // Who is elsewhere cannot see what it would show.
-        return since.merging(["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]) { $1 }
+        return ["text": text, "open": !called && caller == nil, "show": show && caller == nil, "careful": careful, "cut": cut ?? "", "now": Self.clock.string(from: Date())]
+            .merging(since) { $1 }.merging(lately) { $1 }
     }
+
+    /// What it takes to know what "undo that" is about.
+    private var lately: [String: Any] {
+        ["who": remote ? "phone" : "", "untouched": untouched, "stepped": stepped.at.timeIntervalSinceReferenceDate, "clock": Date().timeIntervalSinceReferenceDate]
+    }
+
+    /// Whether the person has pressed no key and no button since its last step. "Undo that" can mean their own work then.
+    private var untouched: Bool {
+        if let trial { return !trial.touched }
+        let since = Date().timeIntervalSince(stepped.at) - 0.15
+        let still = { (kind: CGEventType) in CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: kind) >= since }
+        // The shortcut to talk is a key too.
+        let quiet = still(.keyDown) || (keyed && Self.keys &- stepped.keys < 2)
+        return quiet && still(.leftMouseDown) && still(.rightMouseDown) && still(.otherMouseDown)
+    }
+
+    private static var keys: UInt32 { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
 
     /// The time as Claude reads it.
     private static let clock = {
@@ -676,6 +735,7 @@ final class Dive {
             mouth.held = false
             if busy, !formal, !remote || Name.request(in: text) != nil, Name.objection(in: text) == .stop { return stop() }
             if busy, !formal, let on = Talk.focus(text) { return focus(on) }
+            if busy, !formal, !isShared, caller == nil, asides.contains(where: { $0(text) }) { return }
             return teach(text)
         }
         let request = Name.request(in: text)
@@ -796,6 +856,8 @@ final class Dive {
         fading?.cancel()
         dozing?.cancel()
         quieten()
+        // "Undo that" means these words from now on, and no step before them.
+        engine.event("dictated")
         if trial == nil, !voice.open { voice.start(names: ["Fastdive"] + names) }
         (voice.eager, voice.pause) = (true, Self.beat)
         // The person can type in between. Only Escape ends it.
@@ -922,6 +984,7 @@ final class Dive {
 
     private func send(_ text: String) {
         (busy, begun, acting) = (true, false, false)
+        aim = ""
         asked = (text, Date())
         prefix = ""
         note(.asked(text, remote: remote))
@@ -993,13 +1056,14 @@ final class Dive {
     /// Focus mode on or off, with a word about it. Work goes on.
     func focus(_ on: Bool) {
         formal = on
-        let text = on ? "Focus mode. I only listen when you say Fastdive." : "Okay, I’m listening again."
-        if busy {
-            if speaks, !mouth.busy { mouth.say(text) }
-            if !acting { (words, hinting) = (text, false) }
-        } else {
-            announce(text)
-        }
+        mention(on ? "Focus mode. I only listen when you say Fastdive." : "Okay, I’m listening again.")
+    }
+
+    /// Says something about itself, and goes on with the work.
+    func mention(_ text: String) {
+        guard busy else { return announce(text) }
+        if speaks, !mouth.busy { mouth.say(text) }
+        if !acting { (words, hinting) = (text, false) }
     }
 
     /// Thinks with something else, because the person at the Mac said so. That ends all other work, and
@@ -1010,6 +1074,9 @@ final class Dive {
         brain = new
         announce(text)
     }
+
+    /// Before the app quits: no key and no button stays down.
+    func letGo() { hands.letGo() }
 
     func stop() {
         paused = false
@@ -1337,6 +1404,7 @@ final class Dive {
             if caller != nil { end("\(brain.name) on your Mac is signed out. Open Fastdive’s Control Panel there.", .sorry) }
             onSetup?()
         case "begin":
+            aim = ""
             ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
         case "guessing":
@@ -1351,6 +1419,9 @@ final class Dive {
             mood = Self.moods[c.mood ?? ""] ?? .calm
         case "say":
             (words, hinting) = (shown(c.text ?? ""), false)
+        case "then":
+            aim = shown(c.text ?? "")
+            (words, hinting) = (aim, false)
         case "speak":
             if let caller {
                 caller.says(c.text ?? "")
@@ -1365,7 +1436,10 @@ final class Dive {
                 mouth.say(text)
             }
         case "see":
-            if let trial { return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 }) }
+            if let trial {
+                trial.pointed = points(for: c)
+                return engine.event("screen", trial.screen.merging(["n": c.n ?? 0]) { $1 })
+            }
             see(c)
         case "peek":
             if let trial { return engine.event("peeked", trial.other.merging(["n": c.n ?? 0]) { $1 }, picture: Data("other".utf8)) }
@@ -1378,8 +1452,9 @@ final class Dive {
             let app = front
             let n = c.n ?? 0
             if let trial { return engine.event("here", trial.here(c.node).merging(["n": n]) { $1 }) }
+            let end = eyes.end(at: c.end)
             Task.detached(priority: .userInitiated) { [eyes, engine] in
-                let here = eyes.here(app: app, node: c.node, point: c.point, site: c.site == true)
+                let here = eyes.here(app: app, node: c.node, point: c.point, end: end, site: c.site == true)
                 await MainActor.run { engine.event("here", here.merging(["n": n]) { $1 }) }
             }
         case "step":
@@ -1432,13 +1507,13 @@ final class Dive {
     }
 
     private func see(_ c: Command) {
-        let app = front
+        let app = front, points = points(for: c)
         let part = Self.part(c)
         Task.detached(priority: .userInitiated) { [eyes, engine, ink] in
-            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part)
+            let sight = await eyes.see(app: app, settle: c.settle ?? 0, hide: c.hide ?? [], part: part, points: points, bare: c.bare == true)
             await MainActor.run { engine.event("screen", sight.fields.merging(["n": c.n ?? 0]) { $1 }, picture: sight.picture) }
             // The pen needs to know what it writes on, and Claude does not wait for that.
-            guard part == nil else { return }
+            guard part == nil, c.bare != true else { return }
             let ground = sight.picture.flatMap { Ground($0, width: eyes.display.width) }
             await MainActor.run { ink.ground = ground }
         }
@@ -1452,13 +1527,15 @@ final class Dive {
         } else {
             (acting, begun) = (true, true)
             watch.mode = .takeover
-            words = c.label ?? ""
+            words = aim.isEmpty ? c.label ?? "" : aim
         }
         let app = front, turn = hands.now, said = words
         Task {
             watch.moving = true
             let why = if let trial { await trial.run(c) } else { await hands.run(c, on: eyes.display, front: app, turn: turn) }
             watch.moving = false
+            if c.point != nil || c.verb == "scroll" { finger.left = trial.map { $0.pointer } ?? Finger.place }
+            stepped = (Date(), Self.keys)
             if first, led != nil { led = Date() }
             if first, phase != .working {
                 early.append((c, app?.localizedName ?? "", why))
@@ -1468,6 +1545,7 @@ final class Dive {
                 latest = c
                 note(.step(c.label ?? "", app: app?.localizedName ?? "", why: why))
             }
+            if why == nil { await hands.rest(turn: turn) }
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }
     }

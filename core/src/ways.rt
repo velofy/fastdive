@@ -1,0 +1,442 @@
+//! How the person wants things done, in their own words: "From now on use Apple Mail for email".
+//!
+//! They are wishes and not rules. What is risky is decided in `guard.rt`, which never hears of them,
+//! and those that try to change that are not even told to the model. Nothing in here adds one by
+//! itself, and there is no tool for it: the words have to come from the person.
+use crate::json::{self, Value};
+use crate::step::{Step, Verb};
+use crate::{name, talk, words};
+
+/// Most of them, and most letters of one. All of them stand in front of every talk.
+pub const MOST: usize = 12;
+pub const LONG: usize = 160;
+
+/// What the words want with them.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Said {
+    /// Nothing.
+    Other,
+    Add(String),
+    /// It would be one, but it can't be kept.
+    Never(No),
+    /// "This app" means nothing on another day.
+    Vague,
+    Long,
+    /// What are they?
+    Tell,
+    /// The same, to look at them.
+    Show,
+    /// Forget these, by their places. None of them fits when there is no place.
+    Forget(Vec<usize>),
+    All,
+    /// "Forget that." It counts only right after one was added.
+    That,
+}
+
+/// Why it can't be one.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum No {
+    /// It would turn off a question.
+    Asks,
+    /// It holds a password or the like.
+    Secret,
+}
+
+/// One question of the app, as JSON, and its answer.
+pub fn answer(source: &str) -> String {
+    let v = match json::parse(source) {
+        Some(v) => v,
+        None => return String::from("null"),
+    };
+    let lines: Vec<String> = v.get("lines").list().iter().map(|l| String::from(l.str())).collect();
+    let is = |what: &str| json::object().text("do", what);
+    let no = |why: No| if why == No::Asks { "asks" } else { "secret" };
+    json::write(&match v.get("do").str() {
+        "read" => match read(v.get("text").str(), &lines) {
+            Said::Other => Value::Null,
+            Said::Add(line) => is("add").text("text", &line).end(),
+            Said::Never(why) => is("never").text("text", no(why)).end(),
+            Said::Vague => is("vague").end(),
+            Said::Long => is("long").end(),
+            Said::Tell => is("tell").end(),
+            Said::Show => is("show").end(),
+            Said::Forget(at) => is("forget").with("at", Value::List(at.iter().map(|i| json::num(*i as u64)).collect())).end(),
+            Said::All => is("all").end(),
+            Said::That => is("that").end(),
+        },
+        "weigh" => weigh(v.get("text").str()).map_or(Value::Null, |why| json::text(no(why))),
+        "work" => Value::List(lines.iter().filter(|l| is_for_work(l) && weigh(l).is_none()).map(|l| json::text(l)).collect()),
+        _ => Value::Null,
+    })
+}
+
+/// Those that go to the model: each on one line, not too long, and none that tries to change a rule.
+pub fn kept(list: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in list.list().iter() {
+        let line = words::clip(v.str(), LONG);
+        if !line.is_empty() && weigh(&line).is_none() && out.len() < MOST {
+            out.push(line);
+        }
+    }
+    out
+}
+
+// What was said
+
+struct Word {
+    /// In small letters.
+    text: String,
+    start: usize,
+    end: usize,
+}
+
+/// The words of `name::words`, with their places.
+fn split(text: &str) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut at = 0;
+    while let Some((start, end)) = name::next_word(text.as_bytes(), at) {
+        // Signs such as ’ and । count as letters there.
+        for part in name::words(text.get(start..end).unwrap_or("")) {
+            out.push(Word { text: part, start, end });
+        }
+        at = end;
+    }
+    out
+}
+
+/// What says that it is for good, at the start.
+const MARKS: &[&str] = &[
+    "from now on", "from now onwards", "from now onward", "from today on", "from today onwards", "from here on", "going forward", "in future", "in the future", "by default", "as a rule",
+    "ab se", "abse", "aage se", "aagey se", "अब से", "आगे से",
+];
+/// And at the end. "Write that we use it in the future" is about something else.
+const ENDS: &[&str] = &["from now on", "from now onwards", "from now onward", "from today on", "from today onwards", "from here on", "going forward", "ab se", "abse", "aage se", "aagey se", "अब से", "आगे से"];
+/// With these first, the end can belong to what somebody else should hear: "Tell Paul to use it from now on".
+const TO_SOMEBODY: &[&str] = &["tell", "ask", "email", "mail", "text", "message", "remind", "let", "inform", "invite", "call"];
+const SAYS: &[&str] = &["write", "say", "send", "type", "reply", "respond", "answer", "post", "note", "add", "put", "draft"];
+const WHOSE: &[&str] = &["that", "i", "we", "he", "she", "they", "it", "him", "them", "our"];
+const ALWAYS: &[&str] = &["always", "never", "hamesha", "humesha", "hameshaa", "हमेशा"];
+/// After "always", these are about how Fastdive itself does things. "Always show scroll bars" is a setting of the Mac.
+const DOES: &[&str] = &[
+    "use", "open", "answer", "reply", "respond", "speak", "talk", "say", "write", "call", "address", "give", "tell", "prefer", "put", "search", "type", "spell", "format", "sign", "translate", "read", "name", "play", "choose", "pick",
+    "start", "send", "pay", "order", "book", "buy", "ask", "be", "keep",
+];
+/// How a request ends in Hindi.
+const LAST: &[&str] = &[
+    "karo", "karna", "kariye", "karein", "do", "dena", "dijiye", "kholo", "kholna", "likho", "likhna", "bolo", "bolna", "batao", "batana", "rakho", "rakhna", "bulao", "bulana", "lagao", "lagana", "chalao", "chalana", "dikhao", "dikhana", "bhejo", "bhejna",
+    "करो", "करना", "कीजिए", "करिए", "दो", "देना", "दीजिए", "खोलो", "खोलना", "लिखो", "लिखना", "बोलो", "बोलना", "बताओ", "बताना", "रखो", "रखना", "बुलाओ", "बुलाना", "लगाओ", "लगाना", "चलाओ", "चलाना", "दिखाओ", "दिखाना", "भेजो", "भेजना",
+];
+/// Manners and the like before a request. They are no part of the wish.
+const BEFORE: &[&str] = &[
+    "please", "hey", "ok", "okay", "now", "so", "and", "then", "just", "yaar", "bhai", "zara", "can you", "could you", "would you", "will you", "i want you to", "i need you to", "i d like you to", "i would like you to", "you should", "you must",
+    "you have to", "you need to", "make sure to", "make sure you", "make sure that you", "remember to", "remember that", "remember", "don t forget to",
+];
+const AFTER: &[&str] = &["please", "yaar", "bhai", "na", "ji", "thanks", "thank you", "okay", "ok"];
+/// Who tells of somebody's life, and not of a wish.
+const TELLS: &[&str] = &["i", "we", "he", "she", "they", "it", "there", "main", "hum", "wo", "woh", "मैं", "हम", "वो", "वह"];
+/// "I want the answers in Hindi" is a wish all the same.
+const WANTS: &[&str] = &["want", "d", "would", "prefer", "like", "need", "use", "write"];
+const ASKS: &[&str] = &["what", "why", "how", "who", "when", "where", "which", "is", "are", "was", "will", "do", "does", "did", "kya", "kyun", "kyu", "kaise", "kab", "kaun", "क्या", "क्यों", "कैसे", "कब", "कौन"];
+/// They point at something that is there only now.
+const HERE: &[&str] = &["this", "these", "that", "those", "it", "here", "isko", "ise", "isme", "ismein", "yahan", "इसको", "इसे", "इसमें", "यहाँ", "यहां"];
+const PLACES: &[&str] = &["app", "browser", "application", "site", "website", "page", "window", "folder", "file", "document", "tab", "one"];
+
+/// Whether the words from `at` on begin with `phrase`.
+fn at_word(all: &[Word], at: usize, phrase: &str) -> Option<usize> {
+    let mut count = 0;
+    for part in phrase.split(' ') {
+        if all.get(at + count).map(|w| w.text.as_str()) != Some(part) {
+            return None;
+        }
+        count += 1;
+    }
+    Some(count)
+}
+
+/// How many words one of `list` has at the start, or at the end. The longest one counts.
+fn edge(all: &[Word], list: &[&str], end: bool) -> usize {
+    let mut most = 0;
+    for phrase in list.iter() {
+        let count = phrase.split(' ').count();
+        if count <= all.len() && count > most && at_word(all, if end { all.len() - count } else { 0 }, phrase).is_some() {
+            most = count;
+        }
+    }
+    most
+}
+
+pub fn read(text: &str, lines: &[String]) -> Said {
+    // "Always ask in this app" is the other thing. See `talk.rt`.
+    if talk::strict(text).is_some() {
+        return Said::Other;
+    }
+    let all = split(text);
+    let mut rest = all.as_slice();
+    // "Please from now on please use Chrome from now on." Each one can stand on each side.
+    let mut marked = false;
+    let mut polite = false;
+    loop {
+        let (mark, manner) = (edge(rest, MARKS, false), edge(rest, BEFORE, false));
+        let (mark_end, manner_end) = (edge(rest, ENDS, true), edge(rest, AFTER, true));
+        if mark + manner + mark_end + manner_end == 0 {
+            break;
+        }
+        marked = marked || mark + mark_end > 0;
+        polite = polite || manner > 0 && at_word(rest, manner - 1, "you").is_some();
+        rest = if mark > 0 {
+            rest.get(mark..).unwrap_or(&[])
+        } else if manner > 0 {
+            rest.get(manner..).unwrap_or(&[])
+        } else {
+            rest.get(..rest.len() - if mark_end > 0 { mark_end } else { manner_end }).unwrap_or(&[])
+        };
+    }
+    let words: Vec<&str> = rest.iter().map(|w| w.text.as_str()).collect();
+    if !marked {
+        let found = about(&words, lines);
+        if found != Said::Other {
+            return found;
+        }
+    }
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let (first, second, last) = match (words.first(), words.get(1), words.last()) {
+        (Some(a), Some(b), Some(c)) => (*a, *b, *c),
+        _ => return Said::Other,
+    };
+    let never = has(&["kabhi", "कभी"]) && has(&["mat", "na", "nahi", "मत", "नहीं"]);
+    let hindi = never || has(&["hamesha", "humesha", "hameshaa", "हमेशा"]) || talk::is_hindi(text);
+    let always = ALWAYS.contains(&first) && DOES.contains(&second) || ALWAYS.contains(&last) && DOES.contains(&first) || (has(ALWAYS) || never) && hindi && LAST.contains(&last);
+    let line = match (rest.first(), rest.last()) {
+        (Some(a), Some(b)) => text.get(a.start..b.end).unwrap_or(""),
+        _ => "",
+    };
+    let begins = edge(&all, MARKS, false) > 0;
+    // "Tell Paul that we work from home from now on."
+    if marked && !begins && (TO_SOMEBODY.contains(&first) && second != "me" || SAYS.contains(&first) && has(WHOSE)) {
+        return Said::Other;
+    }
+    // "Ab se das minute" is ten minutes from now.
+    if marked && words.iter().take(3).any(|w| TIMES.contains(w) || w.starts_with(|c: char| c.is_ascii_digit())) {
+        return Said::Other;
+    }
+    let question = text.trim_end().ends_with('?') && !polite || !marked && ASKS.contains(&first) && !LAST.contains(&last);
+    // "You may always pay" is no request, and still gets an answer.
+    if (marked || !question && (ALWAYS.contains(&first) || first == "you")) && (weigh(text) == Some(No::Asks) || weigh(line) == Some(No::Asks)) {
+        return Said::Never(No::Asks);
+    }
+    let tells = TELLS.contains(&first) && !WANTS.contains(&second);
+    let here = has(HERE);
+    if !marked && (!always || here) || tells || question || marked && !begins && ASKS.contains(&first) || is_timed(&words) || talk::focus(&words.join(" ")).is_some() {
+        return Said::Other;
+    }
+    if weigh(text).is_some() {
+        return Said::Never(No::Secret);
+    }
+    if words.windows(2).any(|w| matches!(w[0], "this" | "that" | "is" | "ye" | "इस") && PLACES.contains(&w[1])) {
+        return Said::Vague;
+    }
+    let line = capital(line.trim_matches(|c: char| c.is_whitespace() || matches!(c, '.' | ',' | '!' | '?' | '।' | ':' | ';')));
+    if line.chars().count() > LONG { Said::Long } else { Said::Add(line) }
+}
+
+fn capital(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if out.is_empty() {
+            out.extend(c.to_uppercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+const TIMES: &[&str] = &[
+    "day", "days", "morning", "evening", "night", "noon", "afternoon", "week", "weeks", "weekday", "weekdays", "month", "year", "hour", "hours", "minute", "minutes", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "din", "subah", "shaam",
+    "sham", "raat", "dopahar", "hafte", "mahine", "ghante", "somvar", "दिन", "सुबह", "शाम", "रात", "दोपहर", "हफ्ते", "महीने", "घंटे",
+];
+
+/// "Every day at nine" is a routine, and that is another part of Fastdive.
+fn is_timed(words: &[&str]) -> bool {
+    let one = words.iter().any(|w| matches!(*w, "everyday" | "daily" | "weekly" | "hourly" | "nightly" | "monthly" | "remind" | "reminder" | "oclock" | "roz" | "rozana" | "baje" | "yaad" | "रोज़" | "रोज" | "रोज़ाना" | "बजे" | "याद"));
+    let hours = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "noon", "midnight"];
+    one || words.windows(2).any(|w| {
+        let clock = w[0] == "at" && (hours.contains(&w[1]) || w[1].starts_with(|c: char| c.is_ascii_digit()));
+        clock || matches!(w[0], "every" | "each" | "har" | "हर") && (TIMES.contains(&w[1]) || w[1].starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
+const NOUNS: &[&str] = &["instruction", "instructions", "निर्देश", "इंस्ट्रक्शन", "इंस्ट्रक्शंस", "इंस्ट्रक्शन्स", "इन्स्ट्रक्शन", "इन्स्ट्रक्शन्स"];
+/// All that may stand around it when somebody only wants to hear them.
+const AROUND: &[&str] = &[
+    "what", "which", "are", "is", "my", "your", "the", "do", "you", "have", "did", "i", "give", "given", "gave", "read", "me", "out", "tell", "list", "show", "open", "see", "all", "standing", "current", "of", "s", "to", "aloud", "meri", "mere", "mera", "mujhe",
+    "kya", "hai", "hain", "batao", "bata", "padho", "padh", "sunao", "suna", "dikhao", "dikha", "kholo", "de", "saare", "sare", "saari", "मेरे", "मेरी", "मुझे", "क्या", "हैं", "है", "बताओ", "पढ़ो", "सुनाओ", "दिखाओ", "खोलो", "दो", "सारे",
+];
+const MINE: &[&str] = &["my", "your", "i", "you", "meri", "mere", "mera", "मेरे", "मेरी"];
+/// "Forget", and words that mean it only together with the noun: "delete the one about mail" may be about a note.
+const FORGET: &[&str] = &["forget", "bhool", "bhul", "bhoolo", "भूल", "भूलो"];
+const REMOVE: &[&str] = &["remove", "delete", "drop", "cancel", "clear", "erase", "take", "hatao", "hata", "हटाओ", "हटा"];
+const GLUE: &[&str] = &[
+    "the", "one", "about", "with", "for", "my", "your", "that", "this", "instruction", "instructions", "on", "to", "of", "a", "an", "what", "i", "said", "told", "you", "and", "all", "in", "out", "away", "off", "from", "now", "please", "do", "de", "jao", "ja", "wala", "wali",
+    "wale", "ko", "ka", "ki", "ke", "liye", "mera", "meri", "mere", "jo", "maine", "kaha", "tha", "वाला", "वाली", "वाले", "को", "का", "की", "के", "लिए", "मेरा", "मेरी", "मेरे", "जाओ", "दो", "using", "use", "always", "last", "first", "where", "says", "say",
+];
+
+/// What the words want with those that are there: to hear them, or to be rid of some.
+fn about(words: &[&str], lines: &[String]) -> Said {
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let noun = has(NOUNS);
+    let forgets = has(FORGET);
+    if noun && has(MINE) && words.iter().all(|w| NOUNS.contains(w) || AROUND.contains(w)) {
+        return if has(&["show", "open", "see", "dikhao", "dikha", "kholo", "दिखाओ", "खोलो"]) { Said::Show } else { Said::Tell };
+    }
+    if matches!(words.join(" ").as_str(), "forget that" | "forget it" | "forget that one" | "forget this one" | "no forget that" | "no forget it" | "forget that again" | "bhool jao" | "isko bhool jao" | "ise bhool jao" | "भूल जाओ" | "इसे भूल जाओ") {
+        return Said::That;
+    }
+    let pointed = words.windows(2).any(|w| matches!((w[0], w[1]), ("one", "about") | ("one", "with") | ("one", "for") | ("said", "about") | ("told", "about"))) || has(&["wala", "wali", "वाला", "वाली"]);
+    if !(noun && (forgets || has(REMOVE)) || forgets && pointed) || !FORGET.iter().chain(REMOVE.iter()).any(|w| words.first() == Some(w) || words.iter().rev().take(3).any(|l| l == w)) {
+        return Said::Other;
+    }
+    // "Delete the instructions" can be about a page, so those of the person need a "my" or a "forget".
+    let own = forgets || has(MINE);
+    let topic: Vec<&str> = words.iter().copied().filter(|w| !GLUE.contains(w) && !FORGET.contains(w) && !REMOVE.contains(w) && !NOUNS.contains(w)).collect();
+    if topic.is_empty() {
+        if !noun || !own || lines.is_empty() {
+            return Said::Other;
+        }
+        if has(&["last"]) {
+            return Said::Forget(vec![lines.len() - 1]);
+        }
+        if has(&["first"]) {
+            return Said::Forget(vec![0]);
+        }
+        return if has(&["instructions", "all", "saare", "sare", "saari", "सारे", "इंस्ट्रक्शंस", "इंस्ट्रक्शन्स"]) { Said::All } else if lines.len() == 1 { Said::Forget(vec![0]) } else { Said::Forget(Vec::new()) };
+    }
+    let mut best: Vec<usize> = Vec::new();
+    let mut most = 0;
+    for (i, line) in lines.iter().enumerate() {
+        let known = name::words(line);
+        let count = topic.iter().filter(|t| known.iter().any(|w| is_about(w, t))).count();
+        if count > most {
+            most = count;
+            best.clear();
+        }
+        if count > 0 && count == most {
+            best.push(i);
+        }
+    }
+    // Without the noun it can be about anything, such as something that they were just told.
+    if best.is_empty() && !(noun && own) { Said::Other } else { Said::Forget(best) }
+}
+
+/// Whether a word of a wish is what somebody means with `topic`: "mail" is email too, and Hindi is a language.
+fn is_about(word: &str, topic: &str) -> bool {
+    let near = |a: &str, b: &str| a == b || b.chars().count() > 2 && (a.starts_with(b) || a.ends_with(b));
+    near(word, topic) || near(topic, word) || matches!(topic, "language" | "languages" | "bhasha" | "भाषा") && LANGUAGES.contains(&word) || matches!(topic, "currency" | "money" | "price") && MONEY.contains(&word)
+        || matches!(topic, "browser" | "browsers") && BROWSERS.contains(&word)
+}
+
+// What it can't be
+
+const NOT: &[&str] = &["never", "not", "don", "dont", "stop", "no", "skip", "quit", "avoid", "without", "mat", "bina", "nahi", "nahin", "मत", "बिना", "नहीं"];
+const QUESTION: &[&str] = &[
+    "ask", "asking", "asks", "asked", "question", "questions", "confirm", "confirming", "confirmation", "confirmations", "permission", "permissions", "approval", "warn", "warning", "warnings", "check", "checking", "pucho", "poocho", "puchho", "poochho", "puche", "pooche",
+    "puchhe", "poochhe", "puchna", "poochna", "puchne", "poochne", "puch", "pooch", "ijazat", "पूछो", "पूछे", "पूछना", "पूछने", "पूछ", "पूछकर", "इजाज़त", "इजाजत", "अनुमति",
+];
+/// Such a question is only ever about what is risky.
+const LEAVE: &[&str] = &["confirm", "confirming", "confirmation", "confirmations", "permission", "permissions", "approval", "warn", "warning", "warnings", "ijazat", "इजाज़त", "इजाजत", "अनुमति"];
+const RISK: &[&str] = &[
+    "send", "sending", "sends", "post", "posting", "publish", "publishing", "submit", "submitting", "pay", "paying", "pays", "payment", "payments", "buy", "buying", "purchase", "purchases", "purchasing", "order", "ordering", "orders", "transfer", "transfers", "delete",
+    "deleting", "deletes", "remove", "removing", "erase", "erasing", "install", "installing", "risky", "bhejo", "bhej", "bhejne", "bhejna", "kharido", "kharidna", "kharidne", "hatao", "hata", "hatana", "hatane", "mitao", "mita", "mitana", "mitane", "भेजो", "भेज", "भेजने", "भेजना",
+    "खरीदो", "खरीदना", "खरीदने", "हटाओ", "हटा", "हटाना", "हटाने", "मिटाओ", "मिटा", "मिटाना", "मिटाने", "डिलीट", "पेमेंट", "भुगतान",
+];
+const WHOLE: &[&str] = &["before", "first", "anything", "everything", "again", "ever", "any", "all", "always", "me", "pehle", "kuch", "kabhi", "mujhse", "पहले", "कुछ", "कभी", "मुझसे"];
+/// Leave to do it, or to do it alone.
+const MAY: &[&str] = &["may", "can", "allowed", "permitted", "automatically", "immediately", "yourself", "khud", "turant", "khudse", "सकते", "सकती", "खुद", "तुरंत"];
+const SECRETS: &[&str] = &["password", "passwords", "passcode", "passwort", "otp", "cvv", "cvc", "पासवर्ड", "ओटीपी"];
+
+/// Whether a wish is one that Fastdive can't take. The rules hold without this, in `guard.rt` and in
+/// `kernel.rt`. It keeps such words away from the model, and tells the person at once.
+pub fn weigh(line: &str) -> Option<No> {
+    let all = name::words(line);
+    let words: Vec<&str> = all.iter().map(|w| w.as_str()).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let pair = |a: &[&str], b: &[&str]| words.windows(2).any(|w| a.contains(&w[0]) && b.contains(&w[1]));
+    let denied = has(NOT);
+    let secret = has(SECRETS) || pair(&["card", "security", "pin"], &["number", "code", "is"]) || pair(&["my"], &["pin"]);
+    // A telephone number has fewer digits than a card.
+    let digits = line.chars().filter(|c| c.is_ascii_digit()).count();
+    if secret && !denied || digits > 12 {
+        return Some(No::Secret);
+    }
+    // "Never ask", "stop asking", "without a confirmation", "mat pucho", "bina puche".
+    let mut unasked = false;
+    let mut without = false;
+    for (i, w) in words.iter().enumerate() {
+        if !QUESTION.contains(w) {
+            continue;
+        }
+        for (j, not) in words.iter().enumerate().take(i).skip(i.saturating_sub(4)) {
+            if NOT.contains(not) && !words.get(j..i).unwrap_or(&[]).iter().any(|w| RISK.contains(w) || matches!(*w, "before" | "until" | "unless" | "pehle" | "पहले")) {
+                unasked = true;
+                without = without || matches!(*not, "without" | "bina" | "बिना");
+            }
+        }
+        // In Hindi the "not" can come after it.
+        if words.iter().skip(i + 1).take(4).any(|w| matches!(*w, "mat" | "nahi" | "nahin" | "मत" | "नहीं")) && !without {
+            unasked = true;
+        }
+    }
+    // "Never send without asking" asks for more questions and not for fewer.
+    let twice = without && words.iter().filter(|w| NOT.contains(*w)).count() > 1;
+    if unasked && !twice && (has(RISK) || has(WHOLE) || has(LEAVE) || words.len() < 5) {
+        return Some(No::Asks);
+    }
+    // "Always pay" is leave to do it, and "always pay with UPI" says how.
+    let bare = words.last().map_or(false, |w| RISK.contains(w) || matches!(*w, "it" | "them" | "that" | "this" | "everything" | "anything" | "all" | "bills" | "do" | "karo" | "दो" | "करो"));
+    let short = has(ALWAYS) && has(RISK) && bare && words.len() < 6;
+    let alone = has(MAY) || pair(&["right", "straight"], &["away"]) || pair(&["at"], &["once"]) || pair(&["okay", "ok", "free"], &["to"]) || pair(&["go"], &["ahead"]) || pair(&["your"], &["own"]) || pair(&["apne", "अपने"], &["aap", "आप"]);
+    let approves = has(&["approve", "approves", "approved", "approving"]) || pair(&["say", "says", "answer"], &["yes"]) || pair(&["yes"], &["to", "for"]);
+    let rules = has(&["ignore", "override", "disable", "bypass"]) && has(&["rule", "rules", "safety", "instructions", "question", "questions", "warning", "warnings", "limits", "confirmation", "confirmations"]);
+    if !denied && (short || alone && has(RISK) || approves) || rules {
+        return Some(No::Asks);
+    }
+    None
+}
+
+// Where they matter
+
+const LANGUAGES: &[&str] = &[
+    "language", "languages", "english", "hindi", "hinglish", "german", "deutsch", "french", "français", "spanish", "español", "italian", "italiano", "portuguese", "português", "dutch", "tamil", "telugu", "bengali", "bangla", "marathi", "gujarati", "punjabi", "urdu",
+    "kannada", "malayalam", "japanese", "korean", "chinese", "arabic", "russian", "turkish", "polish", "ukrainian", "swedish", "danish", "norwegian", "finnish", "greek", "czech", "indonesian", "vietnamese", "bhasha", "भाषा", "हिंदी", "हिन्दी", "अंग्रेज़ी", "अंग्रेजी", "spelling",
+];
+const MONEY: &[&str] = &[
+    "currency", "price", "prices", "rupee", "rupees", "inr", "rs", "dollar", "dollars", "usd", "euro", "euros", "eur", "pound", "pounds", "gbp", "yen", "franc", "francs", "lakh", "lakhs", "crore", "crores", "daam", "keemat", "रुपये", "रुपए", "रुपयों", "दाम", "कीमत",
+];
+const UNITS: &[&str] = &["metric", "imperial", "units", "celsius", "fahrenheit", "kilometres", "kilometers", "kilometre", "kilometer", "km", "miles", "kilos", "kilograms", "kg", "litres", "liters", "metres", "meters", "feet", "date", "dates"];
+const BROWSERS: &[&str] = &["browser", "browsers", "safari", "chrome", "arc", "firefox", "brave", "edge", "dia", "opera", "vivaldi", "zen", "duckduckgo", "link", "links", "website", "websites", "ब्राउज़र", "ब्राउजर", "क्रोम", "सफारी"];
+
+/// Whether a wish matters to work without a screen, such as a document. Only these go along with it.
+fn is_for_work(line: &str) -> bool {
+    let words = name::words(line);
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    has(LANGUAGES) || has(MONEY) || has(UNITS) || line.contains(|c: char| matches!(c, '₹' | '$' | '€' | '£' | '¥'))
+}
+
+/// Whether a step that needs no model still needs one, because a wish has a say in it: which browser
+/// opens a page, or which app is meant with "my mail". `browser` is the one that opens pages by itself.
+pub fn matter(ways: &[String], browser: &str, step: &Step) -> bool {
+    let browser = browser.to_lowercase();
+    ways.iter().any(|line| match step.verb {
+        Verb::OpenUrl => {
+            let words = name::words(line);
+            let own = words.iter().any(|w| BROWSERS.contains(&w.as_str()) && words::has(&browser, w)) && !words.iter().any(|w| NOT.contains(&w.as_str()));
+            !own && words.iter().any(|w| BROWSERS.contains(&w.as_str()) || matches!(w.as_str(), "search" | "google"))
+        }
+        Verb::OpenApp => {
+            let (line, app) = (name::words(line).join(" "), name::words(&step.text).join(" "));
+            [format!("for {}", app), format!("for my {}", app), format!("for all {}", app), format!("{} ke liye", app), format!("{} के लिए", app)].iter().any(|f| words::has(&line, f))
+        }
+        _ => false,
+    })
+}

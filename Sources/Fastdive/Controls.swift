@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class Controls: NSObject, NSWindowDelegate {
     enum Pane: String, CaseIterable, Identifiable {
-        case brain, voice, listening, safety, features, phone, permissions, about
+        case brain, voice, listening, ways, safety, features, phone, permissions, about
         var id: String { rawValue }
 
         var name: String {
@@ -15,6 +15,7 @@ final class Controls: NSObject, NSWindowDelegate {
             case .brain: "Thinks With"
             case .voice: "Voice"
             case .listening: "Listening"
+            case .ways: "Your Instructions"
             case .safety: "Safety"
             case .features: "Features"
             case .phone: "Phone Line"
@@ -28,6 +29,7 @@ final class Controls: NSObject, NSWindowDelegate {
             case .brain: "brain"
             case .voice: "waveform"
             case .listening: "ear"
+            case .ways: "text.quote"
             case .safety: "hand.raised"
             case .features: "square.grid.2x2"
             case .phone: "phone"
@@ -40,6 +42,7 @@ final class Controls: NSObject, NSWindowDelegate {
         var line: String {
             switch self {
             case .listening: "Your words become text on this Mac. The sound goes nowhere else, and isn’t kept."
+            case .ways: "How you want things done, in your own words. Such as “My browser is Arc” or “Prices in rupees”."
             case .safety: "What it does by itself, and what it sees."
             case .features: "What else it can do. Most of it works by voice too."
             case .phone: "Text or FaceTime Fastdive from your phone. It does the work on this Mac."
@@ -182,6 +185,7 @@ struct ControlsView: View {
                     case .brain: BrainPane(dive: dive, setup: setup)
                     case .voice: VoicePane(dive: dive)
                     case .listening: ListeningPane(dive: dive)
+                    case .ways: if let ways = features.lazy.compactMap({ $0 as? Ways }).first { WaysPane(ways: ways, draft: ways.draft) }
                     case .safety: SafetyPane(dive: dive, features: features)
                     case .features: FeaturesPane(features: features)
                     case .phone: PhonePane(phone: phone, open: openPhone)

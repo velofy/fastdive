@@ -18,11 +18,21 @@ final class Trial: Session {
     ]]
     /// What it finds on another display.
     var other: [String: Any] = [:]
+    /// Where the person's pointer is, if they have used it.
+    var pointer: CGPoint?
+    /// Where they pointed for the last look. Nil is a look that is not about that.
+    var pointed: [Finger.Point]?
+    /// The person has pressed a key or a button since the last step.
+    var touched = false
     /// The lines that went to Claude, and the steps that ran.
     private(set) var sent: [[String: Any]] = []
     private(set) var steps: [String] = []
+    /// How each session began.
+    private(set) var began: [[String]] = []
     /// Steps end only when `go` says so.
     var slow = false
+    /// Changes the screen as a step does.
+    var onStep: ((Command) -> Void)?
     private var waiting: [() -> Void] = []
 
     func here(_ node: Int?) -> [String: Any] {
@@ -34,6 +44,7 @@ final class Trial: Session {
 
     func run(_ c: Command) async -> String? {
         steps.append(c.label ?? "")
+        onStep?(c)
         if slow { await withCheckedContinuation { then in waiting.append { then.resume() } } }
         return nil
     }
@@ -47,6 +58,7 @@ final class Trial: Session {
     // MARK: Claude
 
     func start(arguments: [String], environment: [String: String]) {
+        began.append(arguments)
         say(#"{"type":"control_response","response":{"subtype":"success","request_id":"start"}}"#)
     }
 
