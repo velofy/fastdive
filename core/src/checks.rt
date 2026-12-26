@@ -146,6 +146,13 @@ pub fn run() -> Vec<&'static str> {
     check(this_can_mean_the_screen_before(), "\"this\" can mean the screen before");
     check(early_steps_keep_to_what_was_said_before(), "early steps keep to what was said before");
     check(only_some_may_begin_early(), "only some may begin early");
+    check(leaving_always_ends(), "leaving always ends");
+    check(it_never_seems_dead(), "it never seems dead");
+    check(a_failure_said_is_not_forgotten(), "a failure that was said is not forgotten");
+    check(a_wait_proves_nothing(), "a wait proves nothing");
+    check(what_was_said_is_done(), "what was said is done");
+    check(an_undo_knows_what_after_a_break(), "an undo knows what after a break");
+    check(once_is_no_wish(), "once is no wish");
     check(what_ran_early_is_no_promise(), "what ran early is no promise");
     check(a_new_session_knows_what_ran_early(), "a new session knows what ran early");
     check(stop_ends_what_began_early(), "stop ends what began early");
@@ -1095,8 +1102,9 @@ fn stop_forgets_the_work() -> bool {
     p.event("{\"type\":\"stop\",\"talk\":true}");
     p.event("{\"type\":\"ask\",\"text\":\"stop\"}");
     let stopped = p.last("stopped");
+    let before = p.lines.len();
     p.event("{\"type\":\"resume\"}");
-    stopped && p.last("stopped")
+    stopped && p.last("done") && p.lines.len() == before
 }
 
 fn a_guess_keeps_the_work() -> bool {
@@ -4582,4 +4590,225 @@ fn a_new_session_knows_what_ran_early() -> bool {
     s.p.line(UP);
     s.p.screen(CHAT, NODES);
     sent(&s.p).contains("Done for it: Open Safari, Open https://github.com.") && s.p.times("step") == 2
+}
+
+/// The person calls it while its closing words stand there, and leaves again. The app waits for an end.
+fn leaving_always_ends() -> bool {
+    let mut p = pressed("{\"do\":\"click\",\"id\":2}", 1, &page("Not saved yet", &[]));
+    p.stays(CUSTOMER, &page("Not saved yet", &[]));
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    let before = p.done.len();
+    p.event("{\"type\":\"resume\"}");
+    let ends = p.done.len() > before && p.last("done");
+    // At work, with the start of something else. The app says that they were in the middle of it.
+    let mut q = at_work("write a list");
+    q.event("{\"type\":\"stop\",\"talk\":true}");
+    q.event("{\"type\":\"guess\",\"text\":\"undo that\"}");
+    q.event("{\"type\":\"stop\",\"talk\":true}");
+    q.event("{\"type\":\"resume\"}");
+    q.screen(NOTES, NODES);
+    // And after that, everything works as always.
+    p.event("{\"type\":\"ask\",\"text\":\"what is this\"}");
+    p.screen(NOTES, NODES);
+    ends && sent(&q).ends_with("Request: write a list") && sent(&p).ends_with("Request: what is this")
+}
+
+fn a_failure_said_is_not_forgotten() -> bool {
+    let missing = page("An email address is missing", &[]);
+    let mut p = pressed("{\"do\":\"click\",\"id\":2}", 1, &page("Not saved yet", &[]));
+    p.stays(CUSTOMER, &missing);
+    p.event("{\"type\":\"stop\",\"talk\":true}");
+    p.event("{\"type\":\"ask\",\"text\":\"what time is it\"}");
+    p.screen(CUSTOMER, &missing);
+    sent(&p).contains("still working")
+}
+
+fn a_wait_proves_nothing() -> bool {
+    let mut p = Play::new("wait for the export", "");
+    p.screen(CUSTOMER, &page("Exporting 40%", &[]));
+    p.call("act", "{\"steps\":[{\"do\":\"wait\"}],\"say\":\"The export is done.\"}");
+    p.line(WRITTEN);
+    p.here(CUSTOMER, "");
+    p.ok();
+    p.stays(CUSTOMER, &page("Exporting 60%", &[]));
+    p.aloud().is_empty()
+}
+
+/// The connection breaks right after the closing words, so the work does not begin again.
+fn what_was_said_is_done() -> bool {
+    let mut p = pressed("{\"do\":\"click\",\"id\":2}", 1, &page("Not saved yet", &[]));
+    p.stays(CUSTOMER, &page("Saved", &[]));
+    let said = !p.aloud().is_empty();
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    said && p.times("done") == 1 && p.times("begin") == 1
+}
+
+fn an_undo_knows_what_after_a_break() -> bool {
+    let mut p = does("press New Note", NOTES, NODES, "{\"do\":\"click\",\"id\":1}", 1, NODES);
+    undoes(&mut p, "undo that", STILL);
+    for _ in 0..4 {
+        if p.last("see") {
+            p.screen(NOTES, NODES);
+        }
+    }
+    let first = sent(&p).contains("The user wants it taken back.");
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    p.line(UP);
+    p.screen(NOTES, NODES);
+    first && sent(&p).contains("in a new session") && sent(&p).contains("The user wants it taken back.")
+}
+
+fn once_is_no_wish() -> bool {
+    let other = |text: &str| ways::read(text, &[]) == ways::Said::Other;
+    other("you can send it now") && other("yeh file hamesha ke liye delete kar do") && other("इसे हमेशा के लिए हटा दो") && ways::read("you may always pay", &[]) != ways::Said::Other
+}
+
+/// An app and a session that answer everything, in an order that nobody plans.
+struct Storm {
+    p: Play,
+    seed: u64,
+    /// How much of what the engine wanted is answered.
+    seen: usize,
+    asked: usize,
+}
+
+impl Storm {
+    fn new(seed: u64) -> Storm {
+        let mut p = Play::new("write a list", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}");
+        Storm { p, seed, seen: 0, asked: 0 }
+    }
+
+    fn pick(&mut self, count: u64) -> u64 {
+        self.seed = self.seed * 48271 % 2147483647;
+        self.seed / 7 % count
+    }
+
+    fn event(&mut self, source: &str) {
+        let before = self.p.lines.len();
+        let spawns = self.p.times("spawn");
+        self.p.event(source);
+        self.renews(before, spawns);
+    }
+
+    /// A new session knows nothing of what the old one was asked.
+    fn renews(&mut self, before: usize, spawns: usize) {
+        if self.p.times("spawn") > spawns {
+            self.asked = before;
+        }
+    }
+
+    /// The app answers the oldest thing that waits. Whether there was one.
+    fn answers(&mut self, ok: bool) -> bool {
+        while let Some(v) = self.p.done.get(self.seen) {
+            let (what, n) = (String::from(v.get("do").str()), v.get("n").uint().unwrap_or(0));
+            self.seen += 1;
+            let event = match what.as_str() {
+                "see" => format!("{{\"type\":\"screen\",\"n\":{},{},\"w\":1000,\"h\":800,\"pw\":500,\"nodes\":{}}}", n, NOTES, NODES),
+                "peek" => format!("{{\"type\":\"peeked\",\"n\":{}}}", n),
+                "where" => format!("{{\"type\":\"here\",\"n\":{},{}}}", n, NOTES),
+                "step" => format!("{{\"type\":\"step\",\"n\":{},\"ok\":{},\"why\":\"no\"}}", n, ok),
+                "ask" => format!("{{\"type\":\"answer\",\"n\":{},\"yes\":{}}}", n, ok),
+                "tool" => format!("{{\"type\":\"tool\",\"n\":{},\"ok\":{},\"text\":\"started\"}}", n, ok),
+                "spawn" => {
+                    self.p.line(UP);
+                    return true;
+                }
+                _ => continue,
+            };
+            self.event(&event);
+            return true;
+        }
+        false
+    }
+
+    /// The session ends the oldest turn that it was asked for.
+    fn ends(&mut self, text: &str) -> bool {
+        while let Some(v) = self.p.lines.get(self.asked) {
+            self.asked += 1;
+            if v.get("type").str() == "user" {
+                let before = self.p.lines.len();
+                let spawns = self.p.times("spawn");
+                self.p.ends(text);
+                self.renews(before, spawns);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn blows(&mut self) {
+        const WORDS: &[&str] = &["undo that", "open Safari and write milk", "stop", "volume up", "what is this", "click New Note", "open Notes"];
+        let words = WORDS.get(self.pick(7) as usize).copied().unwrap_or("");
+        let open = self.pick(3) == 0;
+        match self.pick(20) {
+            0 | 1 | 2 | 3 | 4 | 5 => {
+                let ok = self.pick(5) > 0;
+                self.answers(ok);
+            }
+            6 => self.p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"milk\"}],\"say\":\"Made a note.\"}"),
+            7 => self.p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":5}]}"),
+            8 => self.p.call("look", "{}"),
+            9 => self.p.call("job", "{\"do\":\"start\",\"name\":\"Tea\",\"task\":\"research tea\"}"),
+            10 => {
+                self.ends(if open { "aside" } else { "It is done." });
+            }
+            11 | 12 => self.event("{\"type\":\"stop\",\"talk\":true}"),
+            13 => self.event("{\"type\":\"resume\"}"),
+            14 => self.event("{\"type\":\"stop\"}"),
+            15 => {
+                self.event("{\"type\":\"closed\",\"why\":\"\"}");
+            }
+            16 => self.event(&format!("{{\"type\":\"guess\",\"text\":\"{}\",\"open\":{}}}", words, open)),
+            17 => self.event(&format!("{{\"type\":\"ask\",\"text\":\"{}\",\"open\":{},\"untouched\":true}}", words, open)),
+            18 => self.event(&format!("{{\"type\":\"listen\",\"more\":{}}}", open)),
+            _ => {
+                let still = self.pick(2) == 0;
+                self.event(&format!("{{\"type\":\"heard\",\"text\":\"{}\",\"early\":true,\"read\":true,\"still\":{}}}", words, still));
+            }
+        }
+    }
+
+    /// All that waits is answered, as an app and a session do in the end.
+    fn calms(&mut self) -> bool {
+        for _ in 0..80 {
+            if !self.answers(true) && !self.ends("It is done.") {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Whatever came before, in whatever order: the person who leaves gets an end, and the next request is
+/// heard, done and over.
+fn it_never_seems_dead() -> bool {
+    for seed in 1..1500 {
+        let mut s = Storm::new(seed * 7919);
+        for _ in 0..(8 + seed % 30) {
+            s.blows();
+        }
+        if !s.calms() {
+            return false;
+        }
+        // They call it and say nothing, so the app goes on, and waits for an end.
+        s.event("{\"type\":\"listen\"}");
+        s.event("{\"type\":\"stop\",\"talk\":true}");
+        let before = s.p.done.len();
+        s.event("{\"type\":\"resume\"}");
+        let calm = s.calms();
+        let ends = s.p.done.iter().skip(before).any(|v| matches!(v.get("do").str(), "done" | "aside" | "stopped" | "offline"));
+        // And then they ask for something.
+        s.event("{\"type\":\"listen\"}");
+        let (told, over) = (s.p.lines.len(), s.p.done.len());
+        s.event("{\"type\":\"ask\",\"text\":\"what is on the list\"}");
+        let quiet = s.calms();
+        let heard = s.p.lines.iter().skip(told).any(|v| json::write(v).contains("Request: what is on the list"));
+        let done = s.p.done.iter().skip(over).any(|v| matches!(v.get("do").str(), "done" | "offline"));
+        if !(calm && ends && quiet && heard && done) {
+            println!("it seems dead after {}: {} {} {} {} {}", seed, calm, ends, quiet, heard, done);
+            return false;
+        }
+    }
+    true
 }

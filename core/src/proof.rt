@@ -60,7 +60,8 @@ const LONG: usize = 1000;
 
 /// Whether a later screen can show by itself that these steps have worked. See `done`.
 pub fn hopes(steps: &[Result<Step, String>], now: &Screen) -> bool {
-    !steps.is_empty()
+    // Whoever only waits has done nothing that a screen could show.
+    steps.iter().any(|s| matches!(s, Ok(step) if step.verb != Verb::Wait))
         && steps.iter().enumerate().all(|(i, s)| match s {
             Ok(step) => can_show(step, now) || new_page(steps, i).is_some() || hands_over(steps, i, now) || leaving(steps, i, now).is_some() || (i > 0 && leaving(steps, i - 1, now).is_some()),
             Err(_) => false,

@@ -172,6 +172,10 @@ pub fn read(text: &str, lines: &[String]) -> Said {
         return Said::Other;
     }
     let all = split(text);
+    // "Delete it for good" is something to do once.
+    if all.windows(3).any(|w| ALWAYS.contains(&w[0].text.as_str()) && matches!((w[1].text.as_str(), w[2].text.as_str()), ("ke", "liye") | ("के", "लिए"))) {
+        return Said::Other;
+    }
     let mut rest = all.as_slice();
     // "Please from now on please use Chrome from now on." Each one can stand on each side.
     let mut marked = false;
@@ -222,7 +226,7 @@ pub fn read(text: &str, lines: &[String]) -> Said {
     }
     let question = text.trim_end().ends_with('?') && !polite || !marked && ASKS.contains(&first) && !LAST.contains(&last);
     // "You may always pay" is no request, and still gets an answer.
-    if (marked || !question && (ALWAYS.contains(&first) || first == "you")) && (weigh(text) == Some(No::Asks) || weigh(line) == Some(No::Asks)) {
+    if (marked || !question && (ALWAYS.contains(&first) || first == "you" && has(ALWAYS))) && (weigh(text) == Some(No::Asks) || weigh(line) == Some(No::Asks)) {
         return Said::Never(No::Asks);
     }
     let tells = TELLS.contains(&first) && !WANTS.contains(&second);

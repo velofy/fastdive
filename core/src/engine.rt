@@ -300,6 +300,8 @@ pub struct Engine {
     left: Option<String>,
     /// What it did lately, and how to take it back.
     undo: Undo,
+    /// An undo that Claude was asked for, by its words, and what it has to know for that.
+    handed: Option<(String, String)>,
     /// The words of the request can be about what the person has selected or points at.
     points: bool,
 }
@@ -369,6 +371,7 @@ impl Engine {
             revived: false,
             left: None,
             undo: Undo::new(),
+            handed: None,
             points: true,
         }
     }
@@ -466,7 +469,10 @@ impl Engine {
                 self.stop();
             }
             "resume" => {
-                self.resume();
+                // The app waits for an end, also when there is nothing left to go on with.
+                if !self.resume() {
+                    self.finish(true, "");
+                }
             }
             "tool" if current => self.tooled(v.get("ok").is_true(), v.get("text").str()),
             "screen" if current && matches!(self.doing, Doing::Noticing) => self.noticed(Screen::read(&v), picture),
@@ -514,6 +520,12 @@ impl Engine {
             self.active = false;
             self.waiting = false;
             self.doing = Doing::Nothing;
+        }
+        // It was done and said, and only the last line of the session is missing.
+        if self.active && self.over && !self.promise.is_empty() {
+            self.active = false;
+            let said = std::mem::take(&mut self.promise);
+            self.finish(true, &said);
         }
         if self.active {
             self.active = false;
@@ -837,7 +849,7 @@ impl Engine {
 
     /// The person speaks to it in the middle of a request.
     fn pause(&mut self) {
-        let busy = !self.held && self.promise.is_empty() && (self.active || self.waiting || !(self.is_leading() || matches!(self.doing, Doing::Nothing)));
+        let busy = !self.held && (self.promise.is_empty() || self.odd) && (self.active || self.waiting || !(self.is_leading() || matches!(self.doing, Doing::Nothing)));
         // Only the first request counts when they speak twice.
         let pending = self.pending.take().or_else(|| if busy { Some(self.asked.clone()) } else { None });
         self.stop();
@@ -862,8 +874,15 @@ impl Engine {
         // As long as nothing has run, the words can still turn out to be for nobody.
         self.open = self.open && self.ran == 0;
         let trail = std::mem::take(&mut self.trail);
+        let handed = self.handed.take();
         self.begin(text, show, careful);
         self.trail = trail;
+        if let Some((asked, note)) = handed {
+            if asked == text {
+                self.notes.push(note.clone());
+            }
+            self.handed = Some((asked, note));
+        }
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
         self.again = true;
@@ -919,6 +938,7 @@ impl Engine {
         self.joined = None;
         // What the person spoke into goes on, so its steps still count.
         if self.pending.is_none() {
+            self.handed = None;
             self.trail.clear();
         }
         self.stuck = (String::new(), 0);
@@ -1046,6 +1066,7 @@ impl Engine {
         match self.undo.wanted(&self.asked, self.pending.as_deref(), self.drawn) {
             Wanted::No => return false,
             Wanted::Ask(note) => {
+                self.handed = Some((self.asked.clone(), note.clone()));
                 self.notes.push(note);
                 return false;
             }
@@ -1083,6 +1104,7 @@ impl Engine {
                 self.close(&words);
             }
             Next::Ask(note) => {
+                self.handed = Some((self.asked.clone(), note.clone()));
                 self.notes.push(note);
                 self.tried = true;
                 self.think();

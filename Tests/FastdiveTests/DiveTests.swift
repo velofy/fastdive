@@ -324,6 +324,32 @@ struct DiveTests {
         #expect(await soon { mac.requests.count == 2 })
     }
 
+    /// Its closing words stand there, and it is called and left again. The next request still works.
+    @Test func leavingIsNeverTheEndOfIt() async {
+        hear("Fastdive, write a list")
+        #expect(await soon { mac.requests.count == 1 })
+        mac.calls("act", #"{"steps":[{"do":"click","id":1}],"say":"Made a note."}"#)
+        #expect(await soon { dive.words == "Made a note." })
+        dive.voice.began = Date()
+        dive.voice.onWords?("Fastdive")
+        dive.voice.onEnd?("Fastdive")
+        dive.watch.onEscape?()
+        #expect(await soon(5) { dive.phase == .idle })
+        hear("Fastdive, what is on my screen")
+        #expect(await soon { mac.requests.count == 2 })
+    }
+
+    /// The same in the middle of the work, which goes on.
+    @Test func leavingInTheMiddleOfWorkGoesOn() async {
+        await work()
+        dive.voice.began = Date()
+        dive.voice.onWords?("Fastdive, undo that")
+        dive.voice.onPause?("Fastdive, undo that")
+        dive.watch.onEscape?()
+        mac.slow = false
+        #expect(await soon(5) { mac.requests.last?.contains("write a list") == true && mac.requests.count == 2 })
+    }
+
     @Test func nobodyAnswers() async {
         #expect(await dive.ask(.init(title: "Push to main?", patience: 0.1)) == nil)
         #expect(dive.question == nil && dive.open == 0)

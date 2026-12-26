@@ -110,6 +110,8 @@ enum Setting: Equatable {
         if fits("\(does)\(some)(?:slower|more slowly)") { return .faster(-1) }
         if fits("\(works)(?:at |in )?(?:your |the |a )?\(normal)|\(works)normally(?: again)?|normal(?:ly)? kaam karo") { return .pace(.balanced) }
         guard moment != .talking else { return nil }
+        // "Speed it up" is about something else, such as a film.
+        if moment == .called, fits("(?:speed|slow) it (?:up|down)\(bit)") { return nil }
         if fits(quickly) { return .faster(1) }
         if fits(slowly) { return .faster(-1) }
         if fits(normally) { return .pace(.balanced) }

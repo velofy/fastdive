@@ -169,6 +169,12 @@ struct SpokenSettingsTests {
         #expect(Setting.read(text) == nil && Setting.read(text, called: false) == nil && Setting.passing(text) == nil, "\(Talk.shown(text, to: "a"))")
     }
 
+    /// "It" is Fastdive only while that works. Otherwise it is a film, or whatever else goes on.
+    @Test func speedItUpIsAboutWhatGoesOn() {
+        #expect(Setting.read("speed it up") == nil && Setting.passing("speed it up") == .faster(1))
+        #expect(Setting.read("slow it down a bit") == nil && Setting.passing("slow it down a bit") == .faster(-1))
+    }
+
     @Test func thePaceBySayingSo() async {
         #expect(dive.pace == .balanced)
         for (text, pace, words) in [
