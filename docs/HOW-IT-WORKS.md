@@ -145,4 +145,6 @@ Rattle's compiler proves that the engine is memory safe, and that these always h
 - the pointer never leaves the screen
 - a glide of the pointer never takes longer than 180 ms
 
+What a proof can't say is that Fastdive always comes back to you. So `it_never_seems_dead` in `core/src/checks.rt` plays 1,500 random courses: stops, guesses, broken connections and late answers in any order. After each one, whoever leaves gets an end, and the next request is heard and done.
+
 Rattle is a research preview and builds only for x86-64 Linux. The Mac app compiles the same files with Rust, and `core/portable/build.rs` takes the contracts out for it. The proof does not cover that build, the C interface, the Swift parts, or whether the risk rules in `core/src/guard.rt` name every risky button.
