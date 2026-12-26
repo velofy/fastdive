@@ -121,6 +121,17 @@ final class JobsTests {
         #expect(await soon { jobs.all.count == 1 })
     }
 
+    /// The task can go to another company, so only what matters to a document goes along. The question shows it.
+    @Test func aJobKnowsTheLanguage() async throws {
+        let jobs = try jobs(ends("Done."))
+        jobs.wants = { ["Use Apple Mail for email", "Answer me in Hindi", "Prices in rupees", "Call me Captain"] }
+        jobs.wish = { "what does this page say" }
+        _ = try await job(["do": "start", "name": "Page check", "task": "Open https://a.example/"])
+        #expect(await soon { dive.question?.detail == "Open https://a.example/\n\nHow they always want it: Answer me in Hindi; Prices in rupees." })
+        dive.reply(false)
+        #expect(await soon { dive.question == nil })
+    }
+
     @Test func aWholeJob() async throws {
         let jobs = try jobs([
             calls("WebSearch", #"{"query":"flights to Goa"}"#), gets("a"), calls("WebFetch", #"{"url":"https://www.a.example/x","prompt":"p"}"#, id: "b"), gets("b"),

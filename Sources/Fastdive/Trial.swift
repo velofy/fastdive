@@ -21,6 +21,8 @@ final class Trial: Session {
     /// The lines that went to Claude, and the steps that ran.
     private(set) var sent: [[String: Any]] = []
     private(set) var steps: [String] = []
+    /// How each session began.
+    private(set) var began: [[String]] = []
     /// Steps end only when `go` says so.
     var slow = false
     private var waiting: [() -> Void] = []
@@ -47,6 +49,7 @@ final class Trial: Session {
     // MARK: Claude
 
     func start(arguments: [String], environment: [String: String]) {
+        began.append(arguments)
         say(#"{"type":"control_response","response":{"subtype":"success","request_id":"start"}}"#)
     }
 

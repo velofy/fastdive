@@ -9,6 +9,7 @@ use crate::quick;
 use crate::screen::{Screen, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
 use crate::talk;
+use crate::ways;
 use crate::wire::{self, Reader, Reply, Said};
 use crate::words;
 
@@ -18,6 +19,17 @@ const LONG_SESSION: u64 = 80000;
 const LONG_CALL: usize = 4;
 /// How often a session that dies is started again before the person is told.
 const RESTARTS: u32 = 3;
+/// So many requests after a change, a session hears of it again. A long talk lets go of its start.
+const RETELL: u64 = 6;
+/// Most steps of a request that are kept for a session that has to begin anew.
+const TRAIL: usize = 14;
+/// How often the same step may fail, and how many calls may fail in a row, before it gives up.
+const SAME: u32 = 5;
+const MISSES: u32 = 8;
+/// How often a step may leave the screen just as it was, before Claude is told.
+const IDLE: u32 = 4;
+/// What a call says when the person said no. That is no failure.
+const DENIED: &str = "the user said no. Stop here and do not try another way";
 
 /// What comes out of the engine.
 pub enum Out {
@@ -181,6 +193,27 @@ pub struct Engine {
     notes: Vec<String>,
     /// The request that it was at when the person spoke to it. It is not forgotten.
     pending: Option<String>,
+    /// How the person wants things done, and which browser opens pages by itself. See `ways.rt`.
+    ways: Vec<String>,
+    browser: String,
+    /// Those that the session began with, those that it heard of last, and when it hears of them again.
+    taught: Vec<String>,
+    told_ways: Vec<String>,
+    retell: u64,
+    /// The request before this one, when it is not finished and both go on as one.
+    joined: Option<String>,
+    /// The steps of this request that are done, in the words for the person.
+    trail: Vec<String>,
+    /// The step that failed last and how often, all calls that failed, and how many went well after that.
+    stuck: (String, u32),
+    misses: u32,
+    calm: u32,
+    /// A step and the screen that it began with, and how often it began there.
+    idle: (String, u32),
+    /// This request goes on in its second session, and there is no third one for it.
+    revived: bool,
+    /// What a new session should know of the last request.
+    left: Option<String>,
 }
 
 impl Engine {
@@ -230,6 +263,19 @@ impl Engine {
             reads: 0,
             notes: Vec::new(),
             pending: None,
+            ways: Vec::new(),
+            browser: String::new(),
+            taught: Vec::new(),
+            told_ways: Vec::new(),
+            retell: 0,
+            joined: None,
+            trail: Vec::new(),
+            stuck: (String::new(), 0),
+            misses: 0,
+            calm: 0,
+            idle: (String::new(), 0),
+            revived: false,
+            left: None,
         }
     }
 
@@ -280,6 +326,10 @@ impl Engine {
                 let all = |list: &Value| list.list().iter().map(|n| String::from(n.str())).collect();
                 self.strict = (all(v.get("apps")), all(v.get("sites")));
             }
+            "ways" => {
+                self.ways = ways::kept(v.get("lines"));
+                self.browser = String::from(v.get("browser").str());
+            }
             "ask" => {
                 if !self.held {
                     self.cut(v.get("cut").str());
@@ -324,7 +374,12 @@ impl Engine {
         self.up = false;
         self.owed = 0;
         self.reads = 0;
-        self.tell("spawn", json::object().with("args", prompt::arguments()).with("env", prompt::environment()));
+        self.taught = self.ways.clone();
+        self.told_ways = self.ways.clone();
+        if let Some(left) = self.left.take() {
+            self.notes.push(left);
+        }
+        self.tell("spawn", json::object().with("args", prompt::arguments(&self.ways)).with("env", prompt::environment()));
         self.out.push(Out::Line(wire::start()));
     }
 
@@ -344,7 +399,20 @@ impl Engine {
         }
         if self.active {
             self.active = false;
-            self.finish(false, "The connection closed. Please ask again.");
+            self.left = Some(self.story("the connection broke in the middle of it, so it is not finished. The last step may be done too, or not"));
+            // Nobody waits for their answers any more.
+            self.calls.clear();
+            if self.revived || self.deaths >= RESTARTS {
+                self.finish(false, "The connection closed. Please ask again.");
+            } else {
+                // The work goes on where it was. What is risky asks again, because no yes comes along.
+                let asked = self.asked.clone();
+                self.pending = self.joined.take();
+                self.tell("say", json::object().text("text", "The connection broke. I’ll go on where I was."));
+                self.again(&asked, "(You are at this request now, in a new session. Look at what is done already, do not do it twice, and do the rest.)");
+                self.revived = true;
+                return;
+            }
         }
         if self.deaths < RESTARTS {
             self.spawn();
@@ -359,6 +427,7 @@ impl Engine {
     fn forget(&mut self) {
         if !self.active && !self.waiting {
             self.notes.clear();
+            self.left = None;
         }
     }
 
@@ -400,7 +469,7 @@ impl Engine {
         }
         let free = self.up && !self.active && !self.waiting && matches!(self.doing, Doing::Nothing);
         if !show && !careful {
-            let steps = quick::steps(text, &self.apps);
+            let steps = self.plainly(text);
             if let Some(last) = steps.last() {
                 // There is nothing to think about, so the person need not be quiet for long. The
                 // words of an address or a search may still go on.
@@ -434,16 +503,23 @@ impl Engine {
             Some(text) => text,
             None => return false,
         };
+        self.again(&text, "(You were at this request already when the user spoke. See what is done, and do the rest.)");
+        true
+    }
+
+    /// Asks Claude once more for a request that has begun.
+    fn again(&mut self, text: &str, note: &str) {
         self.halt();
         let (show, careful) = (self.show, self.careful);
         self.open = false;
-        self.begin(&text, show, careful);
+        let trail = std::mem::take(&mut self.trail);
+        self.begin(text, show, careful);
+        self.trail = trail;
         // Its first steps may be done, so the plain way would do them twice.
         self.tried = true;
-        self.notes.push(String::from("(You were at this request already when the user spoke. See what is done, and do the rest.)"));
+        self.notes.push(String::from(note));
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         self.think();
-        true
     }
 
     /// The person went on, or left.
@@ -481,6 +557,16 @@ impl Engine {
         self.spoke = false;
         self.typed.clear();
         self.ran = 0;
+        self.joined = None;
+        // What the person spoke into goes on, so its steps still count.
+        if self.pending.is_none() {
+            self.trail.clear();
+        }
+        self.stuck = (String::new(), 0);
+        self.misses = 0;
+        self.calm = 0;
+        self.idle = (String::new(), 0);
+        self.revived = false;
     }
 
     fn ask(&mut self, text: &str, show: bool, careful: bool) {
@@ -493,7 +579,7 @@ impl Engine {
                 self.held = false;
                 self.pointed = false;
                 if self.active {
-                    self.pending = None;
+                    self.joined = self.pending.take();
                 }
                 self.tell("begin", json::object().with("show", Value::Bool(self.show)));
                 self.mood("thinking");
@@ -527,7 +613,7 @@ impl Engine {
             return;
         }
         if !self.show && !careful {
-            self.quick = quick::steps(text, &self.apps);
+            self.quick = self.plainly(text);
             if let Some(step) = self.quick.first().cloned() {
                 self.mood("working");
                 self.run(self.turn, &step, "", None);
@@ -543,12 +629,18 @@ impl Engine {
         if self.held || !self.active || self.tried || self.show || self.careful || !matches!(self.doing, Doing::Nothing) {
             return;
         }
-        if let Some(step) = quick::first(&self.asked, &self.apps) {
+        if let Some(step) = quick::first(&self.asked, &self.apps).filter(|s| !ways::matter(&self.ways, &self.browser, s)) {
             self.ahead = true;
             self.run(self.turn, &step, "", None);
             // Claude has done nothing yet.
             self.ran = 0;
         }
+    }
+
+    /// The steps of a request that needs no model, unless the person has said how they want such things.
+    fn plainly(&self, text: &str) -> Vec<Step> {
+        let steps = quick::steps(text, &self.apps);
+        if steps.iter().any(|s| ways::matter(&self.ways, &self.browser, s)) { Vec::new() } else { steps }
     }
 
     /// Whether there is a drawing, and the words only ask to wipe it.
@@ -623,6 +715,14 @@ impl Engine {
 
     fn send(&mut self, list: &str, picture: &[u8]) {
         let mut words = String::new();
+        if self.ways != self.told_ways || self.ways != self.taught && self.turn >= self.retell {
+            words.push_str(&prompt::changed(&self.ways));
+            // A guess may still be thrown away.
+            if !self.held {
+                self.told_ways = self.ways.clone();
+                self.retell = self.turn + RETELL;
+            }
+        }
         for note in self.notes.iter() {
             words.push_str(note);
             words.push('\n');
@@ -645,7 +745,7 @@ impl Engine {
         words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
         // A guess may still be thrown away, and then the next request has to tell it again.
         if !self.held {
-            self.pending = None;
+            self.joined = self.pending.take();
         }
         self.waiting = false;
         self.active = true;
@@ -750,6 +850,9 @@ impl Engine {
                     _ => false,
                 });
                 let settle = settle(call);
+                if !self.tally() {
+                    return;
+                }
                 if hopes {
                     self.see(See::Proof, 0, 0);
                 } else {
@@ -770,6 +873,99 @@ impl Engine {
                 self.see(See::Look, 0, 0);
             }
         }
+    }
+
+    /// The first call is as far as it goes. What it did is written down, and one that fails again and
+    /// again is told so. The answer is whether there is any sense in going on.
+    fn tally(&mut self) -> bool {
+        let made = self.made();
+        self.trail.extend(made);
+        while self.trail.len() > TRAIL {
+            self.trail.remove(0);
+        }
+        let first = if self.calls.first().map_or(false, |c| c.failed.is_none()) { self.beginning() } else { String::new() };
+        self.idle = if self.idle.0 != first { (first, 1) } else { (first, self.idle.1 + 1) };
+        let (step, why, then) = match self.calls.first() {
+            Some(call) => {
+                let step = match (call.steps.get(call.next), &self.screen) {
+                    (Some(Ok(step)), Some(screen)) => label(step, &screen.target(step.id, step.at).map_or(String::new(), |t| t.name.clone())),
+                    _ => String::new(),
+                };
+                (step, call.failed.clone(), words::clip(call.input.get("then").str(), 60))
+            }
+            None => return true,
+        };
+        let why = match why {
+            Some(why) => why,
+            None => {
+                self.calm += 1;
+                if self.calm > 1 {
+                    self.misses = 0;
+                    self.stuck = (String::new(), 0);
+                }
+                if !then.is_empty() {
+                    self.tell("then", json::object().text("text", &then));
+                }
+                return true;
+            }
+        };
+        if why.as_str() == DENIED {
+            return true;
+        }
+        let key = format!("{}: {}", step, why);
+        self.calm = 0;
+        self.misses += 1;
+        self.stuck = if self.stuck.0 == key { (key, self.stuck.1 + 1) } else { (key, 1) };
+        if self.stuck.1 >= SAME || self.misses >= MISSES {
+            self.give_up(&step);
+            return false;
+        }
+        if self.stuck.1 > 1 || self.misses > 2 {
+            let hint = if self.stuck.1 > 1 { "Just this has failed before, so do not try it again" } else { "This is one failure after another" };
+            self.fail(&format!("{}. {}. Take quite another way, or stop and tell the user in plain words what is in the way", why, hint));
+        }
+        true
+    }
+
+    /// The first step of the first call, and the screen that it is for.
+    fn beginning(&self) -> String {
+        match (self.calls.first().and_then(|c| c.steps.first()), &self.screen) {
+            (Some(Ok(step)), Some(screen)) if step.verb != Verb::Wait => format!("{} {} {}", label(step, ""), step.id.unwrap_or(0), screen.print()),
+            _ => String::new(),
+        }
+    }
+
+    /// The steps of the first call that have run, in the words for the person.
+    fn made(&self) -> Vec<String> {
+        match (self.calls.first(), &self.screen) {
+            (Some(call), Some(screen)) if call.name.as_str() == "act" => call.steps.iter().take(call.next).filter_map(|s| match s {
+                Ok(step) => Some(label(step, &screen.target(step.id, step.at).map_or(String::new(), |t| t.name.clone()))),
+                Err(_) => None,
+            }).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The request and what was done for it, for a session that knows nothing of it. `end` says how it ended.
+    fn story(&self, end: &str) -> String {
+        let mut done = self.trail.clone();
+        done.extend(self.made());
+        let done = if done.is_empty() { String::new() } else { format!(" Done for it: {}.", words::clip(&done.join(", "), 600)) };
+        let before = self.joined.as_ref().map_or(String::new(), |j| format!("\"{}\" and then ", words::clip(j, 300)));
+        format!("(Before this session the user asked {}\"{}\", and {}.{})", before, words::clip(&self.asked, 300), end, done)
+    }
+
+    /// Ends a request that gets nowhere, and says so.
+    fn give_up(&mut self, step: &str) {
+        let text = if step.is_empty() { String::from("I’m stuck. I tried a few ways, and none of them worked. So I stopped there.") } else { format!("I’m stuck at “{}”. It didn’t work, and I tried a few times. So I stopped there.", step) };
+        let asked = words::clip(&self.asked, 200);
+        let notes = self.notes.len();
+        self.halt();
+        // Nobody stopped it but itself.
+        self.notes.truncate(notes);
+        self.notes.push(format!("(You gave up the last request, \"{}\", because step after step failed. The user was told: {})", asked, text));
+        self.speak(&text);
+        self.finish(false, &text);
     }
 
     /// A part of the app has done what a tool asks for.
@@ -812,6 +1008,12 @@ impl Engine {
         };
         if self.show {
             self.fail("the mode is show, so the user does it themselves. Use show");
+            self.advance();
+            return;
+        }
+        if self.idle.1 >= IDLE && !self.idle.0.is_empty() && self.calls.first().map_or(false, |c| c.next == 0) && self.beginning() == self.idle.0 {
+            self.idle = (String::new(), 0);
+            self.fail("you did just this several times, and the list of the screen stayed the same each time. Look whether it does anything at all. If it does, go on. If not, take quite another way, or tell the user what is in the way");
             self.advance();
             return;
         }
@@ -968,7 +1170,7 @@ impl Engine {
             self.speak("Okay.");
             self.finish(true, "Okay.");
         } else {
-            self.fail("the user said no. Stop here and do not try another way");
+            self.fail(DENIED);
             self.advance();
         }
     }
@@ -1340,6 +1542,12 @@ impl Engine {
             }
             Said::Ends { ok, text } => self.ended(ok, &text),
             _ if stale => {}
+            // It can go on like this for minutes, and the person would only see it think.
+            Said::Retries(tries) => {
+                if tries > 1 && !self.held && self.promise.is_empty() {
+                    self.tell("say", json::object().text("text", "Claude doesn’t answer yet. I’ll keep trying."));
+                }
+            }
             Said::Begins { reads } => {
                 self.reads = reads;
                 self.written = false;
@@ -1468,7 +1676,9 @@ impl Engine {
         self.active = false;
         let lower = text.to_lowercase();
         if !ok && (lower.contains("/login") || lower.contains("authenticat") || lower.contains("oauth")) {
+            let left = self.story("you were signed out before it was finished");
             self.finish(false, "You need to sign in again first.");
+            self.left = Some(left);
             self.tell("signin", json::object());
             // Only a new session knows about the new sign-in.
             self.rest();
@@ -1481,6 +1691,8 @@ impl Engine {
         }
         let kept = ok && self.agrees(&said);
         let said = if kept { self.promise.clone() } else { said };
+        // It did something, and ends without a word. Nobody could tell whether that was all.
+        let said = if ok && said.trim().is_empty() && !self.trail.is_empty() { String::from("That’s as far as I got. Please check it.") } else { said };
         if kept || (ok && self.said.is_empty()) {
             if !(kept && self.told) {
                 self.speak(&said);
@@ -1489,9 +1701,10 @@ impl Engine {
             self.voice(true);
         }
         let said = if said.is_empty() && !ok { String::from("Something went wrong. Please ask again.") } else { said };
+        let left = self.story(&format!("you said \"{}\"", words::clip(&said, 300)));
         self.finish(ok, &said);
+        self.left = Some(left);
         if self.reads > LONG_SESSION {
-            self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(&said, 300)));
             self.fresh();
         }
     }

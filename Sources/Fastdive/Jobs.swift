@@ -70,6 +70,9 @@ final class Jobs: Feature {
     /// What the person asked for.
     lazy var wish: () -> String = { [unowned dive] in dive.wish }
 
+    /// How they want things done. See `Ways`.
+    var wants: () -> [String] = { [] }
+
     private struct Ask: Decodable { let `do`: String, name: String?, task: String? }
 
     private func does(_ input: Data) async -> (ok: Bool, text: String) {
@@ -89,10 +92,13 @@ final class Jobs: Feature {
     }
 
     private func start(_ name: String, _ task: String) async -> (ok: Bool, text: String) {
-        let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        var task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty else { return (false, "start needs the task.") }
         let name = name.isEmpty ? Self.tidy(task.split(separator: " ").prefix(4).joined(separator: " ")) : name
         guard !name.isEmpty else { return (false, "start needs a name in words.") }
+        // Only what matters to a document goes along, and the question before the first job shows it.
+        let wants = Wants.forWork(wants())
+        if !wants.isEmpty { task += "\n\nHow they always want it: \(wants.joined(separator: "; "))." }
         let (isWanted, thinks) = (Self.isWanted(wish()), dive.brain)
         let (found, obstacles) = await Task.detached { [fit] in Self.worker(for: thinks, fit) }.value
         guard let worker = found else {

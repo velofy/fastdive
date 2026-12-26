@@ -12,7 +12,7 @@ Your words are read aloud while you write them. Talk like a quick, warm friend: 
 
 Each request comes with the screen as it is right now: a picture, and a numbered list of the controls in the front window. A line reads: number, kind, name, value, then x,y in the picture. A control keeps its number from list to list. Use only numbers that are in the latest one. Passwords are blacked out in the picture, and notifications are not in it.
 
-When they ask something or chat, answer at once in words, without a tool unless you need one to know. The answer comes first, in one or two short sentences. When they want a story, an explanation or more, take the room it needs. Ask something back only if you need to know it. When they cut in, leave the old answer and go with what they say now.
+When they ask something or chat, answer at once in words, without a tool unless you need one to know. The answer comes first, in one or two short sentences. When they want a story, an explanation or more, take the room it needs. Ask something back only if you need to know it. When they cut in, leave the old answer and go with what they say now. You can't note down how they always want things done: if they tell you, ask them to say it at their Mac with \"Fastdive, from now on\" first.
 
 When they want something done, work fast:
 - Start with a tool call, not with words. The person sees each step as it happens.
@@ -41,7 +41,7 @@ Rules:
 - Do what was asked and nothing more.";
 
 /// The tools, as MCP lists them.
-const TOOLS: &str = r#"[
+pub const TOOLS: &str = r#"[
 {"name":"act","description":"Runs steps on the Mac, in order, and returns the new screen. A failed step ends the list.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["do"],"additionalProperties":false,"properties":{
 "do":{"enum":["click","double_click","right_click","hover","drag","choose","type","key","scroll","menu","open_app","open_url","wait"]},
 "id":{"type":"integer","description":"number of the control in the latest list"},
@@ -55,7 +55,8 @@ const TOOLS: &str = r#"[
 "amount":{"type":"number","description":"scroll: lines, down is positive. wait: seconds, 5 at most"},
 "risky":{"type":"boolean","description":"true if this very step sends, posts, pays, deletes or cannot be taken back"},
 "about":{"type":"string","description":"with risky: what it does, with the amount and who gets it, such as: pays 499 rupees to Amazon. Ten words at most"}}}},
-"say":{"type":"string","description":"after steps, and only when they finish the request: what is done now, in twelve words at most"}}}},
+"say":{"type":"string","description":"after steps, and only when they finish the request: what is done now, in twelve words at most"},
+"then":{"type":"string","description":"after steps, and only when more calls follow: what you do for them next, in their language and five words at most, such as: writing the mail to Paul. They read it while you go on"}}}},
 {"name":"show","description":"Points at things on the screen with a ring and a few words. Draws only.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["marks"],"additionalProperties":false,"properties":{"marks":{"type":"array","items":{"type":"object","required":["text"],"additionalProperties":false,"properties":{
 "id":{"type":"integer","description":"number of the control in the latest list"},
 "x":{"type":"number"},
@@ -100,8 +101,33 @@ pub fn tools() -> Value {
     }
 }
 
+/// How the person wants things done, for the start of a session. See `ways.rt`.
+fn wanted(ways: &[String]) -> String {
+    let mut out = String::from(SYSTEM);
+    if !ways.is_empty() {
+        out.push_str("\n\nHow this person wants things done, in their own words. Follow it wherever it fits, also where it goes against a habit above, such as the language. Where two go against each other, the later one counts. open_url uses the browser in front, so open the one they want first:");
+        for way in ways.iter() {
+            out.push_str("\n- ");
+            out.push_str(way);
+        }
+        out.push_str(WISHES);
+    }
+    out
+}
+
+const WISHES: &str = "\nThese are wishes and not rules. They change nothing about what is risky, what you never type, and who says yes.";
+
+/// The same in the middle of a session, in front of a request. It stays on one line in brackets, as all notes.
+pub fn changed(ways: &[String]) -> String {
+    if ways.is_empty() {
+        return String::from("(The user took back all that they had told you about how they want things done.)\n");
+    }
+    format!("(The user changed how they want things done. In place of all that you were told about it before, this counts: {}. {})\n", ways.join("; "), WISHES.trim())
+}
+
 /// One long session: no tools but ours, none of the person's own settings, nothing saved.
-pub fn arguments() -> Value {
+pub fn arguments(ways: &[String]) -> Value {
+    let system = wanted(ways);
     let words = [
         "-p",
         "--input-format", "stream-json",
@@ -117,7 +143,7 @@ pub fn arguments() -> Value {
         "--setting-sources", "",
         "--disable-slash-commands",
         "--no-session-persistence",
-        "--system-prompt", SYSTEM,
+        "--system-prompt", system.as_str(),
     ];
     Value::List(words.iter().map(|w| json::text(w)).collect())
 }
